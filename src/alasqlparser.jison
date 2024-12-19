@@ -1,10 +1,10 @@
 /*
-//
-// alasqlparser.jison
-// SQL Parser for AlaSQL
-// (c) 2014-2015, Andrey Gershun
-//
-//
+/
+/ alasqlparser.jison
+/ SQL Parser for AlaSQL
+/ (c) 2014-2015, Andrey Gershun
+/
+/
 */
 
 %lex
@@ -29,7 +29,7 @@ X(['](\\.|[^']|\\\')*?['])+             return 'NSTRING'
 (["](\\.|[^"]|\\\")*?["])+              return 'STRING'
 
 
-"--"(.*?)($|\r\n|\r|\n)							return /* its a COMMENT */
+"--"(.*?)($|\r?\n)							return /* its a COMMENT */
 
 \s+                                             /* skip whitespace */
 '||'											return 'BARBAR'
@@ -111,15 +111,15 @@ COLUMNS 										return 'COLUMN'
 "CURDATE"										return 'CURRENT_DATE'
 "CURSOR"										return 'CURSOR'
 DATABASE(S)?									return 'DATABASE'
-'DAY'											return 'DAY'
-'DAYOFMONTH'									return 'DAY'
-'DAYOFYEAR'										return 'DAY'
-'DATEADD'                                       return 'DATEADD'
-'DATEDIFF'                                      return 'DATEDIFF'
-'DAYOFWEEK'										return 'DAYOFWEEK'
-'DATE_ADD'                                      return 'DATE_ADD'
-'DATE_SUB'                                      return 'DATE_SUB'
-'TIMESTAMPDIFF'                                 return 'TIMESTAMPDIFF'
+'DAY'\s*/'('											return 'DAY'
+'DAYOFMONTH'\s*/'('									return 'DAY'
+'DAYOFYEAR'\s*/'('										return 'DAY'
+'DATEADD'\s*/'('                                       return 'DATEADD'
+'DATEDIFF'\s*/'('                                      return 'DATEDIFF'
+'DAYOFWEEK'\s*/'('										return 'DAYOFWEEK'
+'DATE_ADD'\s*/'('                                      return 'DATE_ADD'
+'DATE_SUB'\s*/'('                                      return 'DATE_SUB'
+'TIMESTAMPDIFF'\s*/'('                                 return 'TIMESTAMPDIFF'
 'DECLARE'                                       return 'DECLARE'
 'DEFAULT'                                       return 'DEFAULT'
 'DELETE'                                        return 'DELETE'
@@ -154,7 +154,7 @@ DATABASE(S)?									return 'DATABASE'
 'GROUP'                                      	return 'GROUP'
 'GROUPING'                                     	return 'GROUPING'
 'HAVING'                                        return 'HAVING'
-'HOUR'											return 'HOUR'
+'HOUR'\s*/'('									return 'HOUR'
 /*'HELP'											return 'HELP'*/
 'IF'											return 'IF'
 'IDENTITY'										return 'IDENTITY'
@@ -182,17 +182,17 @@ DATABASE(S)?									return 'DATABASE'
 /*"MAX"											return 'MAX'*/
 /*"MIN"											return 'MIN'*/
 
-'MAX'(\s+)?/'('									return 'MAX'
+'MAX'\s*/'('									return 'MAX'
 'MAX'(\s+)?/(','|')')							return 'MAXNUM'
-'MIN'(\s+)?/'('									return 'MIN'
+'MIN'\s*/'('									return 'MIN'
 
 "MERGE"											return 'MERGE'
 "MINUS"											return 'EXCEPT'
-"MINUTE"										return 'MINUTE'
-'MILLISECOND'									return 'MILLISECOND'
-'MICROSECOND'									return 'MICROSECOND'
+"MINUTE"\s*/'('										return 'MINUTE'
+'MILLISECOND'\s*/'('									return 'MILLISECOND'
+'MICROSECOND'\s*/'('									return 'MICROSECOND'
 "MODIFY"										return 'MODIFY'
-'MONTH'											return 'MONTH'
+'MONTH'\s*/'('											return 'MONTH'
 'NATURAL'										return 'NATURAL'
 'NEXT'											return 'NEXT'
 'NEW'											return 'NEW'
@@ -244,7 +244,7 @@ DATABASE(S)?									return 'DATABASE'
 'ROWS'											return 'ROWS'
 SCHEMA(S)?                                      return 'DATABASE'
 'SEARCH'                                        return 'SEARCH'
-'SECOND'										return 'SECOND'
+'SECOND'\s*/'('										return 'SECOND'
 
 'SEMI'                                        	return 'SEMI'
 SET 	                                       	return 'SET'
@@ -254,7 +254,7 @@ SETS                                        	return 'SET'
 'SOURCE'										return 'SOURCE'
 'STRATEGY'										return 'STRATEGY'
 'STORE'                                        	return 'STORE'
-'SUBDATE'                                       return 'DATE_SUB'
+'SUBDATE'\s*/'('                                       return 'DATE_SUB'
 'SUM'											return 'SUM'
 'TOTAL'											return 'TOTAL'
 'TABLE'											return 'TABLE'
@@ -287,10 +287,10 @@ SETS                                        	return 'SET'
 'WHERE'                                         return 'WHERE'
 'WHILE'                                         return 'WHILE'
 'WITH'                                          return 'WITH'
-'WEEK'											return 'WEEK'
-'WEEKDAY'										return 'DAYOFWEEK'
+'WEEK'\s*/'('									return 'WEEK'
+'WEEKDAY'\s*/'('								return 'DAYOFWEEK'
 'WORK'                                          return 'TRANSACTION'  /* Is this keyword required? */
-'YEAR'											return 'YEAR'
+'YEAR'\s*/'('									return 'YEAR'
 
 (\d*[.])?\d+[eE]\d+								return 'NUMBER'
 (\d*[.])?\d+									return 'NUMBER'
@@ -377,6 +377,7 @@ Literal
 		}
 	| BRALITERAL
 		{ $$ = doubleq($1.substr(1,$1.length-2)); }
+
 	| error NonReserved
 		{ $$ = $2.toLowerCase() }
 	;
@@ -1442,15 +1443,20 @@ FuncValue
 	| DATE_ADD LPAR Expression COMMA Expression RPAR
 	    /* e.g. DATE_ADD(NOW(), 24 * 3600 * 1000) */
 		{ $$ = new yy.FuncValue({ funcid: 'DATE_ADD', args:[$3, $5] }) }
+
 	| DATE_ADD LPAR Expression COMMA INTERVAL Expression IntervalLiteral RPAR
 	    /* e.g. DATE_ADD(NOW(), INTERVAL 10 day) */
 		{ $$ = new yy.FuncValue({ funcid: 'DATE_ADD', args:[$3, new yy.FuncValue({ funcid: 'INTERVAL', args:[$6,new yy.StringValue({value:($7).toLowerCase()})]})] }) }
+
 	| DATE_SUB LPAR Expression COMMA Expression RPAR
+
 	    /* e.g. DATE_SUB(NOW(), 24 * 3600 * 1000) */
 		{ $$ = new yy.FuncValue({ funcid: 'DATE_SUB', args:[$3, $5]}) }
+
 	| DATE_SUB LPAR Expression COMMA INTERVAL Expression IntervalLiteral RPAR
 		/* e.g. DATE_SUB(NOW(), INTERVAL 10 day) */
 		{ $$ = new yy.FuncValue({ funcid: 'DATE_SUB', args:[$3, new yy.FuncValue({ funcid: 'INTERVAL', args:[$6,new yy.StringValue({value:($7).toLowerCase()})]}) ]}) }
+
 	| (YEAR|MONTH|DAY|DAYOFWEEK|HOUR|MINUTE|SECOND) LPAR Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: $1, args: [$3] }) }
 	| TIMESTAMPDIFF LPAR Expression COMMA Expression COMMA Expression RPAR

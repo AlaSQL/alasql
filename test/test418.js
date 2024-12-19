@@ -10,7 +10,7 @@ if (typeof exports === 'object') {
 
 var test = 418;
 
-describe('Test ' + test + ' Load data from internet', function () {
+describe.skip('Test ' + test + ' Load data from internet', function () {
 	before(function (done) {
 		alasql('CREATE DATABASE test' + test + '; USE test' + test);
 		done();
