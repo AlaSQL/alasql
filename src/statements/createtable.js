@@ -40,11 +40,19 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-	// Whether the referenced table has a row with the key values in rr. Without a primary key
-	// the named columns are searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779)
+	// Whether the referenced table has a row with the key values in rr. The primary key index is
+	// used when the named columns are the primary key, otherwise the named columns are searched,
+	// as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
 	function foreignKeyExists(fktable, rr) {
 		var columnids = Object.keys(rr);
-		if (fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+		var pkcolumns = fktable.pk && fktable.pk.columns;
+		if (
+			pkcolumns &&
+			pkcolumns.length === columnids.length &&
+			pkcolumns.every(function (columnid) {
+				return columnid in rr;
+			})
+		) {
 			// The key can hold only a prefix of the values, so compare the whole values (#2883)
 			var parent = fktable.uniqs[fktable.pk.hh][fktable.pk.onrightfn(rr)];
 			return (
@@ -245,12 +253,16 @@ export default function install(alasql, internal) {
 				// UNIQUE clause
 				if (col.foreignkey) {
 					var fk = col.foreignkey.table;
-					// The check uses the primary key of the referenced table, as in 4.x; a named
-					// column is used only when that table has no primary key in memory (#1846)
+					// The check uses the named column when the referenced table has it (#3153),
+					// otherwise the primary key of that table, as in 4.x (#1846)
 					var fkcolumnid = col.foreignkey.columnid;
 					var fkdb = internal.bind.table(fk, databaseid).db;
 					var fktable = fkdb.tables[fk.tableid];
-					if (fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+					var hasColumn =
+						typeof fkcolumnid !== 'undefined' &&
+						!!fktable.xcolumns &&
+						Object.prototype.hasOwnProperty.call(fktable.xcolumns, fkcolumnid);
+					if (!hasColumn && fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
 						fkcolumnid = fktable.pk.columns[0];
 					} else if (typeof fkcolumnid === 'undefined') {
 						throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
