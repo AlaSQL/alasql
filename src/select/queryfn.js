@@ -49,10 +49,32 @@ export default function install(alasql, internal) {
 
 		// First - refresh data sources
 
+		// A source that answers later, as a file does, calls back outside this function, where a
+		// thrown error would be uncaught and a promise would never settle. Such an error goes to
+		// the callback instead; an error while every source answers at once is thrown as before (#3155)
+		let insync = true;
+		let called = false;
+		if (cb) {
+			query.cb = function () {
+				called = true;
+				return cb.apply(this, arguments);
+			};
+		}
+		function sourcefn(data, idx, query) {
+			if (insync || !cb) return queryfn2(data, idx, query);
+			try {
+				return queryfn2(data, idx, query);
+			} catch (e) {
+				if (called) throw e;
+				called = true;
+				return cb(null, e);
+			}
+		}
+
 		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
-			var rs = source.datafn(query, query.params, queryfn2, idx, alasql);
+			var rs = source.datafn(query, query.params, sourcefn, idx, alasql);
 			if (typeof rs !== 'undefined') {
 				// TODO - this is a hack: check if result is array - check all cases and make it more logical
 				if ((query.intofn || query.intoallfn) && Array.isArray(rs) && !query.preserveArrayResult) {
@@ -61,6 +83,7 @@ export default function install(alasql, internal) {
 				result = rs;
 			}
 		});
+		insync = false;
 
 		if (query.sources.length == 0) {
 			try {
