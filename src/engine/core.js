@@ -511,6 +511,19 @@ export default function install(alasql, internal) {
 		}
 	}
 
+	// Options read while parsing or compiling a statement. They are part of the cache key,
+	// so changing one of them compiles the statement again instead of reusing a stale one
+	// (#3157). A new option that is read at parse or compile time belongs in this list.
+	var compileOptions = ['joinstar', 'casesensitive', 'valueof', 'autocommit'];
+
+	function cacheKey(sql) {
+		var key = sql;
+		for (var i = 0; i < compileOptions.length; i++) {
+			key += '|' + compileOptions[i] + ':' + alasql.options[compileOptions[i]];
+		}
+		return key;
+	}
+
 	/**
  Run SQL statement on specific database
  */
@@ -519,10 +532,8 @@ export default function install(alasql, internal) {
 		//	if(db.databaseid != databaseid) console.trace('got!');
 		//	console.log(3,db.databaseid,databaseid);
 
-		// Include joinstar option in cache key because it affects how SELECT * compiles
-		// Without this, changing joinstar would use stale cached queries compiled with old option
 		// The key is the text itself, a hash of it can collide and return another query's statement
-		var hh = sql + '|joinstar:' + alasql.options.joinstar;
+		var hh = cacheKey(sql);
 
 		// Create hash
 		if (alasql.options.cache) {
