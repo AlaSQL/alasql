@@ -422,6 +422,15 @@ function report(A, B, labelA, labelB, opts) {
 		for (const k of onlyB.slice(0, limit)) console.log(`  only in b: ${k}: ${B.api[k]}`);
 		for (const [k, va, vb] of changed.slice(0, limit))
 			console.log(`  changed: ${k}: ${va} -> ${vb}`);
+		// A line is only needed until its pull request is merged. After that it matches no
+		// difference, and it would hide a later change to the same path (#3098)
+		const differing = new Set([...r.onlyA, ...r.onlyB, ...r.changed.map(([k]) => k)]);
+		const unused = [...allowed].filter(
+			k => !['', '.prototype', '.prototype.constructor'].some(end => differing.has(k + end))
+		);
+		console.log(`  lines of api-allowed.txt that matched no difference: ${unused.length}`);
+		for (const k of unused.slice(0, limit)) console.log(`    ${k}`);
+		if (unused.length > limit) console.log(`    … ${unused.length - limit} more; use --limit`);
 		apiDifferences = onlyA.length + onlyB.length + changed.length;
 		failures += apiDifferences;
 	}

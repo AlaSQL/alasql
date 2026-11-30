@@ -34,6 +34,8 @@ A pull request that fixes something differs from its base on purpose. So the job
 - a file ran tests and recorded no statement and is not in `silent-files.txt`;
 - the API differs from the merge base in a path that is not in `api-allowed.txt`. A pull request that changes the API on purpose adds a line there for each path it changes.
 
+The report also lists the lines of `api-allowed.txt` that matched no difference, and that does not fail the job. Such a line is left from a merged pull request. Remove it in the next pull request that touches the file.
+
 The last line of the report, `verdict`, gives these counts. Run the same compare by hand with `yarn test-parity --allow-differences`.
 
 ## Does it catch anything?
