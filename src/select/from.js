@@ -16,10 +16,15 @@ export default function install(alasql, internal) {
 	function subqueryDatafn(source) {
 		return (query, params, cb, idx, alasql) => {
 			let res;
-			source.subquery(query.params, data => {
-				res = data.data;
-				if (cb) res = cb(res, idx, query);
-			});
+			// The subquery can read the outer row, when its query is itself a correlated subquery
+			source.subquery(
+				query.params,
+				data => {
+					res = data.data;
+					if (cb) res = cb(res, idx, query);
+				},
+				query.oldscope
+			);
 			return res;
 		};
 	}

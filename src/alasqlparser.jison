@@ -554,11 +554,11 @@ Select
 SelectBody
 	: SelectCore
 	| SelectCore UnionOp SelectBody
-		{ $$ = yy.setOperation($1, $2, $3); }
+		{ $$ = yy.setOperation(yy.headOfPart($1, $3), $2, $3); }
 	| LPAR Select RPAR
 		{ $$ = $2; }
 	| LPAR Select RPAR UnionOp SelectBody
-		{ $$ = yy.setOperation(yy.headOfPart($2, $5), $4, $5); }
+		{ $$ = yy.setOperation(yy.headOfPart($2, $5, true), $4, $5); }
 	;
 
 SelectCore

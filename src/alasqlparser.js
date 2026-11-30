@@ -166,13 +166,13 @@ case 80:
 		
 break;
 case 82:
- this.$ = yy.setOperation($$[$0-2], $$[$0-1], $$[$0]); 
+ this.$ = yy.setOperation(yy.headOfPart($$[$0-2], $$[$0]), $$[$0-1], $$[$0]); 
 break;
 case 83: case 88: case 560: case 600: case 638: case 672: case 690: case 691: case 694: case 719:
  this.$ = $$[$0-1]; 
 break;
 case 84:
- this.$ = yy.setOperation(yy.headOfPart($$[$0-3], $$[$0]), $$[$0-1], $$[$0]); 
+ this.$ = yy.setOperation(yy.headOfPart($$[$0-3], $$[$0], true), $$[$0-1], $$[$0]); 
 break;
 case 85:
 

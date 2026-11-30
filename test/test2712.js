@@ -154,6 +154,61 @@ describe(`Test ${testId} - ORDER BY and LIMIT of each part of a set operation`, 
 		);
 	});
 
+	it('K) A part in parentheses reads the outer row', function () {
+		const part =
+			'(SELECT B.a FROM B WHERE B.a = A.a LIMIT 1) UNION ALL SELECT C.a FROM C WHERE C.a = A.a + 2';
+		assert.deepStrictEqual(
+			[
+				column(`SELECT a FROM A WHERE EXISTS (${part})`),
+				column(`SELECT a FROM A WHERE a IN (${part})`),
+				rows(`SELECT a, (${part}) AS b FROM A`).map(row => row.b),
+				rows(`SELECT A.a, x.a AS b FROM A CROSS APPLY (${part}) x`),
+			],
+			[
+				[3, 2],
+				[2],
+				[5, undefined, 2],
+				[
+					{a: 3, b: 5},
+					{a: 2, b: 2},
+					{a: 2, b: 4},
+				],
+			]
+		);
+	});
+
+	it('L) TOP in each SELECT without parentheses', function () {
+		assert.deepStrictEqual(
+			[
+				column('SELECT TOP 1 a FROM A UNION ALL SELECT TOP 1 a FROM B'),
+				column('SELECT * FROM (SELECT TOP 1 a FROM A UNION ALL SELECT TOP 1 a FROM B)'),
+				column('SELECT TOP 2 a FROM A UNION ALL SELECT TOP 1 a FROM B ORDER BY a'),
+			],
+			[
+				[3, 9],
+				[3, 9],
+				[1, 3, 9],
+			]
+		);
+	});
+
+	it('M) A LIMIT after a set operation in parentheses is of that part', function () {
+		const sql =
+			'(SELECT a FROM A ORDER BY a) UNION ALL ((SELECT a FROM B UNION ALL SELECT a FROM C) UNION ALL SELECT a FROM A LIMIT 2)';
+		assert.deepStrictEqual(column(sql), [1, 2, 3, 9, 8]);
+	});
+
+	it('N) A position in the ORDER BY of the statement', function () {
+		const sql = '(SELECT a FROM A LIMIT 3) UNION ALL SELECT a FROM B ORDER BY 1';
+		assert.deepStrictEqual(
+			[column(sql), column(sql + ' DESC LIMIT 2')],
+			[
+				[1, 2, 2, 3, 8, 9],
+				[9, 8],
+			]
+		);
+	});
+
 	it('J) The text of a statement keeps the parentheses of the first part', function () {
 		const sql = '(SELECT a FROM A ORDER BY a ASC LIMIT 1) UNION ALL SELECT a FROM B';
 		assert.deepStrictEqual(alasql.parse(sql).statements[0].toString(), sql);

@@ -667,6 +667,11 @@ export default function install(alasql, internal) {
 
 				if (!subquery.from) return false;
 
+				// So can a subquery in FROM, like the part that the head of (part) UNION ... reads
+				if (subquery.from.some(f => f instanceof yy.Select && isCorrelated(f, outerQuery))) {
+					return true;
+				}
+
 				// Get table names from subquery's FROM clause
 				const subqueryTables = new Set();
 				subquery.from.forEach(f => {

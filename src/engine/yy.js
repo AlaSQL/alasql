@@ -75,11 +75,11 @@ export default function install(alasql) {
 		return select.union || select.unionall || select.except || select.intersect;
 	}
 
-	// Does a part of the chain have an ORDER BY or LIMIT of its own?
+	// Does a part of the chain have an ORDER BY, LIMIT or TOP of its own?
 	function ordersOrLimits(head) {
 		for (var select = head; select; select = setOperationOf(select)) {
-			var part = select.parenthesised ? select.from[0] : select;
-			if (part.order || part.limit || part.top) return true;
+			if (select.order || select.limit || select.top) return true;
+			if (select.parenthesised && ordersOrLimits(select.from[0])) return true;
 		}
 		return false;
 	}
@@ -142,14 +142,15 @@ export default function install(alasql) {
 			return head;
 		},
 
-		// (part) UNION rest: a part with an ORDER BY, LIMIT, TOP or set operation keeps it to
+		// part UNION rest: a part in parentheses with a LIMIT, TOP or set operation keeps it to
 		// itself. The head is then a new SELECT that reads the part as its only source, like
 		// SELECT * FROM (part), and takes over what belongs to the statement.
-		headOfPart(part, rest) {
-			var keepsRows = part.limit || part.top || setOperationOf(part);
-			// 4.x rule, removed in a later breaking step: an ORDER BY alone in the first part
-			// sorts the whole result, when no other part has an ORDER BY or LIMIT
-			if (!keepsRows && !(part.order && ordersOrLimits(rest))) return part;
+		headOfPart(part, rest, parenthesised) {
+			var keepsRows = part.limit || setOperationOf(part) || (parenthesised && part.top);
+			// 4.x rule, removed in a later breaking step: an ORDER BY alone in the first part, and
+			// a TOP in a first part without parentheses, are for the whole result when no other
+			// part has an ORDER BY, LIMIT or TOP
+			if (!keepsRows && !((part.order || part.top) && ordersOrLimits(rest))) return part;
 
 			var head = new this.Select({
 				columns: [new this.Column({columnid: '*'})],
