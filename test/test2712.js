@@ -177,6 +177,21 @@ describe(`Test ${testId} - ORDER BY and LIMIT of each part of a set operation`, 
 		);
 	});
 
+	it('O) An IN over a subquery in FROM that reads no outer row runs it once', function () {
+		let calls = 0;
+		alasql.fn.counted2712 = function (value) {
+			calls++;
+			return value;
+		};
+		const subquery =
+			'SELECT q.a FROM (SELECT B.a FROM B JOIN C ON C.a > B.a WHERE counted2712(C.a) > 0) q';
+		const once = (alasql(subquery), calls);
+		calls = 0;
+		assert.deepStrictEqual(alasql(`SELECT a FROM A WHERE a IN (${subquery})`), [{a: 2}]);
+		assert.deepStrictEqual(calls, once);
+		delete alasql.fn.counted2712;
+	});
+
 	it('L) TOP in each SELECT without parentheses', function () {
 		assert.deepStrictEqual(
 			[

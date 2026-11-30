@@ -12,18 +12,18 @@ export default function install(alasql, internal) {
 
 	/* global yy, alasql, Mongo, returnTrue */
 
-	// Rows of a subquery in FROM or JOIN, also when the subquery reads a file
-	function subqueryDatafn(source) {
+	// Rows of a subquery in FROM or JOIN, also when the subquery reads a file. The part that the
+	// head of (part) UNION ... reads gets the outer row of the head
+	function subqueryDatafn(source, ofHead) {
 		return (query, params, cb, idx, alasql) => {
 			let res;
-			// The subquery can read the outer row, when its query is itself a correlated subquery
 			source.subquery(
 				query.params,
 				data => {
 					res = data.data;
 					if (cb) res = cb(res, idx, query);
 				},
-				query.oldscope
+				ofHead ? query.oldscope : undefined
 			);
 			return res;
 		};
@@ -126,7 +126,7 @@ export default function install(alasql, internal) {
 				// so leave the columns unknown and let SELECT * expand from the data
 				source.columns = source.subquery.query.dirtyColumns ? [] : source.subquery.query.columns;
 
-				source.datafn = subqueryDatafn(source);
+				source.datafn = subqueryDatafn(source, self.parenthesised);
 			} else if (tq instanceof yy.Search) {
 				source.subsearch = tq;
 				source.columns = [];
