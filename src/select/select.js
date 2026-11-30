@@ -125,6 +125,9 @@ export default function install(alasql, internal) {
 			if (this.having) {
 				s += ' HAVING ' + this.having.toString();
 			}
+			// The head of (part) UNION ... prints the part as written
+			if (this.parenthesised) s = '(' + this.from[0].toString() + ')';
+
 			if (this.order && this.order.length > 0) {
 				s +=
 					' ORDER BY ' +
@@ -383,28 +386,12 @@ export default function install(alasql, internal) {
 			query.corresponding = this.corresponding; // If CORRESPONDING flag exists
 			if (this.union) {
 				query.unionfn = this.union.compile(databaseid);
-				// ORDER BY is now at the top level, not in the union clause
-				if (!query.orderfn && this.union.order) {
-					query.orderfn = this.union.compileOrder(query, params);
-				}
 			} else if (this.unionall) {
 				query.unionallfn = this.unionall.compile(databaseid);
-				// ORDER BY is now at the top level, not in the unionall clause
-				if (!query.orderfn && this.unionall.order) {
-					query.orderfn = this.unionall.compileOrder(query, params);
-				}
 			} else if (this.except) {
 				query.exceptfn = this.except.compile(databaseid);
-				// ORDER BY is now at the top level, not in the except clause
-				if (!query.orderfn && this.except.order) {
-					query.orderfn = this.except.compileOrder(query, params);
-				}
 			} else if (this.intersect) {
 				query.intersectfn = this.intersect.compile(databaseid);
-				// ORDER BY is now at the top level, not in the intersect clause
-				if (!query.orderfn && this.intersect.order) {
-					query.orderfn = this.intersect.compileOrder(query, params);
-				}
 			}
 
 			// SELECT INTO
@@ -744,7 +731,15 @@ export default function install(alasql, internal) {
 		'unpivot',
 		'removecolumns',
 	];
-	yy.Select.fields = ['modifier', 'distinct', 'all', 'percent', 'corresponding', 'explain'];
+	yy.Select.fields = [
+		'modifier',
+		'distinct',
+		'all',
+		'percent',
+		'corresponding',
+		'explain',
+		'parenthesised',
+	];
 
 	function sameAliases(a, b) {
 		if (!Array.isArray(a) || !Array.isArray(b)) return (a && a.as) == (b && b.as);

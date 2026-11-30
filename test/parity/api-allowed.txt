@@ -7,3 +7,6 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.yy.setOperation       # the grammar action that hangs a set operation on the first SELECT of a chain (#2712)
+alasql.yy.headOfPart         # the grammar action for a part in parentheses that starts a set operation (#2712)
+alasql.yy.Select.fields      # parenthesised marks the SELECT that reads such a part (#2712)

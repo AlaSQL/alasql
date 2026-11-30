@@ -443,7 +443,6 @@ Statement
 	| Reindex
 	| RenameTable
 	| Select
-	| ParenthesizedSelect
 	| ShowCreateTable
 	| ShowColumns
 	| ShowDatabases
@@ -537,26 +536,11 @@ WithTable
 /* SELECT */
 
 Select
-	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause  UnionClause OrderClause LimitClause
+	: SelectBody OrderClause LimitClause
 		{
-			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);
-		    yy.extend($$,$8); yy.extend($$,$9); yy.extend($$,$10);
-		    $$ = $1;
-		    yy.closeQueries($$);
-		}
-	| LPAR Select RPAR UnionClause OrderClause LimitClause
-		{
-			$$ = $2;
-			yy.extend($$,$4);
-			yy.extend($$,$5); yy.extend($$,$6);
+			$$ = $1;
+			yy.extend($$,$2); yy.extend($$,$3);
 			yy.moveQueries($$);
-		}
-	| ParenthesizedSelect UnionClause OrderClause LimitClause
-		{
-			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    $$ = $1;
-		    yy.moveQueries($$);
 		}
 	| SEARCH SearchSelector* IntoClause SearchFrom?
 	/* SearchLimit? SearchStrategy? SearchTimeout? */
@@ -566,24 +550,25 @@ Select
 		}
 	;
 
-ParenthesizedSelect
-	: LPAR Select RPAR
+/* Right recursion keeps the right-to-left order of a chain of set operations */
+SelectBody
+	: SelectCore
+	| SelectCore UnionOp SelectBody
+		{ $$ = yy.setOperation($1, $2, $3); }
+	| LPAR Select RPAR
 		{ $$ = $2; }
+	| LPAR Select RPAR UnionOp SelectBody
+		{ $$ = yy.setOperation(yy.headOfPart($2, $5), $4, $5); }
 	;
 
-SelectWithoutOrderOrLimit
-	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause UnionClause
+SelectCore
+	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause
 		{
 			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);yy.extend($$,$8);
+		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);
 		    $$ = $1;
 		    yy.closeQueries($$);
 		}
-	;
-
-ParenthesizedSelect
-	: LPAR Select RPAR
-		{ $$ = $2; }
 	;
 
 PivotClause
@@ -1134,16 +1119,6 @@ HavingClause
 		{ $$ = {having:$2}}
 	;
 
-UnionClause
-	: { $$ = undefined; }
-	| UnionOp UnionableSelect
-		{
-			$$ = {};
-			$$[$1.op] = $2;
-			if($1.corresponding) $$.corresponding = true;
-		}
-	;
-
 UnionOp
 	: UNION
 		{ $$ = {op: 'union'}; }
@@ -1161,13 +1136,6 @@ UnionOp
 		{ $$ = {op: 'except', corresponding: true}; }
 	| INTERSECT CORRESPONDING
 		{ $$ = {op: 'intersect', corresponding: true}; }
-	;
-
-UnionableSelect
-	: SelectWithoutOrderOrLimit
-		{ $$ = $1; }
-	| ParenthesizedSelect
-		{ $$ = $1; }
 	;
 
 OrderClause
