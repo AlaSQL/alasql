@@ -3,6 +3,12 @@ export default function install(alasql) {
 	yy.Select.prototype.compileOrder = function (query, params) {
 		var self = this;
 		self.orderColumns = [];
+		// A position counts in the columns of the first SELECT, also when the head of
+		// (part) UNION ... reads that SELECT as its source
+		var columns = self.columns;
+		for (var select = self; select.parenthesised; select = select.from[0]) {
+			columns = select.from[0].columns;
+		}
 		if (this.order) {
 			//			console.log(990, this.order);
 			if (
@@ -44,12 +50,10 @@ export default function install(alasql) {
 						);
 					}
 
-					var v = self.columns[ord.expression.value - 1];
+					var v = columns[ord.expression.value - 1];
 					// Check if we're dealing with SELECT * case
 					var hasWildcard =
-						self.columns.length === 1 &&
-						self.columns[0] instanceof yy.Column &&
-						self.columns[0].columnid === '*';
+						columns.length === 1 && columns[0] instanceof yy.Column && columns[0].columnid === '*';
 
 					if (hasWildcard) {
 						// With SELECT *, use positional ordering (resolved at runtime)
@@ -57,9 +61,9 @@ export default function install(alasql) {
 						v = {_useColumnIndex: true, columnIndex: ord.expression.value - 1};
 					} else {
 						// With explicit columns, validate the column number
-						if (ord.expression.value > self.columns.length) {
+						if (ord.expression.value > columns.length) {
 							throw new Error(
-								`You are trying to order by column number ${ord.expression.value} but you have only selected ${self.columns.length} columns.`
+								`You are trying to order by column number ${ord.expression.value} but you have only selected ${columns.length} columns.`
 							);
 						}
 						// Also check if the resolved column is a wildcard (shouldn't happen but be safe)
