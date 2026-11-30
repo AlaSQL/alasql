@@ -4,7 +4,9 @@
 # request that adds, removes or changes a path on purpose adds a line for it.
 # A function covers its prototype object and the constructor on it. A method of a class is a path
 # of its own, as alasql.yy.Select.prototype.compile, and needs its own line.
-# The list is not kept in step with any published version, and lines of earlier pull requests can stay.
+# The list is not kept in step with any published version. A line is only needed until its pull
+# request is merged. After that it hides later changes to the path. Remove it then, so that the API
+# snapshot keeps catching what was not on purpose.
 alasql.utils.hash           # stateless helpers are module exports now; as exports they have a .name, which a function assigned to utils.x did not have
 alasql.utils.deepEqual      # as above
 alasql.utils.arrayUnionDeep # as above
