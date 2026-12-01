@@ -42,9 +42,6 @@ export default function install(alasql, internal) {
 		query.cb = cb;
 		query.oldscope = oldscope;
 
-		// Clear subquery cache from previous execution (used by IN/NOT IN optimization)
-		query.subqueryCache = {};
-
 		query.scope = oldscope ? cloneDeep(oldscope) : {};
 
 		// First - refresh data sources
@@ -480,20 +477,22 @@ export default function install(alasql, internal) {
 
 	// Limiting
 	function doLimit(query) {
-		//	console.log(query.limit, query.offset)
-		if (query.limit) {
-			var offset = 0;
-			if (query.offset) {
-				offset = query.offset | 0 || 0;
-				offset = offset < 0 ? 0 : offset;
+		var limit = typeof query.limitParam === 'undefined' ? query.limit : query.ctx.limit;
+		var offset = typeof query.offsetParam === 'undefined' ? query.offset : query.ctx.offset;
+
+		if (limit) {
+			var start = 0;
+			if (offset) {
+				start = offset | 0 || 0;
+				start = start < 0 ? 0 : start;
 			}
-			var limit;
+			var end;
 			if (query.percent) {
-				limit = (((query.data.length * query.limit) / 100) | 0) + offset;
+				end = (((query.data.length * limit) / 100) | 0) + start;
 			} else {
-				limit = (query.limit | 0) + offset;
+				end = (limit | 0) + start;
 			}
-			query.data = query.data.slice(offset, limit);
+			query.data = query.data.slice(start, end);
 		}
 	}
 
