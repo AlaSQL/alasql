@@ -42,17 +42,36 @@ export default function install(alasql, internal) {
 		query.cb = cb;
 		query.oldscope = oldscope;
 
-		// Clear subquery cache from previous execution (used by IN/NOT IN optimization)
-		query.subqueryCache = {};
-
 		query.scope = oldscope ? cloneDeep(oldscope) : {};
 
 		// First - refresh data sources
 
+		// A source that answers later, as a file does, calls back outside this function, where a
+		// thrown error would be uncaught and a promise would never settle. Such an error goes to
+		// the callback instead; an error while every source answers at once is thrown as before (#3155)
+		let insync = true;
+		let called = false;
+		if (cb) {
+			query.cb = function () {
+				called = true;
+				return cb.apply(this, arguments);
+			};
+		}
+		function sourcefn(data, idx, query) {
+			if (insync || !cb) return queryfn2(data, idx, query);
+			try {
+				return queryfn2(data, idx, query);
+			} catch (e) {
+				if (called) throw e;
+				called = true;
+				return cb(null, e);
+			}
+		}
+
 		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
-			var rs = source.datafn(query, query.params, queryfn2, idx, alasql);
+			var rs = source.datafn(query, query.params, sourcefn, idx, alasql);
 			if (typeof rs !== 'undefined') {
 				// TODO - this is a hack: check if result is array - check all cases and make it more logical
 				if ((query.intofn || query.intoallfn) && Array.isArray(rs) && !query.preserveArrayResult) {
@@ -61,6 +80,7 @@ export default function install(alasql, internal) {
 				result = rs;
 			}
 		});
+		insync = false;
 
 		if (query.sources.length == 0) {
 			try {
@@ -457,20 +477,22 @@ export default function install(alasql, internal) {
 
 	// Limiting
 	function doLimit(query) {
-		//	console.log(query.limit, query.offset)
-		if (query.limit) {
-			var offset = 0;
-			if (query.offset) {
-				offset = query.offset | 0 || 0;
-				offset = offset < 0 ? 0 : offset;
+		var limit = typeof query.limitParam === 'undefined' ? query.limit : query.ctx.limit;
+		var offset = typeof query.offsetParam === 'undefined' ? query.offset : query.ctx.offset;
+
+		if (limit) {
+			var start = 0;
+			if (offset) {
+				start = offset | 0 || 0;
+				start = start < 0 ? 0 : start;
 			}
-			var limit;
+			var end;
 			if (query.percent) {
-				limit = (((query.data.length * query.limit) / 100) | 0) + offset;
+				end = (((query.data.length * limit) / 100) | 0) + start;
 			} else {
-				limit = (query.limit | 0) + offset;
+				end = (limit | 0) + start;
 			}
-			query.data = query.data.slice(offset, limit);
+			query.data = query.data.slice(start, end);
 		}
 	}
 

@@ -335,7 +335,7 @@ export default function install(alasql, internal) {
 						// If correlated, we cannot cache the results as they depend on the current row
 						const cacheKey = `in${this.right.queriesidx}`;
 						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `((this.subqueryCache = this.subqueryCache || {}, this.subqueryCache.${cacheKey} || (this.subqueryCache.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
+						const cachedLookup = `((this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
 						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) > -1)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
@@ -370,7 +370,7 @@ export default function install(alasql, internal) {
 						// If correlated, we cannot cache the results as they depend on the current row
 						const cacheKey = `notIn${this.right.queriesidx}`;
 						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `(!(this.subqueryCache = this.subqueryCache || {}, this.subqueryCache.${cacheKey} || (this.subqueryCache.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
+						const cachedLookup = `(!(this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
 						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) < 0)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
@@ -778,6 +778,11 @@ export default function install(alasql, internal) {
 					// This handles cases like: SELECT a.id + 1 FROM ... GROUP BY a.id
 					// where the column in the expression doesn't have nick set, but the group stores it by columnid
 					const nickToUse = this.nick || this.columnid;
+					// The outer row is on the scope of the run. Without one, read the group (#3178)
+					if (this.maybeOuter && this.columnid !== '_') {
+						const outer = `this.scope['${this.tableid}']`;
+						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
+					}
 					return `g['${nickToUse}']`;
 				}
 

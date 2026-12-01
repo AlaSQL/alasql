@@ -40,19 +40,32 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-	// Whether the referenced table has a row with the key values in rr. Without a primary key
-	// the named columns are searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779)
+	// Whether the referenced table has a row with the key values in rr. In a table with a primary
+	// key, the index of the key with the named columns is used. Otherwise the named columns are
+	// searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
 	function foreignKeyExists(fktable, rr) {
 		var columnids = Object.keys(rr);
-		if (fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+		var hasPk = fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0;
+		var key =
+			hasPk &&
+			[fktable.pk].concat(fktable.uk || []).find(function (key) {
+				return (
+					key.columns.length === columnids.length &&
+					// the columns of UNIQUE (a, b) are expressions
+					key.columns.every(col =>
+						columnids.includes(col.expression ? col.expression.columnid : col)
+					)
+				);
+			});
+		if (key) {
 			// The key can hold only a prefix of the values, so compare the whole values (#2883)
-			var parent = fktable.uniqs[fktable.pk.hh][fktable.pk.onrightfn(rr)];
-			return (
+			var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
+			var found =
 				!!parent &&
 				columnids.every(function (columnid) {
 					return String(parent[columnid]) === String(rr[columnid]);
-				})
-			);
+				});
+			if (found || key === fktable.pk) return found;
 		}
 		return fktable.data.some(function (row) {
 			return columnids.every(function (columnid) {
@@ -245,12 +258,16 @@ export default function install(alasql, internal) {
 				// UNIQUE clause
 				if (col.foreignkey) {
 					var fk = col.foreignkey.table;
-					// The check uses the primary key of the referenced table, as in 4.x; a named
-					// column is used only when that table has no primary key in memory (#1846)
+					// The check uses the named column when the referenced table has it (#3153),
+					// otherwise the primary key of that table, as in 4.x (#1846)
 					var fkcolumnid = col.foreignkey.columnid;
 					var fkdb = internal.bind.table(fk, databaseid).db;
 					var fktable = fkdb.tables[fk.tableid];
-					if (fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+					var hasColumn =
+						typeof fkcolumnid !== 'undefined' &&
+						!!fktable.xcolumns &&
+						Object.prototype.hasOwnProperty.call(fktable.xcolumns, fkcolumnid);
+					if (!hasColumn && fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
 						fkcolumnid = fktable.pk.columns[0];
 					} else if (typeof fkcolumnid === 'undefined') {
 						throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');

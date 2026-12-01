@@ -9,6 +9,8 @@
 	Today's answer is read from the code it wrote, for the context c it was given:
 	  c['s']['a']                              the column a of source s
 	  ('a' in Object(c['s']) ? c['s']['a'] : ...)  decided per row among the sources in the code
+	  (this.scope['s'] ? this.scope['s']['a'] : ...)  in HAVING, the column a of source s of a SELECT
+	                                           around this one, when there is one (#3178)
 	  undefined                                no source can have it
 	  an error "exists in two source tables"   ambiguous
 	  c['a'], g['a'], c                        no source: the row is the context itself (a
@@ -61,6 +63,8 @@ function today(js, err, context) {
 	const c = escape(context);
 	let m = js.match(new RegExp(`^${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]\\['((?:[^'\\\\]|\\\\.)*)'\\]$`));
 	if (m) return {kind: 'source', source: m[1]};
+	m = js.match(/^\(this\.scope\['((?:[^'\\]|\\.)*)'\] \? /);
+	if (m && context === 'g') return {kind: 'source', source: m[1]};
 	if (/ in Object\(|\?\.\[/.test(js)) {
 		const list = [];
 		const re = new RegExp(`${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]`, 'g');
