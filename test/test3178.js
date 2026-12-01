@@ -46,4 +46,27 @@ describe(`Test ${testId} - HAVING reads the row of the SELECT around it`, functi
 		let res = alasql('SELECT x.g FROM t AS x GROUP BY x.g HAVING t.g = 2');
 		assert.deepStrictEqual(res, [{g: 2}]);
 	});
+
+	it('E) An IN over a subquery with HAVING that reads no outer row runs it once', function () {
+		alasql('CREATE TABLE u (k INT, n INT); INSERT INTO u VALUES (1, 5), (2, 5), (3, 5)');
+		let calls = 0;
+		alasql.fn.counted3178 = function (value) {
+			calls++;
+			return value;
+		};
+		const run = function (sql) {
+			calls = 0;
+			return [alasql(sql), calls];
+		};
+		[
+			'SELECT t.g FROM t JOIN u ON u.k = t.k GROUP BY t.g HAVING SUM(counted3178(u.n)) > 5',
+			'SELECT t.g FROM t GROUP BY t.g HAVING SUM(counted3178(t.k)) > 0 AND t.g IN (SELECT u.k FROM u)',
+		].forEach(function (subquery) {
+			const once = run(subquery)[1];
+			const outer = run('SELECT p.k FROM p WHERE p.k IN (' + subquery + ')');
+			assert(once > 0);
+			assert.deepStrictEqual(outer[1], once, subquery);
+		});
+		delete alasql.fn.counted3178;
+	});
 });

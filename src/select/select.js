@@ -707,7 +707,22 @@ export default function install(alasql, internal) {
 					return false;
 				};
 
-				return [subquery.where, subquery.columns, subquery.having].some(referencesExternal);
+				if (referencesExternal(subquery.where) || referencesExternal(subquery.columns)) return true;
+
+				// HAVING reads an outer row only by a table that is not in FROM or JOIN (#3178). A
+				// subquery in it is judged on its own, so an uncorrelated one keeps the IN cache
+				const ownTables = new Set(subqueryTables);
+				(subquery.joins || []).forEach(jn => {
+					if (jn.as) ownTables.add(jn.as);
+					if (jn.table && jn.table.tableid) ownTables.add(jn.table.tableid);
+				});
+				const havingReadsOuter = node => {
+					if (!node || typeof node !== 'object') return false;
+					if (node instanceof yy.Select) return isCorrelated(node, outerQuery);
+					if (node instanceof yy.Column) return !!node.tableid && !ownTables.has(node.tableid);
+					return Object.keys(node).some(key => havingReadsOuter(node[key]));
+				};
+				return havingReadsOuter(subquery.having);
 			};
 
 			// Compile each subquery once. A subquery compiles the subqueries written in it, as
