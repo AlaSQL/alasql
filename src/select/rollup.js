@@ -1,4 +1,5 @@
 import {escapeq} from '../utils/helpers.js';
+import {Node} from '../expression/node.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -23,11 +24,15 @@ export default function install(alasql, internal) {
 		if (!query.groupKeys.some(gk => gk.key === key)) query.groupKeys.push({key, node});
 	}
 
+	// A grouped expression in parentheses is the same expression: (a) groups by the column a
+	const bare = g => (g instanceof Node ? g.bare() : g);
+
 	/**
  Calculate ROLLUP() combination
  */
 
 	const rollup = (a, query) => {
+		a = a.map(bare);
 		const rr = [];
 		let mask = 0;
 		const glen = a.length;
@@ -130,6 +135,7 @@ export default function install(alasql, internal) {
 			return res;
 		}
 
+		gv = bare(gv);
 		if (gv instanceof yy.Column) {
 			gv.nick = escapeq(gv.columnid);
 			query.groupColumns[gv.nick] = gv.nick;
