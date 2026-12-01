@@ -29,4 +29,33 @@ describe('Test 3199 - ALL, ANY and SOME with a subquery in UPDATE and DELETE', f
 		alasql('UPDATE t SET b = a > ALL (SELECT x FROM u)');
 		assert.deepStrictEqual(alasql('SELECT COLUMN b FROM t'), [false, false, true]);
 	});
+
+	it('4. ALL, ANY and SOME in an argument of a table function', function () {
+		assert.deepStrictEqual(
+			alasql('SELECT COLUMN _ FROM RANGE(1, 2 + (3 > ALL (SELECT x FROM u)))'),
+			[1, 2, 3]
+		);
+		assert.deepStrictEqual(
+			alasql(
+				'SELECT COLUMN t.a FROM t JOIN RANGE(1, 1 + (2 = ANY (SELECT x FROM u))) AS r ON t.a = r._'
+			),
+			[1, 2]
+		);
+		assert.deepStrictEqual(
+			alasql('SELECT COLUMN _ FROM RANGE(1, 2 + (3 = SOME (SELECT x FROM u)))'),
+			[1, 2]
+		);
+	});
+
+	it('5. IN, EXISTS and a scalar subquery in an argument of a table function', function () {
+		assert.deepStrictEqual(
+			alasql('SELECT COLUMN _ FROM RANGE(1, 2 + (2 IN (SELECT x FROM u)))'),
+			[1, 2, 3]
+		);
+		assert.deepStrictEqual(
+			alasql('SELECT COLUMN _ FROM RANGE(1, 2 + (EXISTS (SELECT x FROM u)))'),
+			[1, 2, 3]
+		);
+		assert.deepStrictEqual(alasql('SELECT COLUMN _ FROM RANGE(1, (SELECT MAX(x) FROM u))'), [1, 2]);
+	});
 });
