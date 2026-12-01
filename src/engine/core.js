@@ -655,7 +655,15 @@ export default function install(alasql, internal) {
 		}
 		var res = [];
 
-		function adrunone(data) {
+		function adrunone(data, err) {
+			// Stop at the first statement that reports an error (#3156)
+			if (err) {
+				if (useid !== databaseid) {
+					alasql.use(useid);
+				}
+				if (!cb) throw err;
+				return cb(null, err);
+			}
 			if (data !== undefined) {
 				res.push(data);
 			}
