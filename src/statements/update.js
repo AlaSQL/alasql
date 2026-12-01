@@ -82,12 +82,33 @@ export default function install(alasql, internal) {
 			s += "r['" + col.column.columnid + "']=" + value + ';';
 		});
 		// console.log(423623, s);
-		// Bound to the UPDATE, as a subquery in SET reads this.queriesfn (#3140)
-		var assignfn = new Function('r,params,alasql', 'var y;' + s).bind(this);
+		// A subquery in SET reads this.queriesfn (#3140)
+		var setfn = new Function('r,params,alasql', 'var y;' + s);
+		var setqueries = Array.from(s.matchAll(/this\.queriesfn\[(\d+)\]/g), m => +m[1]);
+
+		// The subqueries in SET see the table as it was before the UPDATE, so they run before the
+		// first row changes, and once per run of the UPDATE
+		function makeAssignfn(params) {
+			if (!setqueries.length) return setfn;
+			var run;
+			return function (r, _params, alasql) {
+				if (!run) {
+					run = {params: params, queriesfn: self.queriesfn.slice()};
+					setqueries.forEach(function (idx) {
+						var queryfn = self.queriesfn[idx];
+						if (queryfn.query.isCorrelated) return;
+						var res = queryfn(params, null, r);
+						run.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+					});
+				}
+				return setfn.call(run, r, params, alasql);
+			};
+		}
 
 		var statement = function (params, cb) {
 			var db = alasql.databases[databaseid];
 			self.params = params;
+			var assignfn = makeAssignfn(params);
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);

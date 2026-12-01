@@ -57,4 +57,23 @@ describe(`Test ${testId} - UPDATE with a subquery in SET`, function () {
 		alasql('UPDATE f SET v = (SELECT MAX(x) FROM u WHERE x < ?)', [2]);
 		assert.deepStrictEqual(alasql('SELECT COLUMN v FROM f'), [1]);
 	});
+
+	it('G) Subqueries in SET read the table as it was before the UPDATE', function () {
+		alasql('CREATE TABLE g (v INT, w INT); INSERT INTO g VALUES (1, 0), (2, 0)');
+		alasql('UPDATE g SET v = (SELECT MAX(v) FROM g) + 1, w = (SELECT SUM(v) FROM g)');
+		assert.deepStrictEqual(alasql('SELECT * FROM g'), [
+			{v: 3, w: 3},
+			{v: 3, w: 3},
+		]);
+	});
+
+	it('H) An IN subquery in SET is read again on each run', function () {
+		alasql('CREATE TABLE h (v INT, w BOOLEAN); INSERT INTO h VALUES (1, false), (3, false)');
+		alasql('CREATE TABLE i (x INT); INSERT INTO i VALUES (1)');
+		var upd = alasql.compile('UPDATE h SET w = v IN (SELECT x FROM i)');
+		upd();
+		alasql('INSERT INTO i VALUES (3)');
+		upd();
+		assert.deepStrictEqual(alasql('SELECT COLUMN w FROM h'), [true, true]);
+	});
 });
