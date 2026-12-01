@@ -8,15 +8,21 @@ let testId = '3080';
 describe(`Test ${testId} - lowercase alasql.fn overrides keyword functions when casesensitive is false`, function () {
 	const fnNames = ['datediff', 'dateadd', 'timestampdiff', 'DATEDIFF', 'DATEADD', 'TIMESTAMPDIFF'];
 	let casesensitive;
+	// the MySQL dialect registers alasql.fn.TIMESTAMPDIFF
+	const registered = {};
 
 	before(function () {
 		casesensitive = alasql.options.casesensitive;
+		fnNames.forEach(function (name) {
+			registered[name] = alasql.fn[name];
+		});
 	});
 
 	afterEach(function () {
 		alasql.options.casesensitive = casesensitive;
 		fnNames.forEach(function (name) {
-			delete alasql.fn[name];
+			if (registered[name]) alasql.fn[name] = registered[name];
+			else delete alasql.fn[name];
 		});
 	});
 
@@ -58,5 +64,25 @@ describe(`Test ${testId} - lowercase alasql.fn overrides keyword functions when 
 			return 'user-defined';
 		};
 		assert.deepStrictEqual(run('DATEDIFF'), [{d: 'user-defined'}]);
+	});
+
+	it('D) uppercase registration keeps working when casesensitive is false', function () {
+		alasql.options.casesensitive = false;
+		['DATEDIFF', 'DATEADD', 'TIMESTAMPDIFF'].forEach(function (name) {
+			alasql.fn[name] = function () {
+				return 'user-defined ' + name;
+			};
+			assert.deepStrictEqual(run(name), [{d: 'user-defined ' + name}]);
+			assert.deepStrictEqual(run(name.toLowerCase()), [{d: 'user-defined ' + name}]);
+		});
+	});
+
+	it('E) the name of the result column does not change', function () {
+		const col = function () {
+			return Object.keys(alasql("SELECT DATEDIFF(day, '2026-01-01', '2026-01-02')")[0]);
+		};
+		const before = col();
+		alasql.options.casesensitive = false;
+		assert.deepStrictEqual(col(), before);
 	});
 });

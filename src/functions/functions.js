@@ -73,6 +73,15 @@ export default function install(alasql, internal) {
 	yy.FuncValue.prototype.toJS = function (context, tableid, defcols) {
 		var s = '';
 		var funcid = this.funcid;
+		// The grammar gives these a lowercase id when casesensitive is false. Without a function of
+		// that name, one registered under the uppercase name is used as before (#3080)
+		if (
+			/^(dateadd|datediff|timestampdiff)$/.test(funcid) &&
+			!alasql.fn[funcid] &&
+			alasql.fn[funcid.toUpperCase()]
+		) {
+			funcid = funcid.toUpperCase();
+		}
 		// IF this is standard compile functions
 		if (!alasql.fn[funcid] && alasql.stdlib[funcid.toUpperCase()]) {
 			if (this.args && this.args.length > 0) {
@@ -112,7 +121,7 @@ export default function install(alasql, internal) {
 			// TODO arguments!!!
 			//		var s = '';
 			if (this.newid) s += 'new ';
-			s += 'alasql.fn[' + JSON.stringify(this.funcid) + '](';
+			s += 'alasql.fn[' + JSON.stringify(funcid) + '](';
 			if (this.args && this.args.length > 0) {
 				s += this.args
 					.map(function (arg) {
