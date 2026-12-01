@@ -1,6 +1,6 @@
 if (typeof exports === 'object') {
 	var assert = require('assert');
-	var alasql = require('../dist/alasql');
+	var alasql = require('..');
 }
 
 describe('Test 817 IFNULL bug', function () {

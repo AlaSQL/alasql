@@ -50,6 +50,7 @@ function normalize(s) {
 		.replace(/(?<!\d)(?:1[5-9]|2[0-4])\d{11}(?!\d)/g, '<EPOCH>')
 		.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<UUID>')
 		.replace(rootRe, '<ROOT>')
+		.replace(/127\.0\.0\.1:\d+/g, '<LOCAL>')
 		.replace(/\/(?:private\/)?(?:tmp|var\/folders)\/[^\s"'",)]*/g, '<TMP>');
 }
 
