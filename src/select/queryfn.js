@@ -243,65 +243,6 @@ export default function install(alasql, internal) {
 		// Remove distinct values
 		doDistinct(query);
 
-		// If we have UNION/UNION ALL/EXCEPT/INTERSECT with ORDER BY/LIMIT before it,
-		// apply ORDER BY and LIMIT to the first SELECT before combining.
-		// This handles the pattern: SELECT ... ORDER BY ... LIMIT ... UNION ALL SELECT ... ORDER BY ... LIMIT ...
-		// We only do this if the UNION branch also has ORDER BY/LIMIT (pattern 2), not if ORDER BY is at the end (pattern 1).
-		// The compiled query is reused by the statement cache and alasql.compile(), so record
-		// what was already applied in this run instead of clearing it on the query.
-		var orderApplied = false;
-		var limitApplied = false;
-		var unionBranchHasOrder = ['unionallfn', 'unionfn', 'exceptfn', 'intersectfn'].some(
-			function (fnName) {
-				var fn = query[fnName];
-				return fn && fn.query && (fn.query.orderfn || fn.query.limit);
-			}
-		);
-
-		if (unionBranchHasOrder && (query.orderfn || query.limit)) {
-			// Apply ordering to first SELECT's data
-			if (query.orderfn) {
-				// Populate order keys before sorting (needed for UNION queries)
-				if (query.orderColumns) {
-					for (var i = 0, ilen = query.data.length; i < ilen; i++) {
-						for (var idx = 0; idx < query.orderColumns.length; idx++) {
-							var v = query.orderColumns[idx];
-							var key = '$$$' + idx;
-							var r = query.data[i];
-							if (v instanceof yy.Column && r[v.columnid] !== undefined) {
-								r[key] = r[v.columnid];
-							} else if (v instanceof yy.Column) {
-								r[key] = undefined;
-							} else {
-								r[key] = undefined;
-							}
-							if (i === 0 && query.removeKeys.indexOf(key) === -1) {
-								query.removeKeys.push(key);
-							}
-						}
-					}
-				}
-				query.data = query.data.sort(query.orderfn);
-				// The order keys were only needed for this sort. Remove them, so these rows
-				// compare equal to the rows of the other SELECT in UNION, EXCEPT and INTERSECT
-				if (query.orderColumns) {
-					for (var i = 0, ilen = query.data.length; i < ilen; i++) {
-						for (var idx = 0; idx < query.orderColumns.length; idx++) {
-							delete query.data[i]['$$$' + idx];
-						}
-					}
-				}
-				// Don't apply orderfn again after UNION
-				orderApplied = true;
-			}
-			// Apply limit to first SELECT's data
-			if (query.limit) {
-				doLimit(query);
-				// Don't apply limit again after UNION
-				limitApplied = true;
-			}
-		}
-
 		// UNION / UNION ALL
 		if (query.unionallfn) {
 			// TODO Simplify this part of program
@@ -404,7 +345,6 @@ export default function install(alasql, internal) {
 		// Populate order keys for UNION/INTERSECT/EXCEPT before ordering
 		if (
 			query.orderfn &&
-			!orderApplied &&
 			query.orderColumns &&
 			(query.unionallfn || query.unionfn || query.exceptfn || query.intersectfn)
 		) {
@@ -431,7 +371,7 @@ export default function install(alasql, internal) {
 		}
 
 		// Ordering
-		if (query.orderfn && !orderApplied) {
+		if (query.orderfn) {
 			if (query.explain) var ms = Date.now();
 			query.data = query.data.sort(query.orderfn);
 			if (query.explain) {
@@ -454,7 +394,7 @@ export default function install(alasql, internal) {
 		}
 
 		// Reduce to limit and offset
-		if (!limitApplied) doLimit(query);
+		doLimit(query);
 
 		// TODO: Check what artefacts rest from Angular.js
 		if (typeof angular != 'undefined') {

@@ -71,6 +71,19 @@ export default function install(alasql) {
 		},
 	};
 
+	function setOperationOf(select) {
+		return select.union || select.unionall || select.except || select.intersect;
+	}
+
+	// Does a part of the chain have an ORDER BY, LIMIT or TOP of its own?
+	function ordersOrLimits(head) {
+		for (var select = head; select; select = setOperationOf(select)) {
+			if (select.order || select.limit || select.top) return true;
+			if (select.parenthesised && ordersOrLimits(select.from[0])) return true;
+		}
+		return false;
+	}
+
 	/*
 		Each SELECT has its own list of the subqueries written in it (#2666). The parser opens
 		the list when a SELECT starts and gives it to the SELECT when the SELECT ends. A subquery
@@ -108,9 +121,9 @@ export default function install(alasql) {
 			return query;
 		},
 
-		// In (SELECT ...) ORDER BY ..., the SELECT in parentheses is closed before the ORDER BY
-		// is read, and it compiles that ORDER BY. Move the subqueries of the ORDER BY and LIMIT
-		// from the open list to the list of that SELECT.
+		// The list of a SELECT is closed before the ORDER BY of its statement is read, and the
+		// SELECT compiles that ORDER BY. Move the subqueries of the ORDER BY from the open list
+		// to the list of that SELECT.
 		moveQueries(select) {
 			var mark = this.queriesMarks && this.queriesMarks.get(select);
 			if (mark === undefined || !this.queries || this.queries.length <= mark) return;
@@ -120,6 +133,37 @@ export default function install(alasql) {
 				query.queriesidx = select.queries.length;
 				select.queries.push(query);
 			});
+		},
+
+		// head UNION rest: the set operation is kept on the head, the first SELECT of the chain
+		setOperation(head, {op, corresponding}, rest) {
+			head[op] = rest;
+			if (corresponding) head.corresponding = true;
+			return head;
+		},
+
+		// part UNION rest: a part in parentheses with a LIMIT, TOP or set operation keeps it to
+		// itself. The head is then a new SELECT that reads the part as its only source, like
+		// SELECT * FROM (part), and takes over what belongs to the statement.
+		headOfPart(part, rest, parenthesised) {
+			var keepsRows = part.limit || setOperationOf(part) || (parenthesised && part.top);
+			// 4.x rule, removed in a later breaking step: an ORDER BY alone in the first part, and
+			// a TOP in a first part without parentheses, are for the whole result when no other
+			// part has an ORDER BY, LIMIT or TOP
+			if (!keepsRows && !((part.order || part.top) && ordersOrLimits(rest))) return part;
+
+			var head = new this.Select({
+				columns: [new this.Column({columnid: '*'})],
+				from: [part],
+				parenthesised: true,
+				modifier: part.modifier,
+				into: part.into,
+			});
+			part.as = 'default';
+			delete part.modifier;
+			delete part.into;
+			this.queriesMarks.set(head, this.queries.length);
+			return head;
 		},
 
 		// Before the condition of IF or WHILE: the list its subqueries go onto, and its length
