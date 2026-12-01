@@ -1,5 +1,6 @@
 import {Node} from '../expression/node.js';
 import {setOwnJS} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -165,7 +166,7 @@ export default function install(alasql, internal) {
 	 */
 		toJS(context) {
 			let outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
-			return `alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](this.params,null,${outerContext}))[0]`;
+			return `alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params,null,${outerContext}))[0]`;
 		}
 
 		isFromDual(databaseid) {
@@ -496,11 +497,12 @@ export default function install(alasql, internal) {
 			var statement = function (params, cb, oldscope, state) {
 				var run = newRun(query, state, extra || (extra = unlisted(query)));
 				run.params = params;
+				run.ctx = new RunContext(params, run.database, cb);
 				if (typeof run.limitParam !== 'undefined') {
-					run.limit = params ? params[run.limitParam] : undefined;
+					run.ctx.limit = params ? params[run.limitParam] : undefined;
 				}
 				if (typeof run.offsetParam !== 'undefined') {
-					run.offset = params ? params[run.offsetParam] : undefined;
+					run.ctx.offset = params ? params[run.offsetParam] : undefined;
 				}
 				// Note the callback function has the data and error reversed due to existing code in promiseExec which has the
 				// err and data swapped.  This trickles down into alasql.exec and further. Rather than risk breaking the whole thing,
@@ -846,6 +848,7 @@ export default function install(alasql, internal) {
 			limitParam: q.limitParam,
 			preserveArrayResult: q.preserveArrayResult,
 			offsetParam: q.offsetParam,
+			ctx: q.ctx,
 		};
 	}
 	function copySource(s) {

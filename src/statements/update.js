@@ -1,4 +1,5 @@
 import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -64,10 +65,7 @@ export default function install(alasql, internal) {
 
 		if (this.where) {
 			// console.log(73625, this.where.toJS('r', ''));
-			var wherefn = new Function(
-				'r,params,alasql',
-				'var y;return ' + this.where.toJS('r', '')
-			).bind(this);
+			var wherefn = new Function('r,params,alasql', 'var y;return ' + this.where.toJS('r', ''));
 		}
 
 		// Construct update function
@@ -88,27 +86,28 @@ export default function install(alasql, internal) {
 
 		// The subqueries in SET see the table as it was before the UPDATE, so they run before the
 		// first row changes, and once per run of the UPDATE
-		function makeAssignfn(params) {
-			if (!setqueries.length) return setfn;
-			var run;
-			return function (r, _params, alasql) {
-				if (!run) {
-					run = {params: params, queriesfn: self.queriesfn.slice()};
+		function makeAssign(run, params) {
+			if (!setqueries.length) return r => setfn.call(run, r, params, alasql);
+			var setrun;
+			return function (r) {
+				if (!setrun) {
+					setrun = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
 					setqueries.forEach(function (idx) {
 						var queryfn = self.queriesfn[idx];
 						if (queryfn.query.isCorrelated) return;
 						var res = queryfn(params, null, r);
-						run.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+						setrun.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
 					});
 				}
-				return setfn.call(run, r, params, alasql);
+				return setfn.call(setrun, r, params, alasql);
 			};
 		}
 
 		var statement = function (params, cb) {
 			var db = alasql.databases[databaseid];
-			self.params = params;
-			var assignfn = makeAssignfn(params);
+			var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
+			var where = wherefn && (r => wherefn.call(run, r, params, alasql));
+			var assign = makeAssign(run, params);
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
@@ -117,8 +116,8 @@ export default function install(alasql, internal) {
 				return alasql.engines[db.engineid].updateTable(
 					databaseid,
 					tableid,
-					assignfn,
-					wherefn,
+					assign,
+					where,
 					params,
 					cb
 				);
@@ -137,14 +136,14 @@ export default function install(alasql, internal) {
 			var numrows = 0;
 			var updatedRows = [];
 			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-				if (!wherefn || wherefn(table.data[i], params, alasql)) {
+				if (!where || where(table.data[i])) {
 					// Track row state for OUTPUT clause (DELETED.*)
 					var oldRow = self.output ? cloneDeep(table.data[i]) : null;
 
 					if (table.update) {
-						table.update(assignfn, i, params);
+						table.update(assign, i, params);
 					} else {
-						assignfn(table.data[i], params, alasql);
+						assign(table.data[i]);
 					}
 
 					// Track updated row for OUTPUT clause (INSERTED.*)

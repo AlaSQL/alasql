@@ -1,4 +1,5 @@
 import {Node} from '../expression/node.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql) {
 	var yy = alasql.yy;
@@ -35,6 +36,9 @@ export default function install(alasql) {
 	alasql.precompile = function (statement, databaseid, params) {
 		if (!statement) return;
 		statement.params = params;
+		// IF, WHILE and PRINT run their code bound to the parsed statement, so the run context is
+		// found there, as the parameters are
+		statement.ctx = new RunContext(params);
 		// The subqueries outside any SELECT, as in IF, WHILE and PRINT. A SELECT compiles its own.
 		if (statement.queries) {
 			statement.queriesfn = statement.queries.map(function (q) {
