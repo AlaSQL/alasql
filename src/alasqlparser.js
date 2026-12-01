@@ -904,13 +904,13 @@ case 371:
  this.$ = new yy.FuncValue({ funcid: $$[$0-2] }) 
 break;
 case 372:
- this.$ = new yy.FuncValue({ funcid: 'DATEADD', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
+ this.$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEADD' : 'dateadd', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
 break;
 case 373:
- this.$ = new yy.FuncValue({ funcid: 'DATEDIFF', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
+ this.$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEDIFF' : 'datediff', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
 break;
 case 374:
- this.$ = new yy.FuncValue({ funcid: 'TIMESTAMPDIFF', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
+ this.$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'TIMESTAMPDIFF' : 'timestampdiff', args:[$$[$0-5],$$[$0-3],$$[$0-1]]}) 
 break;
 case 375:
  this.$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$$[$0-1],new yy.StringValue({value:($$[$0]).toLowerCase()})]}); 
