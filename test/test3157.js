@@ -79,4 +79,21 @@ describe(`Test ${testId} - statement cache keyed on every compile option`, funct
 	it('D) autocommit', function () {
 		check('autocommit', [false, true, false], 'SELECT a, b FROM one ORDER BY a');
 	});
+
+	it('E) Two options changed between the runs', function () {
+		const sql = 'SELECT * FROM one JOIN two USING a ORDER BY a';
+		const run = function (joinstar, valueof) {
+			alasql.options.joinstar = joinstar;
+			alasql.options.valueof = valueof;
+			return Object.keys(alasql(sql)[0]);
+		};
+		const res = [run('overwrite', false), run('json', true), run('overwrite', true)];
+		alasql.options.joinstar = saved.joinstar;
+		alasql.options.valueof = saved.valueof;
+		assert.deepStrictEqual(res, [
+			['a', 'b', 'c'],
+			['one', 'two'],
+			['a', 'b', 'c'],
+		]);
+	});
 });

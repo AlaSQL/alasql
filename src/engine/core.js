@@ -516,12 +516,20 @@ export default function install(alasql, internal) {
 	// (#3157). A new option that is read at parse or compile time belongs in this list.
 	var compileOptions = ['joinstar', 'casesensitive', 'valueof', 'autocommit'];
 
+	// The part of the key for the options is built again only when one of them changed, as
+	// every run of a cached statement needs the key
+	var optionValues = [];
+	var optionKey = '';
+
 	function cacheKey(sql) {
-		var key = sql;
 		for (var i = 0; i < compileOptions.length; i++) {
-			key += '|' + compileOptions[i] + ':' + alasql.options[compileOptions[i]];
+			if (alasql.options[compileOptions[i]] !== optionValues[i]) {
+				optionValues = compileOptions.map(name => alasql.options[name]);
+				optionKey = '|' + optionValues.join('|');
+				break;
+			}
 		}
-		return key;
+		return sql + optionKey;
 	}
 
 	/**
