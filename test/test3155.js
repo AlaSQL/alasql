@@ -65,4 +65,26 @@ describe(`Test ${testId} - error after a file source reaches the caller`, functi
 		assert.throws(() => alasql('SELECT boom3155(a) FROM t' + testId), /boom/);
 		alasql('DROP TABLE t' + testId);
 	});
+
+	it('F) alasql.promise rejects for an error in a FROM subquery', async function () {
+		const res = await settle(
+			alasql.promise('SELECT * FROM (SELECT boom3155(a) FROM ' + src + ') q')
+		);
+		assert.deepStrictEqual(res, {err: 'boom'});
+	});
+
+	it('G) alasql.promise rejects when one of several statements throws', async function () {
+		const before = alasql.useid;
+		const res = [
+			await settle(alasql.promise('SELECT 1; SELECT boom3155(a) FROM ' + src)),
+			await settle(alasql.promise('SELECT boom3155(a) FROM ' + src + '; SELECT 1')),
+			await settle(alasql.promise('SELECT a FROM ' + src + ' ORDER BY a; SELECT 1 AS b')),
+		];
+		assert.deepStrictEqual(res, [
+			{err: 'boom'},
+			{err: 'boom'},
+			{res: [[{a: 1}, {a: 2}], [{b: 1}]]},
+		]);
+		assert.deepStrictEqual(alasql.useid, before);
+	});
 });

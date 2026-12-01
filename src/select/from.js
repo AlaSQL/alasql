@@ -19,7 +19,12 @@ export default function install(alasql, internal) {
 			let res;
 			source.subquery(
 				query.params,
-				data => {
+				(data, err) => {
+					// An error after a file source goes to the caller of the query around it (#3155)
+					if (err) {
+						if (query.cb) return query.cb(null, err);
+						throw err;
+					}
 					res = data.data;
 					if (cb) res = cb(res, idx, query);
 				},
