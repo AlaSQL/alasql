@@ -40,27 +40,32 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-	// Whether the referenced table has a row with the key values in rr. The primary key index is
-	// used when the named columns are the primary key, otherwise the named columns are searched,
-	// as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
+	// Whether the referenced table has a row with the key values in rr. In a table with a primary
+	// key, the index of the key with the named columns is used. Otherwise the named columns are
+	// searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
 	function foreignKeyExists(fktable, rr) {
 		var columnids = Object.keys(rr);
-		var pkcolumns = fktable.pk && fktable.pk.columns;
-		if (
-			pkcolumns &&
-			pkcolumns.length === columnids.length &&
-			pkcolumns.every(function (columnid) {
-				return columnid in rr;
-			})
-		) {
+		var hasPk = fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0;
+		var key =
+			hasPk &&
+			[fktable.pk].concat(fktable.uk || []).find(function (key) {
+				return (
+					key.columns.length === columnids.length &&
+					// the columns of UNIQUE (a, b) are expressions
+					key.columns.every(col =>
+						columnids.includes(col.expression ? col.expression.columnid : col)
+					)
+				);
+			});
+		if (key) {
 			// The key can hold only a prefix of the values, so compare the whole values (#2883)
-			var parent = fktable.uniqs[fktable.pk.hh][fktable.pk.onrightfn(rr)];
-			return (
+			var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
+			var found =
 				!!parent &&
 				columnids.every(function (columnid) {
 					return String(parent[columnid]) === String(rr[columnid]);
-				})
-			);
+				});
+			if (found || key === fktable.pk) return found;
 		}
 		return fktable.data.some(function (row) {
 			return columnids.every(function (columnid) {

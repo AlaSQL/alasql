@@ -57,4 +57,35 @@ describe(`Test ${testId} - column REFERENCES p(code) checks the named column`, f
 		res.push(alasql('SELECT * FROM d5'));
 		assert.deepStrictEqual(res, [1, 1, 1, 1, [{v: 1}]]);
 	});
+
+	it('D) A UNIQUE column that changes, and a UNIQUE key of two columns', function () {
+		let res = [];
+		alasql('CREATE TABLE p6 (id INT PRIMARY KEY, code INT UNIQUE, a INT, b INT, UNIQUE (a, b))');
+		alasql('INSERT INTO p6 VALUES (1, 70, 1, 2), (2, 80, 3, 4)');
+		alasql('CREATE TABLE d6 (v INT REFERENCES p6(code))');
+		alasql('CREATE TABLE e6 (x INT, y INT, FOREIGN KEY (x, y) REFERENCES p6(a, b))');
+		alasql('UPDATE p6 SET code = 71 WHERE id = 1');
+		alasql('DELETE FROM p6 WHERE id = 2');
+		// The index of the UNIQUE key finds 71 and (1, 2). Only a value it misses is searched for
+		let data = alasql.databases['test' + testId].tables.p6.data;
+		let searches = 0;
+		data.some = function (fn) {
+			searches++;
+			return Array.prototype.some.call(this, fn);
+		};
+		res.push(alasql('INSERT INTO d6 VALUES (71)'));
+		assert.throws(() => alasql('INSERT INTO d6 VALUES (70)'), /Foreign key "70" not found/);
+		assert.throws(() => alasql('INSERT INTO d6 VALUES (80)'), /Foreign key "80" not found/);
+		res.push(alasql('INSERT INTO e6 VALUES (1, 2)'), searches);
+		assert.throws(() => alasql('INSERT INTO e6 VALUES (3, 4)'), /Foreign key/);
+		assert.throws(() => alasql('INSERT INTO e6 VALUES (2, 1)'), /Foreign key/);
+		assert.deepStrictEqual(res, [1, 1, 2]);
+	});
+
+	it('E) Rows set directly as data are found', function () {
+		alasql('CREATE TABLE p7 (id INT PRIMARY KEY, code INT UNIQUE)');
+		alasql('CREATE TABLE d7 (v INT REFERENCES p7(code))');
+		alasql.databases['test' + testId].tables.p7.data = [{id: 1, code: 70}];
+		assert.deepStrictEqual(alasql('INSERT INTO d7 VALUES (70)'), 1);
+	});
 });
