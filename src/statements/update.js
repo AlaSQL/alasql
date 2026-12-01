@@ -53,15 +53,16 @@ export default function install(alasql, internal) {
 		databaseid = internal.bind.table(this.table, databaseid).databaseid;
 		var tableid = this.table.tableid;
 
-		if (this.where) {
-			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
+		// A subquery can be in SET as well as in WHERE (#3140)
+		if (this.queries) {
+			this.queriesfn = this.queries.map(function (q) {
+				var nq = q.compile(databaseid);
+				nq.query.modifier = 'RECORDSET';
+				return nq;
+			});
+		}
 
+		if (this.where) {
 			// console.log(73625, this.where.toJS('r', ''));
 			var wherefn = new Function(
 				'r,params,alasql',
@@ -81,11 +82,33 @@ export default function install(alasql, internal) {
 			s += "r['" + col.column.columnid + "']=" + value + ';';
 		});
 		// console.log(423623, s);
-		var assignfn = new Function('r,params,alasql', 'var y;' + s);
+		// A subquery in SET reads this.queriesfn (#3140)
+		var setfn = new Function('r,params,alasql', 'var y;' + s);
+		var setqueries = Array.from(s.matchAll(/this\.queriesfn\[(\d+)\]/g), m => +m[1]);
+
+		// The subqueries in SET see the table as it was before the UPDATE, so they run before the
+		// first row changes, and once per run of the UPDATE
+		function makeAssignfn(params) {
+			if (!setqueries.length) return setfn;
+			var run;
+			return function (r, _params, alasql) {
+				if (!run) {
+					run = {params: params, queriesfn: self.queriesfn.slice()};
+					setqueries.forEach(function (idx) {
+						var queryfn = self.queriesfn[idx];
+						if (queryfn.query.isCorrelated) return;
+						var res = queryfn(params, null, r);
+						run.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+					});
+				}
+				return setfn.call(run, r, params, alasql);
+			};
+		}
 
 		var statement = function (params, cb) {
 			var db = alasql.databases[databaseid];
 			self.params = params;
+			var assignfn = makeAssignfn(params);
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
