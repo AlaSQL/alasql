@@ -28,7 +28,9 @@ export default function install(alasql) {
 
 	yy.CaseValue.prototype.toJS = function (context, tableid, defcols) {
 		// Not named r, the row variable of UPDATE, DELETE and CHECK
-		let s = `(((${context}, params, alasql) => {
+		// The context can be an expression such as query.oldscope, which is no parameter name
+		const param = /^[A-Za-z_$][\w$]*$/.test(context) ? context : 'context';
+		let s = `(((${param}, params, alasql) => {
         let y, caseResult;`;
 
 		if (this.expression) {
