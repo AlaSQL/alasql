@@ -919,67 +919,7 @@ export default function install(alasql, internal) {
 		}
 
 		var modifier = query.modifier || alasql.options.modifier;
-		var columns = query.columns;
-
-		// If dirtyColumns is true, we need to merge columns from data with existing columns
-		// This happens when SELECT * is used with dynamic data sources (like parameters)
-		if (query.dirtyColumns && res.length > 0) {
-			var allcol = {};
-			// First, scan the data to find all column names
-			for (var i = Math.min(res.length, alasql.options.columnlookup || 10) - 1; 0 <= i; i--) {
-				for (var key in res[i]) {
-					allcol[key] = true;
-				}
-			}
-
-			// Create columns from data
-			var dataColumns = Object.keys(allcol).map(function (columnid) {
-				return {columnid: columnid};
-			});
-
-			// If we don't have any columns yet, just use the data columns
-			if (!columns || columns.length === 0) {
-				columns = dataColumns;
-			} else {
-				// We have some columns (e.g., from explicit column expressions),
-				// merge them with data columns, avoiding duplicates
-				var existingColumnIds = {};
-				columns.forEach(function (col) {
-					existingColumnIds[col.columnid] = true;
-				});
-
-				// Add data columns that aren't already in the list
-				dataColumns.forEach(function (col) {
-					if (!existingColumnIds[col.columnid]) {
-						columns.push(col);
-					}
-				});
-			}
-		} else if (typeof columns === 'undefined' || columns.length === 0) {
-			// Try to create columns
-			if (res.length > 0) {
-				var allcol = {};
-				for (var i = Math.min(res.length, alasql.options.columnlookup || 10) - 1; 0 <= i; i--) {
-					for (var key in res[i]) {
-						allcol[key] = true;
-					}
-				}
-
-				columns = Object.keys(allcol).map(function (columnid) {
-					return {columnid: columnid};
-				});
-			} else {
-				// Cannot recognize columns
-				columns = [];
-				if (query && query.sources) {
-					query.sources.forEach(source => {
-						if (source && source.columns && Array.isArray(source.columns)) {
-							columns = columns.concat(source.columns);
-						}
-					});
-				}
-			}
-		}
+		var columns = resultColumns(query, res);
 
 		switch (modifier) {
 			case 'VALUE':
@@ -1048,5 +988,37 @@ export default function install(alasql, internal) {
 		return res;
 	}
 
+	// The columns of the result of one run: the compiled columns when the compiler knows them,
+	// otherwise read from the first rows, otherwise the columns of the sources.
+	function resultColumns(run, rows) {
+		const compiled = run.columns;
+		if (run.dirtyColumns && rows.length > 0) return mergeColumns(compiled, namesInRows(rows));
+		if (compiled && compiled.length > 0) return compiled;
+		if (rows.length > 0) return namesInRows(rows);
+		return columnsOfSources(run.sources);
+	}
+
+	// The keys of the first columnlookup rows. The rows are read from the last to the first,
+	// and that decides the order of the names.
+	function namesInRows(rows) {
+		const names = {};
+		for (let i = Math.min(rows.length, alasql.options.columnlookup || 10) - 1; i >= 0; i--) {
+			for (const key in rows[i]) names[key] = true;
+		}
+		return Object.keys(names).map(columnid => ({columnid}));
+	}
+
+	function mergeColumns(compiled, found) {
+		const known = new Set(compiled.map(column => column.columnid));
+		return compiled.concat(found.filter(column => !known.has(column.columnid)));
+	}
+
+	function columnsOfSources(sources) {
+		return (sources || []).flatMap(source =>
+			source && Array.isArray(source.columns) ? source.columns : []
+		);
+	}
+
 	internal.modify = modify;
+	internal.resultColumns = resultColumns;
 }
