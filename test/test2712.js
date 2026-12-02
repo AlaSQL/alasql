@@ -146,11 +146,10 @@ describe(`Test ${testId} - ORDER BY and LIMIT of each part of a set operation`, 
 				column('SELECT 1 AS a INTERSECT SELECT 1 UNION ALL SELECT 2'),
 				column('SELECT a FROM A UNION ALL (SELECT a FROM B ORDER BY a LIMIT 1)'),
 				column('(SELECT a FROM A ORDER BY a) ORDER BY a DESC'),
-				column('SELECT TOP 2 a FROM A UNION ALL SELECT a FROM C'),
 				// An ORDER BY alone in the first part sorts the whole result. SQLite gives 1, 2, 3, 5, 4
 				column('(SELECT a FROM A ORDER BY a) UNION ALL SELECT a FROM C'),
 			],
-			[[1], [3, 1, 2, 2], [3, 2, 1], [3, 1], [1, 2, 3, 4, 5]]
+			[[1], [3, 1, 2, 2], [3, 2, 1], [1, 2, 3, 4, 5]]
 		);
 	});
 

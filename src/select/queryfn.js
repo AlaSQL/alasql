@@ -241,6 +241,11 @@ export default function install(alasql, internal) {
 		// Remove distinct values
 		doDistinct(query);
 
+		// The TOP of the first SELECT of a set operation limits that SELECT before its rows
+		// are combined. A TOP with the ORDER BY of the statement stays in query.limit and is
+		// applied after the set operation, as in 4.x.
+		doTop(query);
+
 		// UNION / UNION ALL
 		if (query.unionallfn) {
 			// TODO Simplify this part of program
@@ -474,6 +479,18 @@ export default function install(alasql, internal) {
 		res = query.data;
 		if (query.cb) res = query.cb(query.data, query.A, query.B);
 		return res;
+	}
+
+	// The TOP of one part of a set operation
+	function doTop(query) {
+		var top = typeof query.topParam === 'undefined' ? query.top : query.ctx.top;
+		if (top) {
+			var end = query.percent ? ((query.data.length * top) / 100) | 0 : top | 0;
+			query.data = query.data.slice(0, end);
+		}
+		if (typeof query.topParam !== 'undefined' || typeof query.top !== 'undefined') {
+			query.percent = undefined;
+		}
 	}
 
 	// Limiting
