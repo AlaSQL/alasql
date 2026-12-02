@@ -403,7 +403,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'ALL') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.query.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
+						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
 
 						s += '.every(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
@@ -423,7 +423,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'SOME' || this.allsome === 'ANY') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.query.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
+						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
 						s += '.some(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
 					} else if (Array.isArray(this.right)) {
