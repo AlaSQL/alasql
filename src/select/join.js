@@ -41,7 +41,9 @@ export default function install(alasql, internal) {
 					columns: [], // TODO check this
 				};
 				source.applyselect = jn.select.compile(query.database.databaseid);
-				source.columns = source.applyselect.query.columns;
+				source.columns = source.applyselect.query.dirtyColumns
+					? []
+					: source.applyselect.query.columns;
 
 				source.datafn = function (query, params, cb, idx, alasql) {
 					let res;
@@ -114,7 +116,7 @@ export default function install(alasql, internal) {
 				if (typeof source.subquery.query.modifier === 'undefined') {
 					source.subquery.query.modifier = 'RECORDSET'; // Subqueries always return recordsets
 				}
-				source.columns = source.subquery.query.columns;
+				source.columns = source.subquery.query.dirtyColumns ? [] : source.subquery.query.columns;
 
 				source.datafn = subqueryDatafn(source);
 				query.aliases[source.alias] = {type: 'subquery'};

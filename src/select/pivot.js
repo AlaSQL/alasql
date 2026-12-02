@@ -334,13 +334,23 @@ export default function install(alasql) {
 */
 	yy.Select.prototype.compileUnpivot = function (query) {
 		var self = this;
-		// UNPIVOT replaces the columns of the select list with its own output columns.
-		query.dirtyColumns = true;
 		var tocolumnid = self.unpivot.tocolumnid;
 		var forcolumnid = self.unpivot.forcolumnid;
 		var inlist = self.unpivot.inlist.map(function (l) {
 			return l.columnid;
 		});
+
+		// UNPIVOT replaces the columns of the select list with columns that are
+		// known when the query is compiled.
+		query.columns = query.columns
+			.filter(function (col) {
+				return (
+					inlist.indexOf(col.columnid) == -1 &&
+					col.columnid != forcolumnid &&
+					col.columnid != tocolumnid
+				);
+			})
+			.concat([{columnid: forcolumnid}, {columnid: tocolumnid}]);
 
 		//	console.log(inlist, tocolumnid, forcolumnid);
 

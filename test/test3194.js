@@ -46,4 +46,12 @@ describe(`Test ${testId} - REMOVE and PIVOT in a FROM subquery`, function () {
 			{id: 1, label: 'y', amount: 20},
 		]);
 	});
+
+	it('F) PIVOT in a joined subquery', function () {
+		var res = alasql(
+			'SELECT * FROM (SELECT 1 AS id) k JOIN ' +
+				'(SELECT * FROM A PIVOT (SUM(a) FOR b)) q ON k.id = 1'
+		);
+		assert.deepStrictEqual(res, [{id: 1, x: 3, y: 1, z: 2}]);
+	});
 });
