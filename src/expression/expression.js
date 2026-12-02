@@ -333,10 +333,10 @@ export default function install(alasql, internal) {
 					if (this.right instanceof yy.Select) {
 						// Check if this is a correlated subquery (references outer tables)
 						// If correlated, we cannot cache the results as they depend on the current row
-						const cacheKey = `in${this.queriesidx}`;
-						const checkCorrelated = `(this.queriesfn[${this.queriesidx}].query && this.queriesfn[${this.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `((this.subqueryCache = this.subqueryCache || {}, this.subqueryCache.${cacheKey} || (this.subqueryCache.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) > -1)`;
+						const cacheKey = `in${this.right.queriesidx}`;
+						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
+						const cachedLookup = `((this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
+						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) > -1)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: nothing is IN an empty set, always false
@@ -368,10 +368,10 @@ export default function install(alasql, internal) {
 					if (this.right instanceof yy.Select) {
 						// Check if this is a correlated subquery (references outer tables)
 						// If correlated, we cannot cache the results as they depend on the current row
-						const cacheKey = `notIn${this.queriesidx}`;
-						const checkCorrelated = `(this.queriesfn[${this.queriesidx}].query && this.queriesfn[${this.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `(!(this.subqueryCache = this.subqueryCache || {}, this.subqueryCache.${cacheKey} || (this.subqueryCache.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) < 0)`;
+						const cacheKey = `notIn${this.right.queriesidx}`;
+						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
+						const cachedLookup = `(!(this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
+						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) < 0)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: everything is NOT IN an empty set, always true
@@ -403,7 +403,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'ALL') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.query.queriesfn[${this.queriesidx}](params,null,${subContext}))`;
+						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
 
 						s += '.every(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
@@ -423,7 +423,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'SOME' || this.allsome === 'ANY') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.query.queriesfn[${this.queriesidx}](params,null,${subContext}))`;
+						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
 						s += '.some(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
 					} else if (Array.isArray(this.right)) {
@@ -680,20 +680,6 @@ export default function install(alasql, internal) {
 				return id;
 			}
 
-			// Value of an unqualified column from the first source that has it, even when it is null (#2873).
-			// A table with column definitions is decided here, as its rows leave out columns that were
-			// not inserted; any other source is decided per row by whether the row has the key.
-			// sc is the scope of the SELECT (bind.scope), which knows the column definitions
-			static fromAnySource(context, aliases, columnid, sc) {
-				return aliases.reduceRight((rest, alias) => {
-					const has = internal.bind.has(sc, alias, columnid);
-					if (has !== undefined) {
-						return has ? `${context}['${alias}']?.['${columnid}']` : rest;
-					}
-					return `('${columnid}' in Object(${context}['${alias}']) ? ${context}['${alias}']['${columnid}'] : ${rest})`;
-				}, 'undefined');
-			}
-
 			toString() {
 				const colNeedsBrackets = Column.needsBrackets(this.columnid);
 				let s = colNeedsBrackets ? '[' + this.columnid + ']' : this.columnid;
@@ -772,6 +758,8 @@ export default function install(alasql, internal) {
 
 			// defcols is the scope of the SELECT (bind.scope) when the caller has one. The name is
 			// from the time it was a dictionary of default columns, and every toJS passes it on.
+			// A bare name that no table here defines is read per row by bind.anyJS, the code that
+			// the binding writes too (#2680).
 			lookupJS(context, tableid, defcols, firstTableIfAmbiguous) {
 				// SEARCH compiles against x, the current value, so the VALUE keyword stays that value there
 				if (this.valueKeyword && context === 'x') {
@@ -790,6 +778,11 @@ export default function install(alasql, internal) {
 					// This handles cases like: SELECT a.id + 1 FROM ... GROUP BY a.id
 					// where the column in the expression doesn't have nick set, but the group stores it by columnid
 					const nickToUse = this.nick || this.columnid;
+					// The outer row is on the scope of the run. Without one, read the group (#3178)
+					if (this.maybeOuter && this.columnid !== '_') {
+						const outer = `this.scope['${this.tableid}']`;
+						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
+					}
 					return `g['${nickToUse}']`;
 				}
 
@@ -818,11 +811,11 @@ export default function install(alasql, internal) {
 					} else if (this.columnid !== '_' && internal.bind.aliases(defcols).length > 1) {
 						// Not a column of any table here, so it comes from a subquery, parameter
 						// or table without column definitions (#832)
-						return Column.fromAnySource(
-							context,
+						return internal.bind.anyJS(
+							defcols,
 							internal.bind.aliases(defcols),
-							this.columnid,
-							defcols
+							context,
+							this.columnid
 						);
 					} else {
 						return this.columnid !== '_'

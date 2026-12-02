@@ -1,5 +1,6 @@
 import {Node} from '../expression/node.js';
 import {setOwnJS} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -125,6 +126,9 @@ export default function install(alasql, internal) {
 			if (this.having) {
 				s += ' HAVING ' + this.having.toString();
 			}
+			// The head of (part) UNION ... prints the part as written
+			if (this.parenthesised) s = '(' + this.from[0].toString() + ')';
+
 			if (this.order && this.order.length > 0) {
 				s +=
 					' ORDER BY ' +
@@ -162,15 +166,7 @@ export default function install(alasql, internal) {
 	 */
 		toJS(context) {
 			let outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
-			let s =
-				'alasql.utils.flatArray(this.queriesfn[' +
-				(this.queriesidx - 1) +
-				'](this.params,null,' +
-				outerContext +
-				'))[0]';
-
-			//	let s = '(ee=alasql.utils.flatArray(this.queriesfn['+(this.queriesidx-1)+'](this.params,null,'+context+')),console.log(999,ee),ee[0])';
-			return s;
+			return `alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params,null,${outerContext}))[0]`;
 		}
 
 		isFromDual(databaseid) {
@@ -272,10 +268,7 @@ export default function install(alasql, internal) {
 			// The rows of a run are on the copy of that run (#2596). The compiled query shows an
 			// empty list, as it did between two runs before, and the list cannot take a row.
 			query.data = Object.freeze([]);
-			// 0. Precompile whereexists
-			this.compileWhereExists(query);
-
-			// 0. Precompile queries for IN, NOT IN, ANY and ALL operators
+			// 0. Compile the subqueries written in this SELECT (scalar, IN, NOT IN, ALL, SOME, EXISTS)
 			this.compileQueries(query);
 
 			this.checkSources(databaseid);
@@ -394,28 +387,12 @@ export default function install(alasql, internal) {
 			query.corresponding = this.corresponding; // If CORRESPONDING flag exists
 			if (this.union) {
 				query.unionfn = this.union.compile(databaseid);
-				// ORDER BY is now at the top level, not in the union clause
-				if (!query.orderfn && this.union.order) {
-					query.orderfn = this.union.compileOrder(query, params);
-				}
 			} else if (this.unionall) {
 				query.unionallfn = this.unionall.compile(databaseid);
-				// ORDER BY is now at the top level, not in the unionall clause
-				if (!query.orderfn && this.unionall.order) {
-					query.orderfn = this.unionall.compileOrder(query, params);
-				}
 			} else if (this.except) {
 				query.exceptfn = this.except.compile(databaseid);
-				// ORDER BY is now at the top level, not in the except clause
-				if (!query.orderfn && this.except.order) {
-					query.orderfn = this.except.compileOrder(query, params);
-				}
 			} else if (this.intersect) {
 				query.intersectfn = this.intersect.compile(databaseid);
-				// ORDER BY is now at the top level, not in the intersect clause
-				if (!query.orderfn && this.intersect.order) {
-					query.orderfn = this.intersect.compileOrder(query, params);
-				}
 			}
 
 			// SELECT INTO
@@ -515,16 +492,17 @@ export default function install(alasql, internal) {
 			// Now, compile all togeather into one function with query object in scope
 			// The compiled query is shared by every run of the statement, so a run never writes to it.
 			// Each run gets its own copy of it (#2596). state holds what
-			// the statement around this one sets for the run (modifier, queriesfn).
+			// the statement around this one sets for the run (modifier).
 			var extra;
 			var statement = function (params, cb, oldscope, state) {
 				var run = newRun(query, state, extra || (extra = unlisted(query)));
 				run.params = params;
+				run.ctx = new RunContext(params, run.database, cb);
 				if (typeof run.limitParam !== 'undefined') {
-					run.limit = params ? params[run.limitParam] : undefined;
+					run.ctx.limit = params ? params[run.limitParam] : undefined;
 				}
 				if (typeof run.offsetParam !== 'undefined') {
-					run.offset = params ? params[run.offsetParam] : undefined;
+					run.ctx.offset = params ? params[run.offsetParam] : undefined;
 				}
 				// Note the callback function has the data and error reversed due to existing code in promiseExec which has the
 				// err and data swapped.  This trickles down into alasql.exec and further. Rather than risk breaking the whole thing,
@@ -673,15 +651,6 @@ export default function install(alasql, internal) {
 			//	throw new Error('Insert statement is should be compiled')
 		}
 
-		compileWhereExists(query) {
-			if (!this.exists) return;
-			query.existsfn = this.exists.map(function (ex) {
-				var nq = ex.compile(query.database.databaseid);
-				nq.query.modifier = 'RECORDSET';
-				return nq;
-			});
-		}
-
 		compileQueries(query) {
 			if (!this.queries) return;
 
@@ -699,6 +668,9 @@ export default function install(alasql, internal) {
 				}
 
 				if (!subquery.from) return false;
+
+				// So can the part that the head of (part) UNION ... reads
+				if (subquery.parenthesised && isCorrelated(subquery.from[0], outerQuery)) return true;
 
 				// Get table names from subquery's FROM clause
 				const subqueryTables = new Set();
@@ -727,46 +699,34 @@ export default function install(alasql, internal) {
 					return false;
 				};
 
-				return referencesExternal(subquery.where) || referencesExternal(subquery.columns);
+				if (referencesExternal(subquery.where) || referencesExternal(subquery.columns)) return true;
+
+				// HAVING reads an outer row only by a table that is not in FROM or JOIN (#3178). A
+				// subquery in it is judged on its own, so an uncorrelated one keeps the IN cache
+				const ownTables = new Set(subqueryTables);
+				(subquery.joins || []).forEach(jn => {
+					if (jn.as) ownTables.add(jn.as);
+					if (jn.table && jn.table.tableid) ownTables.add(jn.table.tableid);
+				});
+				const havingReadsOuter = node => {
+					if (!node || typeof node !== 'object') return false;
+					if (node instanceof yy.Select) return isCorrelated(node, outerQuery);
+					if (node instanceof yy.Column) return !!node.tableid && !ownTables.has(node.tableid);
+					return Object.keys(node).some(key => havingReadsOuter(node[key]));
+				};
+				return havingReadsOuter(subquery.having);
 			};
 
-			// Compile each subquery. Nested scalar subqueries such as
-			// SELECT (SELECT (SELECT 1 AS c) AS b) AS a share one statement-level
-			// queries list (see #1025), so every compiled subquery must be able to
-			// resolve queriesidx against the same queriesfn array at runtime.
+			// Compile each subquery once. A subquery compiles the subqueries written in it, as
+			// each SELECT has its own list from parsing on (#2666).
 			query.queriesfn = this.queries.map(function (q) {
 				var nq = q.compile(query.database.databaseid);
 				nq.query.modifier = 'RECORDSET';
 
 				// Mark as correlated if it references external tables
 				nq.query.isCorrelated = isCorrelated(q, query);
-
-				// If the nested query has its own queries, ensure they're compiled too
-				// (e.g. IN/ALL/ANY subqueries that captured a nested queries list)
-				if (q.queries && q.queries.length > 0 && !nq.query.queriesfn) {
-					nq.query.queriesfn = q.queries.map(function (qq) {
-						var nnq = qq.compile(query.database.databaseid);
-						nnq.query.modifier = 'RECORDSET';
-						return nnq;
-					});
-				}
 				return nq;
 			});
-
-			// Share compiled subquery functions down the tree. Without this,
-			// multi-level scalar subqueries fail with
-			// "Cannot read properties of undefined (reading '0')" when the
-			// inner select expression evaluates this.queriesfn[queriesidx-1].
-			(function shareQueriesfn(queriesfn) {
-				if (!queriesfn) return;
-				queriesfn.forEach(function (nq) {
-					if (!nq.query.queriesfn) {
-						nq.query.queriesfn = queriesfn;
-					} else if (nq.query.queriesfn !== queriesfn) {
-						shareQueriesfn(nq.query.queriesfn);
-					}
-				});
-			})(query.queriesfn);
 		}
 	};
 
@@ -791,7 +751,15 @@ export default function install(alasql, internal) {
 		'unpivot',
 		'removecolumns',
 	];
-	yy.Select.fields = ['modifier', 'distinct', 'all', 'percent', 'corresponding', 'explain'];
+	yy.Select.fields = [
+		'modifier',
+		'distinct',
+		'all',
+		'percent',
+		'corresponding',
+		'explain',
+		'parenthesised',
+	];
 
 	function sameAliases(a, b) {
 		if (!Array.isArray(a) || !Array.isArray(b)) return (a && a.as) == (b && b.as);
@@ -831,7 +799,6 @@ export default function install(alasql, internal) {
 			data: q.data,
 			columnScope: q.columnScope,
 			queriesfn: q.queriesfn,
-			existsfn: q.existsfn,
 			sources: q.sources,
 			aliases: q.aliases,
 			defaultTableid: q.defaultTableid,
@@ -881,6 +848,7 @@ export default function install(alasql, internal) {
 			limitParam: q.limitParam,
 			preserveArrayResult: q.preserveArrayResult,
 			offsetParam: q.offsetParam,
+			ctx: q.ctx,
 		};
 	}
 	function copySource(s) {

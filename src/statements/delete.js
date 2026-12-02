@@ -1,4 +1,5 @@
 import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -46,14 +47,6 @@ export default function install(alasql, internal) {
 		var db = ref.db;
 
 		if (this.where) {
-			if (this.exists) {
-				this.existsfn = this.exists.map(function (ex) {
-					var nq = ex.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
-
 			if (this.queries) {
 				this.queriesfn = this.queries.map(function (q) {
 					var nq = q.compile(databaseid);
@@ -65,14 +58,17 @@ export default function install(alasql, internal) {
 			var wherefn = new Function(
 				'r,params,alasql',
 				'var y;return (' + this.where.toJS('r', '') + ')'
-			).bind(this);
+			);
 
 			statement = function (params, cb) {
+				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
+				var where = r => wherefn.call(run, r, params, alasql);
+
 				if (db.engineid && alasql.engines[db.engineid].deleteFromTable) {
 					return alasql.engines[db.engineid].deleteFromTable(
 						databaseid,
 						tableid,
-						wherefn,
+						where,
 						params,
 						cb
 					);
@@ -94,7 +90,7 @@ export default function install(alasql, internal) {
 				// Track deleted rows for the OUTPUT clause and AFTER DELETE triggers
 				var keepDeleted = self.output || Object.keys(table.afterdelete || {}).length > 0;
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					if (wherefn(table.data[i], params, alasql)) {
+					if (where(table.data[i])) {
 						if (keepDeleted) {
 							deletedRows.push(cloneDeep(table.data[i]));
 						}

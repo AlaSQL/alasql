@@ -1,4 +1,5 @@
 import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -53,27 +54,18 @@ export default function install(alasql, internal) {
 		databaseid = internal.bind.table(this.table, databaseid).databaseid;
 		var tableid = this.table.tableid;
 
-		if (this.where) {
-			if (this.exists) {
-				this.existsfn = this.exists.map(function (ex) {
-					var nq = ex.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
-			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
+		// A subquery can be in SET as well as in WHERE (#3140)
+		if (this.queries) {
+			this.queriesfn = this.queries.map(function (q) {
+				var nq = q.compile(databaseid);
+				nq.query.modifier = 'RECORDSET';
+				return nq;
+			});
+		}
 
+		if (this.where) {
 			// console.log(73625, this.where.toJS('r', ''));
-			var wherefn = new Function(
-				'r,params,alasql',
-				'var y;return ' + this.where.toJS('r', '')
-			).bind(this);
+			var wherefn = new Function('r,params,alasql', 'var y;return ' + this.where.toJS('r', ''));
 		}
 
 		// Construct update function
@@ -88,11 +80,34 @@ export default function install(alasql, internal) {
 			s += "r['" + col.column.columnid + "']=" + value + ';';
 		});
 		// console.log(423623, s);
-		var assignfn = new Function('r,params,alasql', 'var y;' + s);
+		// A subquery in SET reads this.queriesfn (#3140)
+		var setfn = new Function('r,params,alasql', 'var y;' + s);
+		var setqueries = Array.from(s.matchAll(/this\.queriesfn\[(\d+)\]/g), m => +m[1]);
+
+		// The subqueries in SET see the table as it was before the UPDATE, so they run before the
+		// first row changes, and once per run of the UPDATE
+		function makeAssign(run, params) {
+			if (!setqueries.length) return r => setfn.call(run, r, params, alasql);
+			var setrun;
+			return function (r) {
+				if (!setrun) {
+					setrun = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
+					setqueries.forEach(function (idx) {
+						var queryfn = self.queriesfn[idx];
+						if (queryfn.query.isCorrelated) return;
+						var res = queryfn(params, null, r);
+						setrun.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+					});
+				}
+				return setfn.call(setrun, r, params, alasql);
+			};
+		}
 
 		var statement = function (params, cb) {
 			var db = alasql.databases[databaseid];
-			self.params = params;
+			var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
+			var where = wherefn && (r => wherefn.call(run, r, params, alasql));
+			var assign = makeAssign(run, params);
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
@@ -101,8 +116,8 @@ export default function install(alasql, internal) {
 				return alasql.engines[db.engineid].updateTable(
 					databaseid,
 					tableid,
-					assignfn,
-					wherefn,
+					assign,
+					where,
 					params,
 					cb
 				);
@@ -121,14 +136,14 @@ export default function install(alasql, internal) {
 			var numrows = 0;
 			var updatedRows = [];
 			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-				if (!wherefn || wherefn(table.data[i], params, alasql)) {
+				if (!where || where(table.data[i])) {
 					// Track row state for OUTPUT clause (DELETED.*)
 					var oldRow = self.output ? cloneDeep(table.data[i]) : null;
 
 					if (table.update) {
-						table.update(assignfn, i, params);
+						table.update(assign, i, params);
 					} else {
-						assignfn(table.data[i], params, alasql);
+						assign(table.data[i]);
 					}
 
 					// Track updated row for OUTPUT clause (INSERTED.*)

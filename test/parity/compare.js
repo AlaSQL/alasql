@@ -50,6 +50,7 @@ function normalize(s) {
 		.replace(/(?<!\d)(?:1[5-9]|2[0-4])\d{11}(?!\d)/g, '<EPOCH>')
 		.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<UUID>')
 		.replace(rootRe, '<ROOT>')
+		.replace(/127\.0\.0\.1:\d+/g, '<LOCAL>')
 		.replace(/\/(?:private\/)?(?:tmp|var\/folders)\/[^\s"'",)]*/g, '<TMP>');
 }
 
@@ -128,7 +129,8 @@ function unstable(A, B) {
 }
 
 // API paths allowed to differ between the builds, with the reason (api-allowed.txt). A listed
-// path covers its prototype and constructor too.
+// function covers its prototype object and the constructor on it. A method on the prototype is
+// a path of its own, so that a method added to or removed from a listed class still shows (#3181)
 function allowedApi() {
 	const file = path.join(__dirname, 'api-allowed.txt');
 	const allowed = new Set();
@@ -403,7 +405,7 @@ function report(A, B, labelA, labelB, opts) {
 		// paths that may differ, each with its reason (api-allowed.txt)
 		const allowed = allowedApi();
 		const isAllowed = k =>
-			allowed.has(k) || allowed.has(k.replace(/\.(prototype|constructor)(\..*)?$/, ''));
+			allowed.has(k) || allowed.has(k.replace(/\.prototype(\.constructor)?$/, ''));
 		const onlyA = r.onlyA.filter(k => !isAllowed(k));
 		const onlyB = r.onlyB.filter(k => !isAllowed(k));
 		const changed = r.changed.filter(([k]) => !isAllowed(k));
@@ -421,6 +423,15 @@ function report(A, B, labelA, labelB, opts) {
 		for (const k of onlyB.slice(0, limit)) console.log(`  only in b: ${k}: ${B.api[k]}`);
 		for (const [k, va, vb] of changed.slice(0, limit))
 			console.log(`  changed: ${k}: ${va} -> ${vb}`);
+		// A line is only needed until its pull request is merged. After that it matches no
+		// difference, and it would hide a later change to the same path (#3098)
+		const differing = new Set([...r.onlyA, ...r.onlyB, ...r.changed.map(([k]) => k)]);
+		const unused = [...allowed].filter(
+			k => !['', '.prototype', '.prototype.constructor'].some(end => differing.has(k + end))
+		);
+		console.log(`  lines of api-allowed.txt that matched no difference: ${unused.length}`);
+		for (const k of unused.slice(0, limit)) console.log(`    ${k}`);
+		if (unused.length > limit) console.log(`    … ${unused.length - limit} more; use --limit`);
 		apiDifferences = onlyA.length + onlyB.length + changed.length;
 		failures += apiDifferences;
 	}

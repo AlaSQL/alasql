@@ -34,3 +34,5 @@ test/bind/recordings/
 /src/generated/
 
 .vscode/
+
+.DS_Store

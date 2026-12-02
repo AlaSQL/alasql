@@ -1,4 +1,5 @@
 import {cloneDeep, setOwn, setOwnJS} from '../utils/helpers.js';
+import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -70,14 +71,7 @@ export default function install(alasql, internal) {
 		//	console.log('Expression',this);
 		//	if(this.expression.reduced) return 'true';
 		//	return this.expression.toJS(context, tableid, defcols);
-		//  console.log('Select.toJS', 81, this.queriesidx);
-		//	var s = 'this.queriesdata['+(this.queriesidx-1)+'][0]';
-
-		var s = 'this.queriesfn[' + (this.queriesidx - 1) + '](this.params,null,' + context + ')';
-		//	s = '(console.log(this.queriesfn[0]),'+s+')';
-		//	console.log(this,s);
-
-		return s;
+		return 'this.queriesfn[' + this.queriesidx + '](params,null,' + context + ')';
 	};
 
 	yy.Insert.prototype.compile = function (databaseid) {
@@ -118,13 +112,6 @@ export default function install(alasql, internal) {
 
 		// INSERT INTO table VALUES
 		if (this.values) {
-			if (this.exists) {
-				this.existsfn = this.exists.map(function (ex) {
-					var nq = ex.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
 			if (this.queries) {
 				this.queriesfn = this.queries.map(function (q) {
 					var nq = q.compile(databaseid);
@@ -348,14 +335,11 @@ export default function install(alasql, internal) {
 			}
 
 			//console.log(186,s3+s);
-			var insertfn = new Function('db, params, alasql', 'var y;' + s3 + s).bind(this);
+			var insertfn = new Function('db, params, alasql', 'var y;' + s3 + s);
 
 			// INSERT INTO table SELECT
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
-			if (this.queries) {
-				this.select.queries = this.queries;
-			}
 			var selectfn = this.select.compile(databaseid);
 			if (db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
@@ -458,7 +442,9 @@ export default function install(alasql, internal) {
 
 		if (db.engineid && alasql.engines[db.engineid].intoTable && alasql.options.autocommit) {
 			var statement = function (params, cb) {
-				var aa = new Function('db,params,alasql', 'var y;' + s33 + 'return aa;')(
+				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
+				var aa = new Function('db,params,alasql', 'var y;' + s33 + 'return aa;').call(
+					run,
 					db,
 					params,
 					alasql
@@ -477,7 +463,8 @@ export default function install(alasql, internal) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
-				var res = insertfn(db, params, alasql);
+				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
+				var res = insertfn.call(run, db, params, alasql);
 
 				if (alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
