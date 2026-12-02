@@ -13,7 +13,7 @@ describe(`Test ${testId} - TOP of a SELECT in a set operation`, function () {
 		alasql('CREATE TABLE B (a INT); INSERT INTO B VALUES (9),(8),(2)');
 		alasql('CREATE TABLE C (a INT); INSERT INTO C VALUES (5),(4)');
 		alasql('CREATE TABLE D (a INT); INSERT INTO D VALUES (3)');
-		alasql('CREATE TABLE E (a INT); INSERT INTO E VALUES (1)');
+		alasql('CREATE TABLE E (a INT); INSERT INTO E VALUES (1),(2)');
 	});
 
 	after(function () {
@@ -50,14 +50,10 @@ describe(`Test ${testId} - TOP of a SELECT in a set operation`, function () {
 		assert.deepStrictEqual(
 			[
 				column('SELECT TOP 2 a FROM A UNION SELECT a FROM B'),
-				column('SELECT TOP 1 a FROM A EXCEPT SELECT a FROM D'),
-				column('SELECT TOP 1 a FROM A INTERSECT SELECT a FROM E'),
+				column('SELECT TOP 2 a FROM A EXCEPT SELECT a FROM D'),
+				column('SELECT TOP 2 a FROM A INTERSECT SELECT a FROM E'),
 			],
-			[
-				[3, 1, 9, 8, 2],
-				[],
-				[],
-			]
+			[[9, 8, 2, 3, 1], [1], [1]]
 		);
 	});
 
@@ -79,16 +75,23 @@ describe(`Test ${testId} - TOP of a SELECT in a set operation`, function () {
 	it('D) A trailing LIMIT or FETCH still applies to the whole set operation', function () {
 		assert.deepStrictEqual(
 			[
+				column('SELECT a FROM A UNION ALL SELECT a FROM B LIMIT 1'),
 				column('SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B LIMIT 1'),
 				column(
 					'SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY'
 				),
 			],
-			[[3], [9, 8]]
+			[[3], [3], [9, 8]]
 		);
 	});
 
 	it('E) A final ORDER BY keeps the existing whole-result TOP behaviour', function () {
-		assert.deepStrictEqual(column('SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B ORDER BY a'), [1]);
+		assert.deepStrictEqual(
+			[
+				column('SELECT a FROM A UNION ALL SELECT a FROM B ORDER BY a'),
+				column('SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B ORDER BY a'),
+			],
+			[[1, 2, 2, 3, 8, 9], [1]]
+		);
 	});
 });

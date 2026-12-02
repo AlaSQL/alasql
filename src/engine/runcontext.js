@@ -9,5 +9,6 @@ export class RunContext {
 		this.cb = cb;
 		this.limit = undefined;
 		this.offset = undefined;
+		this.top = undefined;
 	}
 }
