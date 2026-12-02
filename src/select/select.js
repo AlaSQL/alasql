@@ -1009,7 +1009,7 @@ export default function install(alasql, internal) {
 	}
 
 	function mergeColumns(compiled, found) {
-		const known = new Set(compiled.map(column => column.columnid));
+		const known = new Set(compiled.map(column => String(column.columnid)));
 		return compiled.concat(found.filter(column => !known.has(column.columnid)));
 	}
 

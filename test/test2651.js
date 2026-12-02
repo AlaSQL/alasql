@@ -132,11 +132,32 @@ describe(`Test ${testId} - columns of a SELECT result for each modifier`, functi
 	});
 
 	it('H) A key named like a property of an object is a column next to a named column', function () {
-		assert.deepStrictEqual(result('*, 1 AS c FROM ?', [[{constructor: 5, toString: 6, a: 1}]]), {
-			recordset: ['c', 'constructor', 'toString', 'a'],
-			details: ['c', 'constructor', 'toString', 'a'],
+		assert.deepStrictEqual(result('*, 1 AS c FROM ?', [[{constructor: 5, valueOf: 6, a: 1}]]), {
+			recordset: ['c', 'constructor', 'valueOf', 'a'],
+			details: ['c', 'constructor', 'valueOf', 'a'],
 			matrix: [[1, 5, 6, 1]],
 			column: [1],
 		});
+	});
+
+	it('I) PIVOT over ? names each column once', function () {
+		const pivot = 'SELECT RECORDSET * FROM ? PIVOT (SUM(a) FOR b)';
+		assert.deepStrictEqual(
+			[
+				names(
+					alasql(pivot, [
+						[
+							{a: 1, b: 2, g: 'x'},
+							{a: 5, b: 3, g: 'y'},
+						],
+					]).columns
+				),
+				names(alasql(pivot, [[{a: 1, b: 2}, {a: 5}]]).columns),
+			],
+			[
+				[2, 3, 'g'],
+				[2, undefined],
+			]
+		);
 	});
 });
