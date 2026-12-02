@@ -77,11 +77,12 @@ describe(`Test ${testId} - TOP of a SELECT in a set operation`, function () {
 			[
 				column('SELECT a FROM A UNION ALL SELECT a FROM B LIMIT 1'),
 				column('SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B LIMIT 1'),
+				column('SELECT TOP 50 PERCENT a FROM A UNION ALL SELECT a FROM B LIMIT 2'),
 				column(
 					'SELECT TOP 1 a FROM A UNION ALL SELECT a FROM B OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY'
 				),
 			],
-			[[3], [3], [9, 8]]
+			[[3], [3], [3, 9], [9, 8]]
 		);
 	});
 

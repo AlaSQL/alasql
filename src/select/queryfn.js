@@ -488,6 +488,9 @@ export default function install(alasql, internal) {
 			var end = query.percent ? ((query.data.length * top) / 100) | 0 : top | 0;
 			query.data = query.data.slice(0, end);
 		}
+		if (typeof query.topParam !== 'undefined' || typeof query.top !== 'undefined') {
+			query.percent = undefined;
+		}
 	}
 
 	// Limiting
