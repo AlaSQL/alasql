@@ -10,6 +10,9 @@ export default function install(alasql) {
 */
 	yy.Select.prototype.compilePivot = function (query) {
 		var self = this;
+		// The pivoted columns depend on the rows, so a query around this one
+		// expands * from the rows instead of the columns of the select list.
+		query.dirtyColumns = true;
 		/** @type {string} Main pivoting column */
 
 		var columnid = self.pivot.columnid;
@@ -331,6 +334,8 @@ export default function install(alasql) {
 */
 	yy.Select.prototype.compileUnpivot = function (query) {
 		var self = this;
+		// UNPIVOT replaces the columns of the select list with its own output columns.
+		query.dirtyColumns = true;
 		var tocolumnid = self.unpivot.tocolumnid;
 		var forcolumnid = self.unpivot.forcolumnid;
 		var inlist = self.unpivot.inlist.map(function (l) {

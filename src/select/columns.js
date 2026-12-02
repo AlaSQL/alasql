@@ -917,27 +917,36 @@ export default function install(alasql, internal) {
 
 	// SELECY * REMOVE [COLUMNS] col-list, LIKE ''
 	yy.Select.prototype.compileRemoveColumns = function (query) {
-		var self = this;
 		if (typeof this.removecolumns !== 'undefined') {
-			query.removeKeys = query.removeKeys.concat(
-				this.removecolumns
-					.filter(function (column) {
-						return typeof column.like === 'undefined';
-					})
-					.map(function (column) {
-						return column.columnid;
-					})
-			);
+			var removeKeys = this.removecolumns
+				.filter(function (column) {
+					return typeof column.like === 'undefined';
+				})
+				.map(function (column) {
+					return column.columnid;
+				});
+			query.removeKeys = query.removeKeys.concat(removeKeys);
 
-			//console.log(query.removeKeys,this.removecolumns);
 			query.removeLikeKeys = this.removecolumns
 				.filter(function (column) {
 					return typeof column.like !== 'undefined';
 				})
 				.map(function (column) {
-					//				return new RegExp((column.like.value||'').replace(/\%/g,'.*').replace(/\?|_/g,'.'),'g');
 					return column.like.value;
 				});
+
+			// The columns of the result no longer include the removed ones, so a query
+			// around this one expands * from the columns that are left.
+			query.columns = query.columns.filter(function (column) {
+				return (
+					!removeKeys.some(function (key) {
+						return column.columnid == key;
+					}) &&
+					!query.removeLikeKeys.some(function (key) {
+						return alasql.utils.like(key, column.columnid);
+					})
+				);
+			});
 		}
 	};
 }
