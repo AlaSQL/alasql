@@ -4,7 +4,12 @@
 #
 #   yarn test-safe
 #
-# Run it from a copy you trust. The code under test can change this file and package.json too.
+# The code under test can change package.json and this file, so for code you have not written start
+# the copy of main with a command that is not in the checkout, like this alias in ~/.zshrc.
+#
+#   alias test-safe='git fetch -q origin main && bash -c "$(git show origin/main:test/sandbox/sandboxed.sh)" sandboxed'
+#
+# The profile is read from main too (SANDBOX_REF), and is kept where the code under test cannot write.
 # Exit 0 when the checks pass and nothing was refused, 3 when they pass and something was refused,
 # 1 when a check fails, 2 when the sandbox does not work.
 
@@ -14,12 +19,23 @@ stop() {
 	exit 2
 }
 [ "$(uname)" = Darwin ] || stop 'The sandbox uses sandbox-exec, which is macOS only'
-here=$(cd "$(dirname "$0")" && pwd -P)
-root=$(cd "$here/../.." && pwd -P)
+root=$(git rev-parse --show-toplevel) || stop 'Run it in a checkout of alasql'
+ref=${SANDBOX_REF:-origin/main}
 dir=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/alasql-safe-XXXXXX")" && pwd -P)
 work=$dir/work
 tmp=$dir/tmp
-mkdir "$work" "$tmp"
+safe=$dir.safe
+mkdir "$work" "$tmp" "$safe"
+git -C "$root" show "$ref:test/sandbox/profile.sb" >"$safe/profile.sb" || stop "No profile on $ref"
+
+# Files that run on their own or decide what is run. Read their diff before you trust the result.
+changed=$(
+	{
+		git -C "$root" diff --name-only "$ref"
+		git -C "$root" ls-files --others --exclude-standard
+	} | sort -u | grep -E '^(package\.json|yarn\.lock|build\.js|\.github/|\.husky/|\.?(npm|yarn|bun)|bunfig|bin/|modules/|test/(bun-setup\.js|lib/|sandbox/|parity/|bind/|runstate/|dialect/))'
+)
+[ -z "$changed" ] || printf 'Changed from %s, and runs or decides what is run\n%s\n\n' "$ref" "$(echo "$changed" | sed 's/^/  /')"
 
 # A copy of the checkout without .git, and a clone of the packages (no disk space on APFS)
 rsync -a --exclude=/.git --exclude=/node_modules "$root/" "$work/"
@@ -35,7 +51,7 @@ run() {
 	(cd "$work" && env -i PATH="$(dirname "$bun"):$node/bin:/usr/bin:/bin" HOME="$tmp" TMPDIR="$tmp" \
 		LANG=en_US.UTF-8 ALASQL_TEST_PORT="$port" /usr/bin/sandbox-exec -D DIR="$dir" \
 		-D MODULES="$modules" -D NODE="$node" -D BUN="$bun" -D LOCAL="localhost:$port" \
-		-f "$here/profile.sb" "$@")
+		-f "$safe/profile.sb" "$@")
 }
 
 # Self-test. Each of these must be refused, or nothing is run.
@@ -82,12 +98,12 @@ step parser "$node/bin/node" "$(realpath "$modules/.bin/jison")" ./src/alasqlpar
 
 # What the kernel refused while the checks ran, without what every run of main is refused
 /usr/bin/log show --style compact --start "$started" \
-	--predicate 'sender == "Sandbox" AND eventMessage CONTAINS "deny"' >"$dir/refused.log" 2>&1 ||
+	--predicate 'sender == "Sandbox" AND eventMessage CONTAINS "deny"' >"$safe/refused.log" 2>&1 ||
 	{
 		echo 'The system log could not be read, so refused attempts are not known.'
 		failed=1
 	}
-refused=$(grep -oE 'Sandbox: (bun|node|sh|bash|env)\([0-9]+\) deny\([0-9]+\) .*' "$dir/refused.log" |
+refused=$(grep -oE 'Sandbox: (bun|node|sh|bash|env)\([0-9]+\) deny\([0-9]+\) .*' "$safe/refused.log" |
 	sed -E 's/^Sandbox: ([a-z]+)\([0-9]+\) deny\([0-9]+\) /\1 /' |
 	grep -vE '^[a-z]+ (mach-lookup com\.apple\.(system\.(opendirectoryd|notification_center)|logd|bsd\.dirhelper)|network-outbound /private/var/run/syslog)' |
 	awk -v d="$dir" 'match($0, /^[a-z]+ file-read-data /) { if (index(d, substr($0, RLENGTH + 1)) == 1) next } { print }' |
@@ -102,6 +118,6 @@ if [ -z "$refused" ]; then echo 'Refused by the sandbox: nothing'; else
 	echo "$refused"
 fi
 echo
-echo "Logs: $dir"
+echo "Logs: $dir and $safe"
 [ $failed = 0 ] || exit 1
 [ -z "$refused" ] || exit 3

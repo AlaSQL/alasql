@@ -30,7 +30,7 @@
 		"test-bind": "yarn build-only && bun test/bind/run.js",
 		"test-runstate": "yarn build-only && bun test/runstate/run.js",
 		"sandbox": "node test/sandbox/run.js",
-		"test-safe": "bash test/sandbox/sandboxed.sh",
+		"test-safe": "git fetch -q origin main && bash -c \"$(git show ${SANDBOX_REF:-origin/main}:test/sandbox/sandboxed.sh)\" sandboxed",
 		"test-parity-smoke": "node test/parity/smoke.js --node=$(which node) --pack",
 		"test-cover": "# istanbul cover  -x 'lib/zt/zt.js' --dir test/coverage _mocha",
 		"build": "yarn format && yarn build-only",
