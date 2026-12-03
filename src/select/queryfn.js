@@ -71,7 +71,7 @@ export default function install(alasql, internal) {
 		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
-			// The query is this, as for WHERE and ON, so a subquery in an argument finds this.queriesfn (#3203)
+			// With the query as this, so a subquery in an argument of a table function finds this.queriesfn
 			var rs = source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
 			if (typeof rs !== 'undefined') {
 				// TODO - this is a hack: check if result is array - check all cases and make it more logical
