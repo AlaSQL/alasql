@@ -1,0 +1,14 @@
+(version 1)
+; What code under test may do in yarn test-safe. Nothing is allowed unless a rule below allows it.
+(deny default)
+; What every program on macOS needs to start (dyld and the system libraries)
+(import "system.sb")
+; Bun, from a copy in the temporary folder of the run, and the processes it starts
+(allow process-fork)
+(allow process-exec (literal (param "BUN")))
+; The binary of esbuild from our packages, which build.js runs
+(allow process-exec (literal (param "ESBUILD")))
+(allow signal (target same-sandbox))
+; The temporary folder of the run, with the checkout and its test files. Nothing else.
+(allow file-read* file-write* (subpath (param "DIR")))
+(deny file-write* (subpath (param "MODULES")) (literal (param "BUN")))
