@@ -414,7 +414,7 @@ export default function install(alasql, internal) {
 								columnid: col.as || col.columnid,
 								dbtypeid: tcol.dbtypeid,
 								dbsize: tcol.dbsize,
-								dbpecision: tcol.dbprecision,
+								dbprecision: tcol.dbprecision,
 								dbenum: tcol.dbenum,
 							};
 							//						console.log(2);
