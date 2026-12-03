@@ -1,21 +1,14 @@
 (version 1)
-; What code under test may do. Used by run.js and sandboxed.sh, checked by their self-test on every run.
-; Nothing is allowed unless a rule below allows it.
+; What code under test may do in yarn test-safe. Nothing is allowed unless a rule below allows it.
 (deny default)
-; What every program on macOS needs to start (dyld, system libraries)
+; What every program on macOS needs to start (dyld and the system libraries)
 (import "system.sb")
-; Names, sizes and dates of files, so paths can be resolved, but not their content
-(allow file-read-metadata)
-; Read by system libraries, the shells and Bun on every start
-(allow file-read-data (literal "/bin/sh") (literal "/bin/bash") (literal "/dev/tty") (regex #"/\.CFUserTextEncoding$") (subpath "/private/etc/ssl"))
-(allow sysctl-read)
+; Bun, from a copy in the temporary folder of the run, and the processes it starts
 (allow process-fork)
-(allow process-exec (literal (param "BUN")) (subpath (param "NODE")) (literal "/bin/sh") (literal "/bin/bash") (literal "/usr/bin/env") (subpath (param "MODULES")) (subpath (param "DIR")))
+(allow process-exec (literal (param "BUN")))
+; The binary of esbuild from our packages, which build.js runs
+(allow process-exec (literal (param "ESBUILD")))
 (allow signal (target same-sandbox))
-; The temporary folder of the run, with the checkout and its test files, and the programs that run them
-(allow file-read* (subpath (param "DIR")) (subpath (param "MODULES")) (subpath (param "NODE")) (literal (param "BUN")))
-(allow file-write* (subpath (param "DIR")) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))
-(deny file-write* (subpath (param "MODULES")))
-; The one port the tests may serve files on. No other server on this machine can be reached.
-(allow network-bind network-inbound (local ip (param "LOCAL")))
-(allow network-outbound (remote ip (param "LOCAL")))
+; The temporary folder of the run, with the checkout and its test files. Nothing else.
+(allow file-read* file-write* (subpath (param "DIR")))
+(deny file-write* (subpath (param "MODULES")) (literal (param "BUN")))
