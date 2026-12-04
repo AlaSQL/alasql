@@ -1,4 +1,4 @@
-import {escapeq, returnTrue} from '../utils/helpers.js';
+import {escapeq, getOwnJS, returnTrue} from '../utils/helpers.js';
 import {Node} from './node.js';
 import {re_invalidFnNameChars} from '../functions/functions.js';
 
@@ -767,7 +767,7 @@ export default function install(alasql, internal) {
 				}
 				if (!this.tableid && tableid === '' && !defcols) {
 					return this.columnid !== '_'
-						? `${context}['${this.columnid}']`
+						? getOwnJS(context, this.columnid)
 						: context === 'g'
 							? "g['_']"
 							: context;
@@ -781,14 +781,14 @@ export default function install(alasql, internal) {
 					// The outer row is on the scope of the run. Without one, read the group (#3178)
 					if (this.maybeOuter && this.columnid !== '_') {
 						const outer = `this.scope['${this.tableid}']`;
-						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
+						return `(${outer} ? ${getOwnJS(outer, this.columnid)} : ${getOwnJS('g', nickToUse)})`;
 					}
-					return `g['${nickToUse}']`;
+					return getOwnJS('g', nickToUse);
 				}
 
 				if (this.tableid) {
 					return this.columnid !== '_'
-						? `${context}['${this.tableid}']['${this.columnid}']`
+						? getOwnJS(`${context}['${this.tableid}']`, this.columnid)
 						: context === 'g'
 							? "g['_']"
 							: `${context}['${this.tableid}']`;
@@ -806,7 +806,7 @@ export default function install(alasql, internal) {
 					}
 					if (tbid) {
 						return this.columnid !== '_'
-							? `${context}['${tbid}']['${this.columnid}']`
+							? getOwnJS(`${context}['${tbid}']`, this.columnid)
 							: `${context}['${tbid}']`;
 					} else if (this.columnid !== '_' && internal.bind.aliases(defcols).length > 1) {
 						// Not a column of any table here, so it comes from a subquery, parameter
@@ -819,17 +819,17 @@ export default function install(alasql, internal) {
 						);
 					} else {
 						return this.columnid !== '_'
-							? `${context}['${this.tableid || tableid}']['${this.columnid}']`
+							? getOwnJS(`${context}['${this.tableid || tableid}']`, this.columnid)
 							: `${context}['${this.tableid || tableid}']`;
 					}
 				}
 
 				if (tableid === -1) {
-					return `${context}['${this.columnid}']`;
+					return getOwnJS(context, this.columnid);
 				}
 
 				return this.columnid !== '_'
-					? `${context}['${this.tableid || tableid}']['${this.columnid}']`
+					? getOwnJS(`${context}['${this.tableid || tableid}']`, this.columnid)
 					: `${context}['${this.tableid || tableid}']`;
 			}
 		}
