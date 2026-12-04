@@ -1,4 +1,4 @@
-import {cloneDeep, escapeq, n2u, setOwnJS} from '../utils/helpers.js';
+import {cloneDeep, escapeq, getOwnJS, n2u, setOwnJS} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
 	// For a column of the select list whose code is not written from the binding: what bind.column
@@ -79,7 +79,7 @@ export default function install(alasql, internal) {
 	function compileSelectStar(query, aliases, joinstar) {
 		var sp = '',
 			ss = [],
-			columnIds = {};
+			columnIds = Object.create(null);
 
 		aliases.forEach(function (alias) {
 			// console.log(query.aliases[alias]);
@@ -121,11 +121,8 @@ export default function install(alasql, internal) {
 								alias +
 								'_' +
 								escapedColumnId +
-								"':p['" +
-								alias +
-								"']['" +
-								escapedColumnId +
-								"']"
+								"':" +
+								getOwnJS("p['" + alias + "']", escapedColumnId)
 						);
 					} else if (joinstar && alasql.options.joinstar == 'json') {
 						//				ss.push('\''+alias+'_'+tcol.columnid+'\':p[\''+alias+'\'][\''+tcol.columnid+'\']');
@@ -134,13 +131,11 @@ export default function install(alasql, internal) {
 							alias +
 							"']['" +
 							escapedColumnId +
-							"']=p['" +
-							alias +
-							"']['" +
-							escapedColumnId +
-							"'];";
+							"']=" +
+							getOwnJS("p['" + alias + "']", escapedColumnId) +
+							';';
 					} else {
-						var value = "p['" + alias + "']['" + escapedColumnId + "']";
+						var value = getOwnJS("p['" + alias + "']", escapedColumnId);
 						if (!columnIds[tcol.columnid]) {
 							var key = "'" + escapedColumnId + "':";
 							ss.push(key + value);
@@ -241,8 +236,8 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileSelect1 = function (query, params) {
 		var self = this;
 		query.columns = [];
-		query.xcolumns = {};
-		query.selectColumns = {};
+		query.xcolumns = Object.create(null);
+		query.selectColumns = Object.create(null);
 		query.dirtyColumns = false;
 		var s = 'var r={';
 		var sp = '';
@@ -358,7 +353,7 @@ export default function install(alasql, internal) {
 								} else {
 									var lookupTbid = tbid;
 									lookup = function () {
-										return "p['" + lookupTbid + "']['" + col.columnid + "']";
+										return getOwnJS("p['" + lookupTbid + "']", col.columnid);
 									};
 								}
 								// The code is written from the binding, with the 4.x rule of this place:
@@ -571,9 +566,9 @@ export default function install(alasql, internal) {
 					// Use Object.keys to get column names and access by index
 					s += "var keys=Object.keys(r);r['" + key + "']=r[keys[" + v.columnIndex + ']];';
 				} else if (v instanceof yy.Column && query.xcolumns[v.columnid]) {
-					s += "r['" + key + "']=r['" + escapeq(v.columnid) + "'];";
+					s += "r['" + key + "']=" + getOwnJS('r', escapeq(v.columnid)) + ';';
 				} else if (v instanceof yy.ParamValue && query.xcolumns[params[v.param]]) {
-					s += "r['" + key + "']=r['" + escapeq(params[v.param]) + "'];";
+					s += "r['" + key + "']=" + getOwnJS('r', escapeq(params[v.param])) + ';';
 				} else {
 					s += "r['" + key + "']=" + v.toJS('p', query.defaultTableid, query.columnScope) + ';';
 				}
@@ -583,7 +578,8 @@ export default function install(alasql, internal) {
 		// Like ORDER BY, a name or number refers to an output column, anything else to the source row
 		if (this.distinctOn) {
 			var exprs = this.distinctOn.map(function (e) {
-				if (e instanceof yy.Column && query.xcolumns[e.columnid]) return "r['" + e.columnid + "']";
+				if (e instanceof yy.Column && query.xcolumns[e.columnid])
+					return getOwnJS('r', escapeq(e.columnid));
 				if (e instanceof yy.NumValue) return 'r[Object.keys(r)[' + (e.value - 1) + ']]';
 				return e.toJS('p', query.defaultTableid, query.columnScope);
 			});
@@ -603,7 +599,7 @@ export default function install(alasql, internal) {
 
 		if (self.group) {
 			// Build map of GROUP BY columns that reference aliases (for O(1) lookup)
-			groupByAliasMap = {};
+			groupByAliasMap = Object.create(null);
 			self.group.forEach(function (gp, idx) {
 				if (gp instanceof yy.Column && gp.columnid && !gp.tableid) {
 					groupByAliasMap[gp.columnid] = idx;
@@ -612,7 +608,7 @@ export default function install(alasql, internal) {
 
 			// Build set of actual column names in SELECT to distinguish pure aliases from column renames
 			// This prevents incorrect replacement of "GROUP BY b" when "SELECT a AS b, b AS c" exists
-			selectColumnNames = {};
+			selectColumnNames = Object.create(null);
 			self.columns.forEach(function (col) {
 				if (col instanceof yy.Column && col.columnid) {
 					selectColumnNames[col.columnid] = true;
@@ -657,7 +653,7 @@ export default function install(alasql, internal) {
 					if (
 						col.as &&
 						groupByAliasMap &&
-						groupByAliasMap.hasOwnProperty(col.as) &&
+						Object.prototype.hasOwnProperty.call(groupByAliasMap, col.as) &&
 						!selectColumnNames[col.as]
 					) {
 						var aliasGroupIdx = groupByAliasMap[col.as];
@@ -821,9 +817,9 @@ export default function install(alasql, internal) {
 			});
 
 		// Create a lookup map for GROUP BY columns to optimize performance
-		var groupColMap = {};
-		var groupProjectedColumnMap = {};
-		var projectedSelectColumnMap = {};
+		var groupColMap = Object.create(null);
+		var groupProjectedColumnMap = Object.create(null);
+		var projectedSelectColumnMap = Object.create(null);
 		if (self.group) {
 			self.group.forEach(function (gp) {
 				var key = (gp.tableid || '') + '\t' + gp.columnid;
@@ -883,7 +879,7 @@ export default function install(alasql, internal) {
 			if (isInGroup) {
 				// For columns in GROUP BY, use the GROUP BY column's nick if available
 				var groupNick = (groupCol && groupCol.nick) || (groupKey && groupKey.key) || col.nick;
-				s += "r['" + (col.as ? escapeq(col.as) : col.nick) + "']=g['" + groupNick + "'];";
+				s += "r['" + (col.as ? escapeq(col.as) : col.nick) + "']=" + getOwnJS('g', groupNick) + ';';
 			}
 		});
 
@@ -899,11 +895,12 @@ export default function install(alasql, internal) {
 					// Use Object.keys to get column names and access by index
 					s += "var keys=Object.keys(r);r['" + key + "']=r[keys[" + v.columnIndex + ']];';
 				} else if (v instanceof yy.Column && groupProjectedColumnMap[groupKey]) {
-					s += "r['" + key + "']=r['" + escapeq(groupProjectedColumnMap[groupKey]) + "'];";
+					s +=
+						"r['" + key + "']=" + getOwnJS('r', escapeq(groupProjectedColumnMap[groupKey])) + ';';
 				} else if (v instanceof yy.Column && projectedSelectColumnMap[v.columnid]) {
-					s += "r['" + key + "']=r['" + escapeq(v.columnid) + "'];";
+					s += "r['" + key + "']=" + getOwnJS('r', escapeq(v.columnid)) + ';';
 				} else if (v instanceof yy.Column && groupColMap[groupKey]) {
-					s += "r['" + key + "']=g['" + groupColMap[groupKey].nick + "'];";
+					s += "r['" + key + "']=" + getOwnJS('g', groupColMap[groupKey].nick) + ';';
 				} else {
 					s += "r['" + key + "']=" + v.toJS('g', '') + ';';
 				}

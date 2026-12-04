@@ -12,7 +12,7 @@ export default function install(alasql) {
 		constructor(params) {
 			// Columns
 			this.columns = [];
-			this.xcolumns = {};
+			this.xcolumns = Object.create(null);
 			// Data array
 			this.query = [];
 

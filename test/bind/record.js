@@ -65,17 +65,22 @@ function today(js, err, context) {
 	if (m) return {kind: 'source', source: m[1]};
 	m = js.match(/^\(this\.scope\['((?:[^'\\]|\\.)*)'\] \? /);
 	if (m && context === 'g') return {kind: 'source', source: m[1]};
-	if (/ in Object\(|\?\.\[/.test(js)) {
-		const list = [];
-		const re = new RegExp(`${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]`, 'g');
-		while ((m = re.exec(js))) if (!list.includes(m[1])) list.push(m[1]);
-		return list.length === 1 ? {kind: 'source', source: list[0]} : {kind: 'any', any: list};
-	}
-	if (new RegExp(`^${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]$`).test(js)) {
+	if (
+		new RegExp(`^${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]$`).test(js) ||
+		new RegExp(
+			`^\\(Object\\.prototype\\.hasOwnProperty\\.call\\(${c},'((?:[^'\\\\]|\\\\.)*)'\\)\\?${c}\\['\\1'\\]:undefined\\)$`
+		).test(js)
+	) {
 		return {
 			kind: 'no source',
 			how: context === 'g' ? 'a group' : 'a key of the context ' + context,
 		};
+	}
+	if (/ in Object\(|\?\.\[|Object\.prototype\.hasOwnProperty\.call\(/.test(js)) {
+		const list = [];
+		const re = new RegExp(`${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]`, 'g');
+		while ((m = re.exec(js))) if (!list.includes(m[1])) list.push(m[1]);
+		return list.length === 1 ? {kind: 'source', source: list[0]} : {kind: 'any', any: list};
 	}
 	return {kind: 'other', text: js};
 }
