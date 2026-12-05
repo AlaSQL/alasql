@@ -273,10 +273,23 @@ export default function install(alasql, internal) {
 					return ref(_this.right);
 				};
 
+				// Two Date objects are equal when they hold the same time, not only when they are the same object (#1204)
+				const sameDate = (l, r) =>
+					`(${l} instanceof Date && ${r} instanceof Date && ${l}.getTime() === ${r}.getTime())`;
 				if (this.op === '=') {
 					op = '===';
-				} else if (this.op === '<>') {
+					if (!this.allsome) {
+						const l = leftJS();
+						const r = rightJS();
+						s = `(${l} === ${r} || ${sameDate(l, r)})`;
+					}
+				} else if (this.op === '<>' || this.op === '!=') {
 					op = '!=';
+					if (!this.allsome) {
+						const l = leftJS();
+						const r = rightJS();
+						s = `(${l} != ${r} && !${sameDate(l, r)})`;
+					}
 				} else if (this.op === 'OR') {
 					op = '||';
 				} else if (this.op === '->') {
@@ -351,7 +364,7 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()})))`;
+							s = `(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.getValueOf)).has(alasql.utils.getValueOf(${leftJS()})))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query. The key keeps the
 							// type of each value, so IN (5) and IN ('5') get their own Set (#2912)
@@ -386,7 +399,7 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(!(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()}))))`;
+							s = `(!(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.getValueOf)).has(alasql.utils.getValueOf(${leftJS()}))))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query, keyed as for IN
 							alasql.sets = alasql.sets || {};
