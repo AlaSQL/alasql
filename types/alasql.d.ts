@@ -1,6 +1,8 @@
 // Project: https://github.com/alasql/alasql
 
 declare module 'alasql' {
+	// xlsx is not installed with AlaSQL: without it, xlsx.WorkBook is any instead of a compile error
+	// @ts-ignore
 	import * as xlsx from 'xlsx';
 
 	// Callback with error-first convention and optional data
