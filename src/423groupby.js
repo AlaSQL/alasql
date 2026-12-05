@@ -24,6 +24,16 @@ function getGroupConcatParams(col) {
 	return `,${separator},${orderDir}`;
 }
 
+// The key of a value for a DISTINCT aggregate. For COUNT(DISTINCT *) it is the row of all
+// tables, and for COUNT(DISTINCT t.*) the row of t (#2758)
+function distinctKeyJS(col, colexp) {
+	var e = col.expression;
+	if (e.columnid !== '*') return colexp;
+	return (
+		'alasql.utils.distinctRowKey(p' + (e.tableid ? "['" + escapeq(e.tableid) + "']" : '') + ')'
+	);
+}
+
 /**
  Compile group of statements
  */
@@ -51,7 +61,7 @@ yy.Select.prototype.compileGroup = function (query) {
 
 	query.ingroup = [];
 	var s = '';
-	allgroup.forEach(function (agroup) {
+	allgroup.forEach(function (agroup, setIdx) {
 		// Start of group function
 		s += 'var g=this.xgroups[';
 
@@ -71,9 +81,16 @@ yy.Select.prototype.compileGroup = function (query) {
 			rg = ["''"];
 		}
 
-		s += rg.join('+"`"+');
+		// With several grouping sets (CUBE, ROLLUP, GROUPING SETS) the same values can
+		// appear in different sets, e.g. (a=2) and (b=2), so the key must include the set
+		var groupKey = rg.join('+"`"+');
+		if (allgroup.length > 1) {
+			groupKey = `'${setIdx}\`'+` + groupKey;
+		}
+
+		s += groupKey;
 		s += '];if(!g) {this.groups.push((g=this.xgroups[';
-		s += rg.join('+"`"+');
+		s += groupKey;
 		s += '] = {';
 		s += agroup
 			.map(function (col2) {
@@ -98,7 +115,12 @@ yy.Select.prototype.compileGroup = function (query) {
 			aft2 = '';
 
 		if (typeof query.groupStar !== 'undefined') {
-			aft2 += "for(var f in p['" + query.groupStar + "']) {g[f]=p['" + query.groupStar + "'][f];};";
+			aft2 +=
+				"for(var f in p['" +
+				query.groupStar +
+				"']) {" +
+				setOwnJS('g', 'f', "p['" + query.groupStar + "'][f]") +
+				'};';
 		}
 
 		s += query.selectGroup
@@ -112,14 +134,20 @@ yy.Select.prototype.compileGroup = function (query) {
 				if (col instanceof yy.AggrValue) {
 					if (col.distinct) {
 						aft +=
-							",g['$$_VALUES_" + colas + "']={},g['$$_VALUES_" + colas + "'][" + colexp + ']=true';
+							",g['$$_VALUES_" +
+							colas +
+							"']={},g['$$_VALUES_" +
+							colas +
+							"'][" +
+							distinctKeyJS(col, colexp) +
+							']=true';
 					}
 					if (col.aggregatorid === 'SUM') {
 						if ('funcid' in col.expression) {
 							let colexp1 = colExpIfFunIdExists(col.expression);
-							return `'${colas}':(__alasql_tmp = ${colexp}, (__alasql_tmp instanceof Date) ? undefined : ((__alasql_tmp || typeof __alasql_tmp == 'number') ? __alasql_tmp : undefined)),`;
+							return `'${colas}':(y = ${colexp}, (y instanceof Date) ? undefined : ((y || typeof y == 'number') ? y : undefined)),`;
 						}
-						return `'${colas}':(__alasql_tmp = ${colexp}, (__alasql_tmp instanceof Date) ? undefined : ((__alasql_tmp || typeof __alasql_tmp == 'number') ? __alasql_tmp : undefined)),`;
+						return `'${colas}':(y = ${colexp}, (y instanceof Date) ? undefined : ((y || typeof y == 'number') ? y : undefined)),`;
 					} else if (col.aggregatorid === 'TOTAL') {
 						if ('funcid' in col.expression) {
 							let colexp1 = colExpIfFunIdExists(col.expression);
@@ -136,13 +164,13 @@ yy.Select.prototype.compileGroup = function (query) {
 						if ('funcid' in col.expression) {
 							let colexp1 = colExpIfFunIdExists(col.expression);
 
-							return `'${colas}': (__alasql_tmp = ${colexp}, __alasql_tmp !== null && (typeof __alasql_tmp == 'number' || typeof __alasql_tmp == 'bigint' || (typeof __alasql_tmp == 'object' && (typeof Number(__alasql_tmp) == 'number' || __alasql_tmp instanceof Date))) ? __alasql_tmp : undefined),`;
+							return `'${colas}': (y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined),`;
 						}
-						return `'${colas}': (__alasql_tmp = ${colexp}, __alasql_tmp !== null && (typeof __alasql_tmp == 'number' || typeof __alasql_tmp == 'bigint' || (typeof __alasql_tmp == 'object' && (typeof Number(__alasql_tmp) == 'number' || __alasql_tmp instanceof Date))) ? __alasql_tmp : undefined),`;
+						return `'${colas}': (y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined),`;
 					} else if (col.aggregatorid === 'MAX') {
 						if ('funcid' in col.expression) {
 							let colexp1 = colExpIfFunIdExists(col.expression);
-							return `'${colas}': (__alasql_tmp = ${colexp}, __alasql_tmp !== null && (typeof __alasql_tmp == 'number' || typeof __alasql_tmp == 'bigint' || (typeof __alasql_tmp == 'object' && (typeof Number(__alasql_tmp) == 'number' || __alasql_tmp instanceof Date))) ? __alasql_tmp : undefined),`;
+							return `'${colas}': (y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined),`;
 						}
 						return `'${colas}' : (${colexp} !== null && (typeof ${colexp} == 'number' || typeof ${colexp} == 'bigint') ? ${colexp} : ${colexp} !== null && typeof ${colexp} == 'object' ?
 							typeof Number(${colexp}) == 'number' ? ${colexp} : undefined : undefined),`;
@@ -195,8 +223,15 @@ yy.Select.prototype.compileGroup = function (query) {
 					var pre = '',
 						post = '';
 					if (col.distinct) {
-						pre = `if(typeof ${colexp}!="undefined" && (!g['$$_VALUES_${colas}'][${colexp}])) {`;
-						post = `g['$$_VALUES_${colas}'][${colexp}]=true;}`;
+						var key = distinctKeyJS(col, colexp);
+						if (key !== colexp) {
+							// Build the row key once per row, as it walks every column of the row
+							pre = `var dk=${key};if(typeof dk!="undefined" && (!g['$$_VALUES_${colas}'][dk])) {`;
+							post = `g['$$_VALUES_${colas}'][dk]=true;}`;
+						} else {
+							pre = `if(typeof ${key}!="undefined" && (!g['$$_VALUES_${colas}'][${key}])) {`;
+							post = `g['$$_VALUES_${colas}'][${key}]=true;}`;
+						}
 					}
 
 					if (col.aggregatorid === 'SUM') {

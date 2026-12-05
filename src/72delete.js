@@ -86,10 +86,11 @@ yy.Delete.prototype.compile = function (databaseid) {
 
 			var newtable = [];
 			var deletedRows = [];
+			// Track deleted rows for the OUTPUT clause and AFTER DELETE triggers
+			var keepDeleted = self.output || Object.keys(table.afterdelete || {}).length > 0;
 			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
 				if (wherefn(table.data[i], params, alasql)) {
-					// Track deleted row for OUTPUT clause and AFTER DELETE trigger
-					if (self.output || table.afterdelete) {
+					if (keepDeleted) {
 						deletedRows.push(cloneDeep(table.data[i]));
 					}
 					// Check for transaction - if it is not possible then return all back
@@ -130,7 +131,7 @@ yy.Delete.prototype.compile = function (databaseid) {
 						if (col.columnid === '*') {
 							// For *, expand all properties
 							for (var key in r) {
-								outputRow[key] = r[key];
+								setOwn(outputRow, key, r[key]);
 							}
 						} else {
 							var colname = col.as || col.columnid;
@@ -157,6 +158,12 @@ yy.Delete.prototype.compile = function (databaseid) {
 		};
 	} else {
 		statement = function (params, cb) {
+			if (db.engineid && alasql.engines[db.engineid].deleteFromTable) {
+				return alasql.engines[db.engineid].deleteFromTable(databaseid, tableid, null, params, cb);
+			}
+
+			// Any engine with loadTableData and saveTableData can hold the table, also one
+			// registered by the user, so the engine is not limited by name here
 			if (alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 			}
@@ -201,7 +208,7 @@ yy.Delete.prototype.compile = function (databaseid) {
 						if (col.columnid === '*') {
 							// For *, expand all properties
 							for (var key in r) {
-								outputRow[key] = r[key];
+								setOwn(outputRow, key, r[key]);
 							}
 						} else {
 							var colname = col.as || col.columnid;

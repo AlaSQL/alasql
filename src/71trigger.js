@@ -9,7 +9,7 @@ yy.CreateTrigger = function (params) {
 	return Object.assign(this, params);
 };
 yy.CreateTrigger.prototype.toString = function () {
-	var s = 'CREATE TRIGGER ' + this.trigger + ' ';
+	var s = 'CREATE TRIGGER ' + (this.ifnotexists ? 'IF NOT EXISTS ' : '') + this.trigger + ' ';
 	if (this.when) s += this.when + ' ';
 	s += this.action + ' ON ';
 	if (this.table.databaseid) s += this.table.databaseid + '.';
@@ -37,6 +37,10 @@ yy.CreateTrigger.prototype.execute = function (databaseid, params, cb) {
 	const db = alasql.databases[databaseid];
 	const {tableid} = this.table;
 
+	if (this.ifnotexists && db.triggers[triggerid]) {
+		return cb ? cb(0) : 0;
+	}
+
 	const trigger = {
 		action: this.action,
 		when: this.when,
@@ -63,7 +67,7 @@ yy.DropTrigger = function (params) {
 	return Object.assign(this, params);
 };
 yy.DropTrigger.prototype.toString = function () {
-	var s = 'DROP TRIGGER ' + this.trigger;
+	var s = 'DROP TRIGGER ' + (this.ifexists ? 'IF EXISTS ' : '') + this.trigger;
 	return s;
 };
 
@@ -101,7 +105,7 @@ yy.DropTrigger.prototype.execute = function (databaseid, params, cb) {
 		} else {
 			throw new Error('Trigger Table not found');
 		}
-	} else {
+	} else if (!this.ifexists) {
 		throw new Error('Trigger not found');
 	}
 
@@ -123,12 +127,13 @@ alasql.executeTrigger = function (trigger, databaseid, ...args) {
 		// Direct function ID (older syntax: CREATE TRIGGER ... tablename funcname)
 		return alasql.fn[trigger.funcid](...args);
 	} else if (trigger.statement) {
-		// CALL syntax: CREATE TRIGGER ... CALL funcname()
-		if (trigger.statement.expression && trigger.statement.expression.funcid) {
-			return alasql.fn[trigger.statement.expression.funcid](...args);
-		} else {
-			// Fallback: execute statement without parameters (for non-CALL statements)
-			return trigger.statement.execute(databaseid);
+		// CALL funcname() without arguments gets the row data, like the older syntax
+		const {statement} = trigger;
+		const call = statement.expression;
+		if (statement instanceof yy.ExpressionStatement && call?.funcid && !call.args?.length) {
+			return alasql.fn[call.funcid](...args);
 		}
+		// Otherwise run the statement as written, with its own arguments
+		return trigger.statement.execute(databaseid);
 	}
 };

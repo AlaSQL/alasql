@@ -30,6 +30,9 @@ yy.Select = class Select {
 		if (this.distinct) {
 			s += 'DISTINCT ';
 		}
+		if (this.distinctOn) {
+			s += 'DISTINCT ON (' + this.distinctOn.map(e => e.toString()).join(',') + ') ';
+		}
 		if (this.top) {
 			s += 'TOP ' + this.top.toString() + ' ';
 			if (this.percent) {
@@ -151,9 +154,32 @@ yy.Select = class Select {
 		return s;
 	}
 
+	isFromDual(databaseid) {
+		if (!this.from || this.from.length !== 1 || this.joins) {
+			return false;
+		}
+		var fr = this.from[0];
+		if (!(fr instanceof yy.Table) || fr.tableid.toUpperCase() !== 'DUAL') {
+			return false;
+		}
+		var db = alasql.databases[fr.databaseid || databaseid];
+		return !!db && !Object.keys(db.tables).some(tableid => tableid.toUpperCase() === 'DUAL');
+	}
+
 	// Compile SELECT statement
 	compile(databaseid, params) {
 		var db = alasql.databases[databaseid];
+
+		// FROM DUAL is the same as no FROM, unless the database has a table of that name (#2860)
+		if (this.isFromDual(databaseid)) {
+			var from = this.from;
+			this.from = undefined;
+			try {
+				return this.compile(databaseid, params);
+			} finally {
+				this.from = from;
+			}
+		}
 		// Create variable for query
 		var query = new Query();
 
@@ -239,6 +265,20 @@ yy.Select = class Select {
 
 		// 7. Compile DISTINCT, LIMIT and OFFSET
 		query.distinct = this.distinct;
+		query.distinctOn = !!this.distinctOn;
+		if (
+			this.distinctOn &&
+			(this.group ||
+				query.selectGroup.length > 0 ||
+				this.union ||
+				this.unionall ||
+				this.except ||
+				this.intersect)
+		) {
+			throw new Error(
+				'DISTINCT ON is not supported with GROUP BY, aggregates, UNION, INTERSECT or EXCEPT'
+			);
+		}
 
 		// 9. Compile PIVOT clause
 		if (this.pivot) query.pivotfn = this.compilePivot(query);
@@ -637,6 +677,16 @@ yy.Select = class Select {
 		// Helper function to detect if a subquery might be correlated
 		// A subquery is correlated if it references tables not in its own FROM clause
 		const isCorrelated = (subquery, outerQuery) => {
+			// A branch of UNION, EXCEPT or INTERSECT can read the outer row too (#2856).
+			// Check it first, as the first branch may have no FROM.
+			if (
+				['union', 'unionall', 'except', 'intersect'].some(
+					key => subquery[key] && isCorrelated(subquery[key], outerQuery)
+				)
+			) {
+				return true;
+			}
+
 			if (!subquery.from) return false;
 
 			// Get table names from subquery's FROM clause
@@ -669,7 +719,11 @@ yy.Select = class Select {
 			return referencesExternal(subquery.where) || referencesExternal(subquery.columns);
 		};
 
-		query.queriesfn = this.queries.map(function (q, idx) {
+		// Compile each subquery. Nested scalar subqueries such as
+		// SELECT (SELECT (SELECT 1 AS c) AS b) AS a share one statement-level
+		// queries list (see #1025), so every compiled subquery must be able to
+		// resolve queriesidx against the same queriesfn array at runtime.
+		query.queriesfn = this.queries.map(function (q) {
 			var nq = q.compile(query.database.databaseid);
 			nq.query.modifier = 'RECORDSET';
 
@@ -677,8 +731,8 @@ yy.Select = class Select {
 			nq.query.isCorrelated = isCorrelated(q, query);
 
 			// If the nested query has its own queries, ensure they're compiled too
-			// This handles nested subqueries properly
-			if (q.queries && q.queries.length > 0) {
+			// (e.g. IN/ALL/ANY subqueries that captured a nested queries list)
+			if (q.queries && q.queries.length > 0 && !nq.query.queriesfn) {
 				nq.query.queriesfn = q.queries.map(function (qq) {
 					var nnq = qq.compile(query.database.databaseid);
 					nnq.query.modifier = 'RECORDSET';
@@ -688,15 +742,20 @@ yy.Select = class Select {
 			return nq;
 		});
 
-		// Subquery indices (queriesidx) are assigned against the statement-level
-		// queries list, so a subquery that references another subquery
-		// (e.g. a scalar subquery nested inside a subquery's WHERE clause)
-		// needs access to the same compiled list
-		query.queriesfn.forEach(function (nq) {
-			if (!nq.query.queriesfn) {
-				nq.query.queriesfn = query.queriesfn;
-			}
-		});
+		// Share compiled subquery functions down the tree. Without this,
+		// multi-level scalar subqueries fail with
+		// "Cannot read properties of undefined (reading '0')" when the
+		// inner select expression evaluates this.queriesfn[queriesidx-1].
+		(function shareQueriesfn(queriesfn) {
+			if (!queriesfn) return;
+			queriesfn.forEach(function (nq) {
+				if (!nq.query.queriesfn) {
+					nq.query.queriesfn = queriesfn;
+				} else if (nq.query.queriesfn !== queriesfn) {
+					shareQueriesfn(nq.query.queriesfn);
+				}
+			});
+		})(query.queriesfn);
 	}
 };
 

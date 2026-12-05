@@ -8,8 +8,15 @@ function doJoin(query, scope, h) {
 		// Todo: check if this runs once too many
 		// Then apply where and select
 		if (query.wherefn(scope, query.params, alasql)) {
-			// If there is a GROUP BY then pipe to grouping function
-			if (query.groupfn) {
+			if (query.joinrows) {
+				// The position of each source's row, in FROM order, to sort by in queryfn3
+				var at = [];
+				for (var k = 0; k < query.sources.length; k++) {
+					at[query.sources[k].fromidx] = query.joinat[k];
+				}
+				query.joinrows.push({at: at, scope: Object.assign({}, scope)});
+			} else if (query.groupfn) {
+				// If there is a GROUP BY then pipe to grouping function
 				query.groupfn(scope, query.params, alasql);
 			} else {
 				query.data.push(query.selectfn(scope, query.params, alasql));
@@ -53,7 +60,7 @@ function doJoin(query, scope, h) {
 				source.joinmode != 'ANTI' &&
 				source.optimization == 'ix'
 			) {
-				data = source.ix[source.onleftfn(scope, query.params, alasql)] || [];
+				data = source.ix[source.onleftfn.call(query, scope, query.params, alasql)] || [];
 				opt = true;
 			}
 		}
@@ -69,12 +76,14 @@ function doJoin(query, scope, h) {
 		while ((dataw = data[i]) || (!opt && source.getfn && (dataw = source.getfn(i))) || i < ilen) {
 			if (!opt && source.getfn && !source.dontcache) data[i] = dataw;
 			scope[tableid] = dataw;
+			if (query.joinrows) query.joinat[h] = opt ? source.rowat.get(dataw) : i;
 
-			// Reduce with ON and USING clause
+			// Reduce with ON and USING clause. These run with the query as this, as WHERE does,
+			// so a subquery in ON finds this.queriesfn (#2795)
 			var usingPassed = !source.onleftfn;
 			if (!usingPassed) {
-				var left = source.onleftfn(scope, query.params, alasql);
-				var right = source.onrightfn(scope, query.params, alasql);
+				var left = source.onleftfn.call(query, scope, query.params, alasql);
+				var right = source.onrightfn.call(query, scope, query.params, alasql);
 				if (left instanceof String || left instanceof Number) left = left.valueOf();
 				if (right instanceof String || right instanceof Number) right = left.valueOf();
 				usingPassed = left == right;
@@ -82,7 +91,7 @@ function doJoin(query, scope, h) {
 
 			if (usingPassed) {
 				// For all non-standard JOINs like a-b=0
-				if (source.onmiddlefn(scope, query.params, alasql)) {
+				if (source.onmiddlefn.call(query, scope, query.params, alasql)) {
 					// Recursively call new join
 					if (source.joinmode != 'SEMI' && source.joinmode != 'ANTI') {
 						doJoin(query, scope, h + 1);
