@@ -73,6 +73,7 @@
 		"cmdmix": "2.2.2",
 		"dom-storage": "2.1.0",
 		"esbuild": "0.28.2",
+		"fake-indexeddb": "6.2.9",
 		"jison": "^0.4.18",
 		"prettier": "3.10.1",
 		"rexreplace": "7.1.16"
