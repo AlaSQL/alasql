@@ -1,3 +1,5 @@
+import {RunContext} from '../engine/runcontext.js';
+
 export default function install(alasql) {
 	var yy = alasql.yy;
 	/*
@@ -73,8 +75,15 @@ export default function install(alasql) {
 		var self = this;
 		var res = [];
 		//	console.log(this.expression.toJS());
-		// Bound to the WHILE, as a subquery in the condition reads this.queriesfn (#2666)
-		var fn = new Function('params,alasql,p', 'var y;return ' + this.expression.toJS()).bind(this);
+		// Run with the WHILE as this, as a subquery in the condition reads this.queriesfn (#2666).
+		// Each round has a run context of its own, so an IN or NOT IN subquery is read again
+		// after the loop has changed its table (#3200)
+		var condition = new Function('params,alasql,p', 'var y;return ' + this.expression.toJS());
+		var fn = function (params, alasql) {
+			var run = Object.create(self);
+			run.ctx = new RunContext(params);
+			return condition.call(run, params, alasql);
+		};
 		prepare(self.loopstat, databaseid, params);
 		if (cb) {
 			var lastYield = Date.now();
