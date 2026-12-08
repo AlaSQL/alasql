@@ -148,6 +148,16 @@ export default function install(alasql, internal) {
 		}
 	};
 
+	// Report a read or parse error of a file source to the query callback, or throw it
+	const fileErrorHandler = query => err => {
+		const error = err instanceof Error ? err : new Error(err);
+		if (query && query.cb) {
+			query.cb(null, error);
+			return;
+		}
+		throw error;
+	};
+
 	// Read JSON file
 
 	alasql.from.JSON = function (filename, opts, cb, idx, query) {
@@ -155,14 +165,7 @@ export default function install(alasql, internal) {
 		//console.log('cb',cb);
 		//console.log('JSON');
 		filename = alasql.utils.autoExtFilename(filename, 'json', opts);
-		const errorHandler = err => {
-			const error = err instanceof Error ? err : new Error(err);
-			if (query && query.cb) {
-				query.cb(null, error);
-				return;
-			}
-			throw error;
-		};
+		const errorHandler = fileErrorHandler(query);
 		alasql.utils.loadFile(
 			filename,
 			!!cb,
@@ -188,33 +191,29 @@ export default function install(alasql, internal) {
 		return function (filename, opts, cb, idx, query) {
 			let out = [];
 			filename = alasql.utils.autoExtFilename(filename, ext, opts);
+			const errorHandler = fileErrorHandler(query);
 			alasql.utils.loadFile(
 				filename,
 				!!cb,
 				function (data) {
-					data.split(/\r?\n/).forEach((line, ix) => {
-						const trimmed = line.trim();
+					const lines = data.split(/\r?\n/);
+					for (let ix = 0; ix < lines.length; ix++) {
+						const trimmed = lines[ix].trim();
 						if (trimmed !== '') {
 							// skip empty lines, we do not use filter on an input, as we want to preserve line numbers
 							try {
 								out.push(JSON.parse(trimmed));
 							} catch (e) {
-								throw new Error(`Could not parse JSON at line ${ix}: ${e.toString()}`);
+								errorHandler(new Error(`Could not parse JSON at line ${ix}: ${e.toString()}`));
+								return;
 							}
 						}
-					});
+					}
 					if (cb) {
 						out = cb(out, idx, query);
 					}
 				},
-				err => {
-					const error = err instanceof Error ? err : new Error(err);
-					if (query && query.cb) {
-						query.cb(null, error);
-						return;
-					}
-					throw error;
-				}
+				errorHandler
 			);
 			return out;
 		};
@@ -226,26 +225,31 @@ export default function install(alasql, internal) {
 	alasql.from.TXT = function (filename, opts, cb, idx, query) {
 		var res;
 		filename = alasql.utils.autoExtFilename(filename, 'txt', opts);
-		alasql.utils.loadFile(filename, !!cb, function (data) {
-			res = data.split(/\r?\n/);
+		alasql.utils.loadFile(
+			filename,
+			!!cb,
+			function (data) {
+				res = data.split(/\r?\n/);
 
-			// Remove last line if empty
-			if (res[res.length - 1] === '') {
-				res.pop();
-			}
-			for (var i = 0, ilen = res.length; i < ilen; i++) {
-				// Please avoid '===' here
-				if (res[i] == +res[i]) {
-					// eslint:ignore
-					// jshint ignore:line
-					res[i] = +res[i];
+				// Remove last line if empty
+				if (res[res.length - 1] === '') {
+					res.pop();
 				}
-				res[i] = [res[i]];
-			}
-			if (cb) {
-				res = cb(res, idx, query);
-			}
-		});
+				for (var i = 0, ilen = res.length; i < ilen; i++) {
+					// Please avoid '===' here
+					if (res[i] == +res[i]) {
+						// eslint:ignore
+						// jshint ignore:line
+						res[i] = +res[i];
+					}
+					res[i] = [res[i]];
+				}
+				if (cb) {
+					res = cb(res, idx, query);
+				}
+			},
+			fileErrorHandler(query)
+		);
 		return res;
 	};
 
