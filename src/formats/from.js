@@ -188,21 +188,22 @@ export default function install(alasql, internal) {
 
 	// JSONL and NDJSON have always returned [] while the file is still being read
 	function orEmptyArray(from) {
-		return (...args) => from(...args) ?? [];
+		return function (arg, opts, cb, idx, query) {
+			return from(arg, opts, cb, idx, query) ?? [];
+		};
 	}
 
 	// The data of a file, or a promise of it when the file answers later
 	function readFile(path, binary, async) {
 		const load = binary ? alasql.utils.loadBinaryFile : alasql.utils.loadFile;
 		let now = true;
-		let answer;
-		const later = new Promise((resolve, reject) =>
-			load(
-				path,
-				async,
-				data => (now ? (answer = {data}) : resolve(data)),
-				error => (now ? (answer = {error}) : reject(error))
-			)
+		let answer, resolve, reject;
+		const later = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+		load(
+			path,
+			async,
+			data => (now ? (answer = {data}) : resolve(data)),
+			error => (now ? (answer = {error}) : reject(error))
 		);
 		now = false;
 
