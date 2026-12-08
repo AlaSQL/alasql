@@ -1,4 +1,4 @@
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	yy.Select.prototype.compileOrder = function (query, params) {
 		var self = this;
@@ -35,9 +35,8 @@ export default function install(alasql) {
 				};
 			}
 
-			var s = '';
-			var sk = '';
-			this.order.forEach(function (ord, idx) {
+			var items = [];
+			this.order.forEach(function (ord) {
 				// console.log(ord instanceof yy.Expression);
 				// console.log(ord.toJS('a',''));
 				// console.log(ord.expression instanceof yy.Column);
@@ -79,10 +78,8 @@ export default function install(alasql) {
 				}
 				self.orderColumns.push(v);
 
-				var key = '$$$' + idx;
-
 				// Date conversion - get columnid based on expression type
-				var dg = '';
+				var valueOf = false;
 				var columnid;
 				if (ord.expression instanceof yy.Column) {
 					columnid = ord.expression.columnid;
@@ -93,7 +90,7 @@ export default function install(alasql) {
 				}
 				if (columnid) {
 					if (alasql.options.valueof) {
-						dg = '.valueOf()';
+						valueOf = true;
 					} else if (query.xcolumns[columnid]) {
 						var dbtypeid = query.xcolumns[columnid].dbtypeid;
 						if (
@@ -103,80 +100,21 @@ export default function install(alasql) {
 							dbtypeid == 'STRING' ||
 							dbtypeid == 'NUMBER'
 						)
-							dg = '.valueOf()';
+							valueOf = true;
 					}
 				}
 
-				if (ord.nullsOrder) {
-					if (ord.nullsOrder == 'FIRST') {
-						s += "if((a['" + key + "'] != null) && (b['" + key + "'] == null)) return 1;";
-					} else if (ord.nullsOrder == 'LAST') {
-						s += "if((a['" + key + "'] == null) && (b['" + key + "'] != null)) return 1;";
-					}
-					s += "if((a['" + key + "'] == null) == (b['" + key + "'] == null)) {";
-					sk += '}';
-				}
-
-				var va = "(a['" + key + "']||'')" + dg;
-				var vb = "(b['" + key + "']||'')" + dg;
-				// COLLATE NOCASE ignores case in text; numbers and other values compare as they are
-				if (ord.nocase) {
-					va = '(typeof (y=' + va + ")=='string'?y.toUpperCase():y)";
-					vb = '(typeof (y=' + vb + ")=='string'?y.toUpperCase():y)";
-				}
-				s += 'if(' + va + (ord.direction == 'ASC' ? '>' : '<') + vb + ')return 1;';
-				s += 'if(' + va + '==' + vb + '){';
-				//console.log(37,s);
-
-				/*
-if(false) {
-//console.log(ord.expression, ord.expression instanceof yy.NumValue);
-			if(ord.expression instanceof yy.NumValue) {
-				ord.expression = self.columns[ord.expression.value-1];
-//console.log(ord.expression);
-				ord.expression = new yy.Column({columnid:ord.expression.nick});
-			};
-
-			if(ord.expression instanceof yy.Column) {
-				var columnid = ord.expression.columnid;
-				if(query.xcolumns[columnid]) {
-					var dbtypeid = query.xcolumns[columnid].dbtypeid;
-					if( dbtypeid == 'DATE' || dbtypeid == 'DATETIME' || dbtypeid == 'DATETIME2') dg = '.valueOf()';
-					// TODO Add other types mapping
-				} else {
-					if(alasql.options.valueof) dg = '.valueOf()'; // TODO Check
-				}
-				// COLLATE NOCASE
-				if(ord.nocase) dg += '.toUpperCase()';
-
-				s += 'if((a[\''+columnid+"']||'')"+dg+(ord.direction == 'ASC'?'>':'<')+'(b[\''+columnid+"']||'')"+dg+')return 1;';
-				s += 'if((a[\''+columnid+"']||'')"+dg+'==(b[\''+columnid+"']||'')"+dg+'){';
-
-			} else {
-				dg = '.valueOf()';
-				// COLLATE NOCASE
-				if(ord.nocase) dg += '.toUpperCase()';
-				s += 'if(('+ord.toJS('a','')+"||'')"+dg+(ord.direction == 'ASC'?'>(':'<(')+ord.toJS('b','')+"||'')"+dg+')return 1;';
-				s += 'if(('+ord.toJS('a','')+"||'')"+dg+'==('+ord.toJS('b','')+"||'')"+dg+'){';
-			}
-
-//			if(columnid == '_') {
-//				s += 'if(a'+dg+(ord.direction == 'ASC'?'>':'<')+'b'+dg+')return 1;';
-//				s += 'if(a'+dg+'==b'+dg+'){';
-//			} else {
-			// TODO Add date comparision
-//				// s += 'if(a[\''+columnid+"']"+dg+(ord.direction == 'ASC'?'>':'<')+'b[\''+columnid+"']"+dg+')return 1;';
-//				// s += 'if(a[\''+columnid+"']"+dg+'==b[\''+columnid+"']"+dg+'){';
-//			}
-
-}
-*/
-				sk += '}';
+				items.push({
+					direction: ord.direction,
+					nullsOrder: ord.nullsOrder,
+					nocase: ord.nocase,
+					valueOf: valueOf,
+				});
 			});
-			s += 'return 0;';
-			s += sk + 'return -1';
+			var s = internal.compare.v4.orderJS(items, function (side, i) {
+				return side + "['$$$" + i + "']";
+			});
 			query.orderfns = s;
-			//console.log('ORDERBY',s);
 			return new Function('a,b', 'var y;' + s);
 		}
 	};
