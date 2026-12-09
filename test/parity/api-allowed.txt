@@ -10,3 +10,4 @@
 alasql.yy.setOperation       # the grammar action that hangs a set operation on the first SELECT of a chain (#2712)
 alasql.yy.headOfPart         # the grammar action for a part in parentheses that starts a set operation (#2712)
 alasql.yy.Select.fields      # parenthesised marks the SELECT that reads such a part (#2712)
+alasql.yy.addQuery           # the grammar action takes the kind of the subquery (#3164)
