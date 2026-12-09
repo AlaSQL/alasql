@@ -10,7 +10,8 @@
 	  c['s']['a']                              the column a of source s
 	  ('a' in Object(c['s']) ? c['s']['a'] : ...)  decided per row among the sources in the code
 	  (this.scope['s'] ? this.scope['s']['a'] : ...)  in HAVING, the column a of source s of a SELECT
-	                                           around this one, when there is one (#3178)
+	                                           around this one, when there is one (#3178), or
+	                                           per row among its sources in the code (#2604)
 	  undefined                                no source can have it
 	  an error "exists in two source tables"   ambiguous
 	  c['a'], g['a'], c                        no source: the row is the context itself (a
@@ -54,7 +55,8 @@ const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Today's answer, from the code
 function today(js, err, context) {
 	if (err) {
-		return /exists in two source tables/.test(err.message)
+		// a bare name that two tables define, or source.column with two sources of that name (#2604)
+		return /exists in two source tables|^ambiguous column name: /.test(err.message)
 			? {kind: 'ambiguous'}
 			: {kind: 'error', text: err.message};
 	}
@@ -64,7 +66,13 @@ function today(js, err, context) {
 	let m = js.match(new RegExp(`^${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]\\['((?:[^'\\\\]|\\\\.)*)'\\]$`));
 	if (m) return {kind: 'source', source: m[1]};
 	m = js.match(/^\(this\.scope\['((?:[^'\\]|\\.)*)'\] \? /);
-	if (m && context === 'g') return {kind: 'source', source: m[1]};
+	if (m && context === 'g') {
+		if (!/ in Object\(/.test(js)) return {kind: 'source', source: m[1]};
+		const list = [];
+		const re = /this\.scope\['((?:[^'\\]|\\.)*)'\]/g;
+		while ((m = re.exec(js))) if (!list.includes(m[1])) list.push(m[1]);
+		return list.length === 1 ? {kind: 'source', source: list[0]} : {kind: 'any', any: list};
+	}
 	if (/ in Object\(|\?\.\[/.test(js)) {
 		const list = [];
 		const re = new RegExp(`${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]`, 'g');

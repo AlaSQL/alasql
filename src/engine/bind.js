@@ -52,28 +52,44 @@ export default function install(alasql, internal) {
 	 * @param {object} select The yy.Select
 	 * @param {string} databaseid The database the statement runs in
 	 * @param {object} [outer] The scope of the SELECT around it
-	 * @returns {{sources: {alias: string, columns: {columnid: string}[]|null}[], outer: object|undefined}}
-	 *   columns is null when the source does not say which columns it has. Never throws: a
-	 *   missing table or database is the error of the compile step that reads it.
+	 * @returns {{sources: {alias: string, name: string, columns: {columnid: string}[]|null}[], outer: object|undefined}}
+	 *   name is what the query calls the source, and alias is the key of its row. They are the
+	 *   same, but for tables of one name from more than one database, each without an alias: their
+	 *   rows are keyed database.table (#2604). columns is null when the source does not say which
+	 *   columns it has. Never throws: a missing table or database is the error of the compile step
+	 *   that reads it.
 	 */
 	function scope(select, databaseid, outer) {
 		const sources = [];
-		const add = (alias, ref) => {
+		// the database of each source that is a table without an alias, in the order of sources
+		const dbs = [];
+		const add = (alias, ref, aliased) => {
 			let columns = null;
+			let db;
 			if (ref && ref.tableid) {
-				const db = table(ref, databaseid).db;
-				const def = db && db.tables && db.tables[ref.tableid];
+				const t = table(ref, databaseid);
+				const def = t.db && t.db.tables && t.db.tables[ref.tableid];
 				// the table's own list, not a copy: a scope is made for every compile
 				if (def && def.columns && def.columns.length) columns = def.columns;
+				if (!aliased) db = t.databaseid;
 			}
-			sources.push({alias, columns});
+			sources.push({alias, name: alias, columns});
+			dbs.push(db);
 		};
 		if (select.from) {
-			for (const fr of select.from) add(fr.as || fr.tableid, fr instanceof alasql.yy.Table && fr);
+			for (const fr of select.from) {
+				add(fr.as || fr.tableid, fr instanceof alasql.yy.Table && fr, !!fr.as);
+			}
 		}
 		if (select.joins) {
-			for (const jn of select.joins) add(jn.as || (jn.table && jn.table.tableid), jn.table);
+			for (const jn of select.joins) {
+				add(jn.as || (jn.table && jn.table.tableid), jn.table, !!jn.as);
+			}
 		}
+		sources.forEach((s, i) => {
+			const other = (o, j) => dbs[j] !== undefined && dbs[j] !== dbs[i] && o.name === s.name;
+			if (dbs[i] !== undefined && sources.some(other)) s.alias = dbs[i] + '.' + s.name;
+		});
 		// place is set while the arguments of a built-in function are compiled (bind.place)
 		// names and unknown are made at the first bare name (index)
 		return {
@@ -158,6 +174,37 @@ export default function install(alasql, internal) {
 	}
 
 	/**
+	 * The sources that a name written as name.column means
+	 * @param {string} name The name before the dot
+	 * @param {string} columnid The name after it
+	 * @param {object} inner The scope of the SELECT the reference is in
+	 * @returns {{scope: number, sources: string[], any?: true}|undefined} The aliases of the
+	 *   sources the innermost SELECT with a source of that name calls name, with the depth of that
+	 *   SELECT, or undefined when no SELECT has one. Tables of one name from different databases
+	 *   (#2604) are narrowed to those that can have the column, as in SQLite, and more than one of
+	 *   them is an ambiguous name. When none of them can, the SELECTs around are asked, and else
+	 *   any is set: the rows of all of them are asked for the key, the first that has it is read
+	 *   (anyJS), and the value is undefined when none has, as for one table without the column.
+	 */
+	function named(name, columnid, inner) {
+		let first;
+		let depth = 0;
+		for (let sc = inner; sc; sc = sc.outer, depth++) {
+			const list = sc.sources.filter(s => s.name === name);
+			if (list.length === 1) return {scope: depth, sources: [list[0].alias]};
+			if (!list.length) continue;
+			// `_` is the row of the source, which every source has
+			const can =
+				columnid === '_'
+					? list
+					: list.filter(s => s.columns === null || defines(s.columns, columnid));
+			if (can.length) return {scope: depth, sources: can.map(s => s.alias)};
+			if (!first) first = {scope: depth, sources: list.map(s => s.alias), any: true};
+		}
+		return first;
+	}
+
+	/**
 	 * What a column reference refers to in a scope
 	 * @param {object} col The yy.Column (columnid, and tableid when it is written as source.column)
 	 * @param {object} inner The scope of the SELECT the reference is in
@@ -165,21 +212,25 @@ export default function install(alasql, internal) {
 	 *   {scope, source, column}        the column of one source; scope is 0 for the SELECT itself, 1 for the one around it, ...
 	 *   {scope, any: [source], column} decided per row: the first of these sources whose row has the key
 	 *   {scope, ambiguous: [source], column} found in the column definitions of more than one source
+	 *   {scope, ambiguous: [source], column, qualified: source}  written as source.column, and more than one source of that name can have it (#2604)
+	 *   {scope, any: [source], column, qualified: source}  written as source.column, and no source of that name can have it: the row of each is asked (#2604)
 	 *   {unresolved: true, column}     no source that can have the column
 	 *   {unresolved: true, column, qualified: source}  written as source.column, and no source of that name
 	 */
 	function column(col, inner) {
 		const columnid = col.columnid;
+		if (col.tableid) {
+			const ref = named(col.tableid, columnid, inner);
+			// qualified is the source of a name written as source.column: no rule gives it another one
+			if (!ref) return {unresolved: true, column: columnid, qualified: col.tableid};
+			if (ref.any)
+				return {scope: ref.scope, any: ref.sources, column: columnid, qualified: col.tableid};
+			return ref.sources.length === 1
+				? {scope: ref.scope, source: ref.sources[0], column: columnid}
+				: {scope: ref.scope, ambiguous: ref.sources, column: columnid, qualified: col.tableid};
+		}
 		let depth = 0;
 		for (let sc = inner; sc; sc = sc.outer, depth++) {
-			const sources = sc.sources;
-			if (col.tableid) {
-				for (let i = 0; i < sources.length; i++) {
-					if (sources[i].alias === col.tableid)
-						return {scope: depth, source: col.tableid, column: columnid};
-				}
-				continue;
-			}
 			const who = (sc.names || index(sc)).get(columnid);
 			if (who !== undefined) {
 				return typeof who === 'string'
@@ -192,10 +243,7 @@ export default function install(alasql, internal) {
 			if (unknown.length > 1) return {scope: depth, any: unknown, column: columnid};
 			if (unknown.length) return {scope: depth, source: unknown[0], column: columnid};
 		}
-		// qualified is the source of a name written as source.column: no rule gives it another one
-		return col.tableid
-			? {unresolved: true, column: columnid, qualified: col.tableid}
-			: {unresolved: true, column: columnid};
+		return {unresolved: true, column: columnid};
 	}
 
 	// The 4.x rules. Each takes the binding and the scope of the SELECT the reference is in, and
@@ -227,9 +275,10 @@ export default function install(alasql, internal) {
 		// A bare name that two tables define, as the argument of a built-in function or in the
 		// select list of a grouped query: 4.x reads the first source of FROM, whether that source
 		// defines the name or not (#2917, #2930, #3111). Removed by #2928, which makes the name
-		// an error as it is in a plain expression.
+		// an error as it is in a plain expression. A name written as source.column is no bare name:
+		// when more than one source of that name can have it, it is an error in every place (#2604).
 		firstTable(ref, sc) {
-			if (ref.ambiguous && ref.scope === 0) {
+			if (ref.ambiguous && ref.scope === 0 && !ref.qualified) {
 				return {scope: 0, source: sc.sources[0].alias, column: ref.column};
 			}
 		},
@@ -237,7 +286,7 @@ export default function install(alasql, internal) {
 		// grouping: 4.x reads the first source that has it. A source without column definitions
 		// before that one is asked per row (#2873). Removed by #2928.
 		firstWithColumn(ref, sc) {
-			if (!(ref.ambiguous && ref.scope === 0)) return;
+			if (!(ref.ambiguous && ref.scope === 0 && !ref.qualified)) return;
 			const any = [];
 			for (let i = 0; i < sc.sources.length; i++) {
 				const columns = sc.sources[i].columns;
@@ -305,7 +354,7 @@ export default function install(alasql, internal) {
 		// read (#2873)
 		if (ref.rule === 'firstWithColumn')
 			return anyJS(sc, ref.any || [ref.source], context, columnid);
-		if (ref.any) return anyJS(sc, ref.any, context, columnid);
+		if (ref.any) return anyJS(sc, ref.any, context, columnid, !!ref.qualified);
 		const source = ref.source;
 		// A bare name that only a source without column definitions can have. Beside other
 		// sources its row is asked for the key, as 4.x does (#832).
@@ -325,16 +374,19 @@ export default function install(alasql, internal) {
 	 * @param {string[]} aliases The sources to ask, in order
 	 * @param {string} context The JavaScript of the row object, which has one key per source
 	 * @param {string} columnid The name
+	 * @param {boolean} [ask] Ask the row of every source, also of one whose definitions lack the
+	 *   name: for source.column where no source of that name defines it, as a row can have keys
+	 *   beyond the definitions of its table (#2604)
 	 * @returns {string} For each source in order: one whose column definitions have the name is
 	 *   read, with `?.` as its row can be missing in an outer join, and ends the list; one whose
 	 *   definitions lack it is skipped; one without definitions is asked per row whether its row
 	 *   has the key. The code is 'undefined' when no source can have it.
 	 */
-	function anyJS(sc, aliases, context, columnid) {
+	function anyJS(sc, aliases, context, columnid, ask) {
 		let js = 'undefined';
 		for (let i = aliases.length - 1; i >= 0; i--) {
 			const row = `${context}['${aliases[i]}']`;
-			const defined = has(sc, aliases[i], columnid);
+			const defined = ask ? undefined : has(sc, aliases[i], columnid);
 			if (defined === undefined) {
 				js = `('${columnid}' in Object(${row}) ? ${row}['${columnid}'] : ${js})`;
 			} else if (defined) {
@@ -351,6 +403,7 @@ export default function install(alasql, internal) {
 		read,
 		write,
 		anyJS,
+		named,
 		owner,
 		has,
 		aliases,

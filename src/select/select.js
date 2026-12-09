@@ -249,6 +249,26 @@ export default function install(alasql, internal) {
 					}
 				}
 			}
+			// Two sources of one name: the row of the second would take the place of the row of the
+			// first. Tables of one name from different databases have keys of their own (#2604).
+			const nodes = (this.from || []).concat(this.joins || []);
+			const keys = new Map();
+			internal.bind.current().sources.forEach((source, i) => {
+				if (source.alias === undefined) return;
+				if (keys.has(source.alias)) {
+					// The parser calls a subquery, parameter or function without an alias "default",
+					// and marks it aliasDefault
+					if (nodes[keys.get(source.alias)].aliasDefault && nodes[i].aliasDefault) {
+						throw new Error(
+							'Two sources in FROM and JOIN have no alias: give each of them an alias'
+						);
+					}
+					throw new Error(
+						`Two sources in FROM and JOIN are named "${source.name}": give one of them an alias`
+					);
+				}
+				keys.set(source.alias, i);
+			});
 		}
 
 		compileInScope(databaseid, params, db) {

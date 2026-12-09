@@ -261,8 +261,12 @@ export default function install(alasql, internal) {
 							query.sources[0].alias +
 							"'],p,params,alasql);";
 					} else if (col.tableid) {
-						//Copy all
-						var ret = compileSelectStar(query, [col.tableid], false);
+						//Copy all, of every source the query calls by that name: tables of one name from
+						// different databases are more than one (#2604)
+						var named = query.columnScope.sources
+							.filter(s => s.name === col.tableid)
+							.map(s => s.alias);
+						var ret = compileSelectStar(query, named.length ? named : [col.tableid], false);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
@@ -294,6 +298,20 @@ export default function install(alasql, internal) {
 						: internal.bind.owner(query.columnScope, col.columnid);
 					if (!tbid) tbid = ownerTbid;
 					if (!tbid) tbid = query.defaultTableid;
+					// source.column of a table that shares its name with a table of another database:
+					// its row has a key of its own, which says the type and a missing column. When no
+					// table of that name defines the column, the first says it is missing (#2604)
+					var ref =
+						col.tableid && internal.bind.named(col.tableid, col.columnid, query.columnScope);
+					if (
+						ref &&
+						ref.scope === 0 &&
+						(ref.sources.length === 1 || ref.any) &&
+						ref.sources[0] !== tbid
+					) {
+						tbid = ref.sources[0];
+						dbid = query.aliases[tbid].databaseid;
+					}
 					if (col.columnid !== '_') {
 						if (false) {
 							ss.push(
@@ -358,7 +376,11 @@ export default function install(alasql, internal) {
 								} else {
 									var lookupTbid = tbid;
 									lookup = function () {
-										return "p['" + lookupTbid + "']['" + col.columnid + "']";
+										// source.column goes to the lookup of Column, which knows the sources
+										// that the query calls by one name (#2604)
+										return col.tableid
+											? col.lookupJS('p', lookupTbid, query.columnScope)
+											: "p['" + lookupTbid + "']['" + col.columnid + "']";
 									};
 								}
 								// The code is written from the binding, with the 4.x rule of this place:
@@ -386,7 +408,14 @@ export default function install(alasql, internal) {
 							}
 						}
 					} else {
-						ss.push("'" + escapeq(col.as || col.columnid) + "':p['" + tbid + "']");
+						// source._ goes to the lookup of Column, which knows the sources that the
+						// query calls by one name (#2604)
+						ss.push(
+							"'" +
+								escapeq(col.as || col.columnid) +
+								"':" +
+								(col.tableid ? col.lookupJS('p', tbid, query.columnScope) : "p['" + tbid + "']")
+						);
 					}
 					// Where the code above is not written from the binding (`_`, the multisheet
 					// workaround), the binding is still compared with it in the test mode
