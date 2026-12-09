@@ -1,4 +1,5 @@
-import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {cloneDeep} from '../utils/helpers.js';
+import {compileOutput} from './output.js';
 import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
@@ -53,6 +54,7 @@ export default function install(alasql, internal) {
 
 		databaseid = internal.bind.table(this.table, databaseid).databaseid;
 		var tableid = this.table.tableid;
+		var outputfn = this.output && compileOutput(alasql, internal, this.output, databaseid);
 
 		// A subquery can be in SET as well as in WHERE (#3140)
 		if (this.queries) {
@@ -165,32 +167,8 @@ export default function install(alasql, internal) {
 			var res = numrows;
 
 			// Handle OUTPUT clause
-			if (self.output) {
-				var output = [];
-				for (var i = 0; i < updatedRows.length; i++) {
-					var deleted = updatedRows[i].deleted;
-					var inserted = updatedRows[i].inserted;
-					var outputRow = {};
-					self.output.columns.forEach(function (col) {
-						if (col.columnid === '*') {
-							// For *, use INSERTED values
-							for (var key in inserted) {
-								setOwn(outputRow, key, inserted[key]);
-							}
-						} else {
-							var colname = col.as || col.columnid;
-							// Check tableid to determine which version to use
-							if (col.tableid === 'DELETED') {
-								outputRow[colname] = deleted[col.columnid];
-							} else {
-								// Default to INSERTED
-								outputRow[colname] = inserted[col.columnid];
-							}
-						}
-					});
-					output.push(outputRow);
-				}
-				res = output;
+			if (outputfn) {
+				res = outputfn(updatedRows, params, res);
 			}
 
 			if (cb) cb(res);

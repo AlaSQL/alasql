@@ -1,5 +1,6 @@
-import {cloneDeep, setOwn, setOwnJS} from '../utils/helpers.js';
+import {cloneDeep} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
+import {compileOutput} from './output.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -92,6 +93,10 @@ export default function install(alasql, internal) {
 		if (!table) {
 			throw "Table '" + tableid + "' could not be found";
 		}
+
+		var outputfn = self.output && compileOutput(alasql, internal, self.output, databaseid);
+		// The VALUES path returns the inserted rows for the OUTPUT clause
+		var outputValues = false;
 
 		// Helper function to create error message for value/column count mismatch
 		var createValueCountMismatchError = function (valueCount, columnCount, columnType) {
@@ -294,26 +299,10 @@ export default function install(alasql, internal) {
 					"'].data.concat(aa);";
 			}
 
-			// Handle OUTPUT clause
+			// The OUTPUT clause reads the inserted rows (#2649)
 			if (self.output) {
-				s += 'var output = [];';
-				s += 'for(var i=0;i<aa.length;i++){';
-				s += 'var r = aa[i];';
-				s += 'var outputRow = {};';
-				// Process each output column
-				self.output.columns.forEach(function (col) {
-					if (col.columnid === '*') {
-						// For *, expand all properties
-						s += 'for(var key in r){ ' + setOwnJS('outputRow', 'key', 'r[key]') + ' }';
-					} else {
-						var colname = col.as || col.columnid;
-						// Direct property access for simple columns
-						s += "outputRow['" + colname + "']=r['" + col.columnid + "'];";
-					}
-				});
-				s += 'output.push(outputRow);';
-				s += '}';
-				s += 'return output;';
+				s += 'return aa;';
+				outputValues = true;
 			} else if (db.tables[tableid].insert) {
 				if (db.tables[tableid].isclass) {
 					s += 'return a.$id;';
@@ -378,26 +367,12 @@ export default function install(alasql, internal) {
 					}
 
 					// Handle OUTPUT clause
-					if (self.output) {
-						var output = [];
-						for (var i = 0; i < insertedRows.length; i++) {
-							var r = insertedRows[i];
-							var outputRow = {};
-							self.output.columns.forEach(function (col) {
-								if (col.columnid === '*') {
-									// For *, expand all properties
-									for (var key in r) {
-										setOwn(outputRow, key, r[key]);
-									}
-								} else {
-									var colname = col.as || col.columnid;
-									// Direct property access for simple columns
-									outputRow[colname] = r[col.columnid];
-								}
-							});
-							output.push(outputRow);
-						}
-						return output;
+					if (outputfn) {
+						return outputfn(
+							insertedRows.map(r => ({inserted: r})),
+							params,
+							insertedRows.length
+						);
 					}
 
 					if (alasql.options.nocount) return;
@@ -465,6 +440,13 @@ export default function install(alasql, internal) {
 
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
 				var res = insertfn.call(run, db, params, alasql);
+				if (outputValues) {
+					res = outputfn(
+						res.map(r => ({inserted: r})),
+						params,
+						res.length
+					);
+				}
 
 				if (alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);

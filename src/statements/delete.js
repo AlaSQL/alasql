@@ -1,4 +1,5 @@
-import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {cloneDeep} from '../utils/helpers.js';
+import {compileOutput} from './output.js';
 import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
@@ -45,6 +46,7 @@ export default function install(alasql, internal) {
 		var tableid = this.table.tableid;
 		var statement;
 		var db = ref.db;
+		var outputfn = this.output && compileOutput(alasql, internal, this.output, databaseid);
 
 		if (this.where) {
 			if (this.queries) {
@@ -123,26 +125,12 @@ export default function install(alasql, internal) {
 				var res = orignum - table.data.length;
 
 				// Handle OUTPUT clause
-				if (self.output) {
-					var output = [];
-					for (var i = 0; i < deletedRows.length; i++) {
-						var r = deletedRows[i];
-						var outputRow = {};
-						self.output.columns.forEach(function (col) {
-							if (col.columnid === '*') {
-								// For *, expand all properties
-								for (var key in r) {
-									setOwn(outputRow, key, r[key]);
-								}
-							} else {
-								var colname = col.as || col.columnid;
-								// Direct property access
-								outputRow[colname] = r[col.columnid];
-							}
-						});
-						output.push(outputRow);
-					}
-					res = output;
+				if (outputfn) {
+					res = outputfn(
+						deletedRows.map(r => ({deleted: r})),
+						params,
+						res
+					);
 				}
 
 				if (
@@ -200,26 +188,12 @@ export default function install(alasql, internal) {
 				var res = orignum;
 
 				// Handle OUTPUT clause
-				if (self.output) {
-					var output = [];
-					for (var i = 0; i < deletedRows.length; i++) {
-						var r = deletedRows[i];
-						var outputRow = {};
-						self.output.columns.forEach(function (col) {
-							if (col.columnid === '*') {
-								// For *, expand all properties
-								for (var key in r) {
-									setOwn(outputRow, key, r[key]);
-								}
-							} else {
-								var colname = col.as || col.columnid;
-								// Direct property access
-								outputRow[colname] = r[col.columnid];
-							}
-						});
-						output.push(outputRow);
-					}
-					res = output;
+				if (outputfn) {
+					res = outputfn(
+						deletedRows.map(r => ({deleted: r})),
+						params,
+						res
+					);
 				}
 
 				if (cb) cb(res);
