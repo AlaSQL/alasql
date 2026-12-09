@@ -1,6 +1,6 @@
 import {RunContext} from '../engine/runcontext.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -31,11 +31,7 @@ export default function install(alasql) {
 			if (this.queries) {
 				// A SET in a trigger runs without alasql.precompile
 				this.ctx = new RunContext(params);
-				this.queriesfn = this.queries.map(q => {
-					let nq = q.compile(databaseid);
-					if (nq.query && !nq.query.modifier) nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			let res = new Function(

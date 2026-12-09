@@ -1,7 +1,7 @@
 import {Node} from '../expression/node.js';
 import {RunContext} from '../engine/runcontext.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -22,9 +22,8 @@ export default function install(alasql) {
 		}
 
 		toJS(context, tableid, defcols) {
-			// Updated to return a boolean value correctly
 			const outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
-			return `!!this.queriesfn[${this.value.queriesidx}](params, null, ${outerContext}).data.length`;
+			return `this.queriesfn[${this.value.queriesidx}].get(this.ctx, ${outerContext})`;
 		}
 	};
 
@@ -41,11 +40,10 @@ export default function install(alasql) {
 		statement.ctx = new RunContext(params);
 		// The subqueries outside any SELECT, as in IF, WHILE and PRINT. A SELECT compiles its own.
 		if (statement.queries) {
-			statement.queriesfn = statement.queries.map(function (q) {
-				var nq = q.compile(databaseid || statement.database.databaseid);
-				nq.query.modifier = 'RECORDSET';
-				return nq;
-			});
+			statement.queriesfn = internal.compileSubqueries(
+				statement.queries,
+				databaseid || statement.database.databaseid
+			);
 		}
 	};
 }
