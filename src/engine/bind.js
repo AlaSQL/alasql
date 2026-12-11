@@ -29,6 +29,8 @@
 	it in 5.0.
 */
 
+import {getOwnJS} from '../utils/helpers.js';
+
 export default function install(alasql, internal) {
 	/**
 	 * The database a table reference points at
@@ -315,7 +317,7 @@ export default function install(alasql, internal) {
 		) {
 			return anyJS(sc, [source], context, columnid);
 		}
-		return `${context}['${source}']['${columnid}']`;
+		return getOwnJS(`${context}['${source}']`, columnid);
 	}
 
 	/**
@@ -332,13 +334,17 @@ export default function install(alasql, internal) {
 	 */
 	function anyJS(sc, aliases, context, columnid) {
 		let js = 'undefined';
+		const inProto = columnid in Object.prototype;
 		for (let i = aliases.length - 1; i >= 0; i--) {
 			const row = `${context}['${aliases[i]}']`;
 			const defined = has(sc, aliases[i], columnid);
 			if (defined === undefined) {
-				js = `('${columnid}' in Object(${row}) ? ${row}['${columnid}'] : ${js})`;
+				const check = inProto
+					? `Object.prototype.hasOwnProperty.call(Object(${row}),'${columnid}')`
+					: `'${columnid}' in Object(${row})`;
+				js = `(${check} ? ${row}['${columnid}'] : ${js})`;
 			} else if (defined) {
-				js = `${row}?.['${columnid}']`;
+				js = getOwnJS(row, columnid, true);
 			}
 		}
 		return js;
