@@ -106,7 +106,7 @@ export default function install(alasql, internal) {
 		var sw = '';
 		var s = "db.tables['" + tableid + "'].dirty=true;";
 		// aa = array to accumulate inserted rows (used for OUTPUT clause and concat to table.data)
-		var s3 = 'var a,aa=[],x;';
+		var s3 = 'var a,aa=[],x,n=0;';
 
 		var s33;
 
@@ -233,11 +233,19 @@ export default function install(alasql, internal) {
 				if (db.tables[tableid].defaultfns) {
 					ss.unshift(db.tables[tableid].defaultfns);
 				}
-				if (sw) {
+				// VALUES ? with an array of records inserts each record (#696)
+				var rowsparam = sw && values instanceof yy.ParamValue;
+				if (rowsparam) {
+					s += 'var pa=' + sw + ';';
+					s +=
+						'if(!(Array.isArray(pa)&&pa.every(function(r){return r!==null&&typeof r==="object"})))pa=[pa];';
+					s += 'for(var pi=0;pi<pa.length;pi++){a=pa[pi];';
+				} else if (sw) {
 					s += 'a=' + sw + ';';
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
+				s += 'n++;';
 
 				// If this is a class
 				if (db.tables[tableid].isclass) {
@@ -273,6 +281,9 @@ export default function install(alasql, internal) {
 					}
 				} else {
 					s += 'aa.push(a);';
+				}
+				if (rowsparam) {
+					s += '}';
 				}
 			});
 
@@ -322,7 +333,7 @@ export default function install(alasql, internal) {
 					if (self.ignore) {
 						s += 'return aa.length;';
 					} else {
-						s += 'return ' + self.values.length;
+						s += 'return n;';
 					}
 				}
 			} else {
@@ -330,7 +341,7 @@ export default function install(alasql, internal) {
 				if (self.ignore) {
 					s += 'return aa.length;';
 				} else {
-					s += 'return ' + self.values.length;
+					s += 'return n;';
 				}
 			}
 
