@@ -1,3 +1,13 @@
+import {
+	syncKeyIndexes,
+	rememberRows,
+	updateKeys,
+	rebuildKeyIndex,
+	checkRow,
+	keyConflict,
+	indexRow,
+	unindexRow,
+} from './tablerules.js';
 import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -461,26 +471,6 @@ export default function install(alasql, internal) {
 			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
 		}
 
-		// Rebuild one key index from the current rows. If they hold duplicate keys, the last one wins.
-		function rebuildKeyIndex(table, key) {
-			var index = (table.uniqs[key.hh] = {});
-			table.data.forEach(function (row) {
-				index[key.onrightfn(row)] = row;
-			});
-		}
-
-		// table.data can be replaced from outside (alasql.tables.t.data = rows), which leaves
-		// the key indexes describing the old rows, so check before a statement relies on them.
-		var keyedData = table.data;
-		function syncKeyIndexes(table) {
-			if (table.data === keyedData) return;
-			keyedData = table.data;
-			if (table.pk) rebuildKeyIndex(table, table.pk);
-			(table.uk || []).forEach(function (uk) {
-				rebuildKeyIndex(table, uk);
-			});
-		}
-
 		table.insert = function (r, orreplace, ignore) {
 			var oldinserted = alasql.inserted;
 			alasql.inserted = [r];
@@ -491,8 +481,6 @@ export default function install(alasql, internal) {
 			if (orreplace && ignore) {
 				ignore = false;
 			}
-
-			var toreplace = false; // For INSERT OR REPLACE
 
 			/*
 		// IDENTINY or AUTO_INCREMENT
@@ -538,66 +526,28 @@ export default function install(alasql, internal) {
 			}
 			//console.log(270,r);
 
-			if (table.checks && table.checks.length > 0) {
-				table.checks.forEach(function (check) {
-					// In SQL, CHECK constraints treat NULL (undefined) as passing
-					// Only fail if the check explicitly returns false
-					if (check.fn(r, {}, alasql) === false) {
-						//					if(orreplace) toreplace=true; else
-						throw new Error('Violation of CHECK constraint ' + (check.id || ''));
-					}
-				});
-			}
-
-			table.columns.forEach(function (column) {
-				if (column.notnull && typeof r[column.columnid] === 'undefined') {
-					throw new Error('Wrong NULL value in NOT NULL column ' + column.columnid);
-				}
-			});
+			checkRow(table, r, {}, alasql);
 			syncKeyIndexes(table);
-			if (table.pk) {
-				var pk = table.pk;
-				var addr = pk.onrightfn(r);
-
-				if (typeof table.uniqs[pk.hh][addr] !== 'undefined') {
-					//console.log(pk,addr,pk.onrightfn({ono:1}));
-					//console.log(r, pk.onrightfn(r), pk.onrightfns);
-					if (orreplace) toreplace = table.uniqs[pk.hh][addr];
-					else if (ignore) {
-						alasql.inserted = oldinserted;
-						return false; // Silently skip insertion and indicate it was skipped
-					} else
-						throw new Error('Cannot insert record, because it already exists in primary key index');
+			const conflict = keyConflict(table, r, undefined, orreplace);
+			if (conflict && !orreplace) {
+				if (ignore) {
+					alasql.inserted = oldinserted;
+					return false;
 				}
-				//			table.uniqs[pk.hh][addr]=r;
+				if (conflict.kind === 'pk') {
+					throw new Error('Cannot insert record, because it already exists in primary key index');
+				}
+				throw new Error('Cannot insert record, because it already exists in unique index');
 			}
 
-			if (table.uk && table.uk.length) {
-				for (var i = 0; i < table.uk.length; i++) {
-					var uk = table.uk[i];
-					var ukaddr = uk.onrightfn(r);
-					if (typeof table.uniqs[uk.hh][ukaddr] !== 'undefined') {
-						if (orreplace) {
-							toreplace = table.uniqs[uk.hh][ukaddr];
-						} else if (ignore) {
-							alasql.inserted = oldinserted;
-							return false; // Silently skip insertion and indicate it was skipped
-						} else {
-							throw new Error('Cannot insert record, because it already exists in unique index');
-						}
-					}
-					//				table.uniqs[uk.hh][ukaddr]=r;
-				}
-			}
-
-			if (toreplace) {
+			if (conflict) {
 				// Do UPDATE!!!
 				//			console.log();
 				table.update(
 					function (t) {
 						for (var f in r) setOwn(t, f, r[f]);
 					},
-					table.data.indexOf(toreplace),
+					table.data.indexOf(conflict.row),
 					params
 				);
 			} else {
@@ -624,17 +574,7 @@ export default function install(alasql, internal) {
 					//			console.log(ident);
 				}
 
-				if (table.pk) {
-					var pk = table.pk;
-					var addr = pk.onrightfn(r);
-					table.uniqs[pk.hh][addr] = r;
-				}
-				if (table.uk && table.uk.length) {
-					table.uk.forEach(function (uk) {
-						var ukaddr = uk.onrightfn(r);
-						table.uniqs[uk.hh][ukaddr] = r;
-					});
-				}
+				indexRow(table, r);
 
 				// Update regular indices (non-unique)
 				if (table.inddefs) {
@@ -694,62 +634,22 @@ export default function install(alasql, internal) {
 			if (escape) return;
 
 			syncKeyIndexes(table);
-			if (this.pk) {
-				var pk = this.pk;
-				var addr = pk.onrightfn(r);
-				if (typeof this.uniqs[pk.hh][addr] === 'undefined') {
-					throw new Error('Something wrong with primary key index on table');
-				} else {
-					this.uniqs[pk.hh][addr] = undefined;
-				}
-			}
-			if (table.uk && table.uk.length) {
-				table.uk.forEach(function (uk) {
-					var ukaddr = uk.onrightfn(r);
-					if (typeof table.uniqs[uk.hh][ukaddr] === 'undefined') {
-						throw new Error('Something wrong with unique index on table');
-					}
-					table.uniqs[uk.hh][ukaddr] = undefined;
-				});
-			}
+			unindexRow(table, r);
 		};
 
 		table.deleteall = function () {
 			this.data.length = 0;
-			if (this.pk) {
-				//						var r = this.data[i];
-				this.uniqs[this.pk.hh] = {};
-			}
-			if (table.uk && table.uk.length) {
-				table.uk.forEach(function (uk) {
-					table.uniqs[uk.hh] = {};
-				});
-			}
+			if (this.pk) rebuildKeyIndex(this, this.pk);
+			for (const key of this.uk || []) rebuildKeyIndex(this, key);
+			rememberRows(this);
 		};
 
 		table.update = function (assignfn, i, params) {
 			// TODO: Analyze the speed
-			var r = cloneDeep(this.data[i]);
-
-			var pk;
-			// PART 1 - PRECHECK
+			const previous = this.data[i];
+			var r = cloneDeep(previous);
 			syncKeyIndexes(this);
-			if (this.pk) {
-				pk = this.pk;
-				pk.pkaddr = pk.onrightfn(r, params);
-				// The row may have been added to table.data without going through INSERT.
-				if (typeof this.uniqs[pk.hh][pk.pkaddr] === 'undefined') {
-					rebuildKeyIndex(this, pk);
-				}
-			}
-			if (table.uk && table.uk.length) {
-				table.uk.forEach(function (uk) {
-					uk.ukaddr = uk.onrightfn(r);
-					if (typeof table.uniqs[uk.hh][uk.ukaddr] === 'undefined') {
-						rebuildKeyIndex(table, uk);
-					}
-				});
-			}
+			const changes = updateKeys(this, r, params);
 
 			assignfn(r, params, alasql);
 
@@ -777,52 +677,12 @@ export default function install(alasql, internal) {
 			if (escape) return;
 
 			// PART 2 - POST CHECK
-			if (table.checks && table.checks.length > 0) {
-				table.checks.forEach(function (check) {
-					// In SQL, CHECK constraints treat NULL (undefined) as passing
-					// Only fail if the check explicitly returns false
-					if (check.fn(r, params, alasql) === false) {
-						throw new Error('Violation of CHECK constraint ' + (check.id || ''));
-					}
-				});
+			checkRow(this, r, params, alasql);
+			if (keyConflict(this, r, changes)) {
+				throw new Error('Record already exists');
 			}
-
-			table.columns.forEach(function (column) {
-				if (column.notnull && typeof r[column.columnid] === 'undefined') {
-					throw new Error('Wrong NULL value in NOT NULL column ' + column.columnid);
-				}
-			});
-			if (this.pk) {
-				pk.newpkaddr = pk.onrightfn(r);
-				if (typeof this.uniqs[pk.hh][pk.newpkaddr] !== 'undefined' && pk.newpkaddr !== pk.pkaddr) {
-					throw new Error('Record already exists');
-				}
-			}
-
-			if (table.uk && table.uk.length) {
-				table.uk.forEach(function (uk) {
-					uk.newukaddr = uk.onrightfn(r);
-					if (
-						typeof table.uniqs[uk.hh][uk.newukaddr] !== 'undefined' &&
-						uk.newukaddr !== uk.ukaddr
-					) {
-						throw new Error('Record already exists');
-					}
-				});
-			}
-
-			// PART 3 UPDATE
-			if (this.pk) {
-				this.uniqs[pk.hh][pk.pkaddr] = undefined;
-				this.uniqs[pk.hh][pk.newpkaddr] = r;
-			}
-			if (table.uk && table.uk.length) {
-				table.uk.forEach(function (uk) {
-					table.uniqs[uk.hh][uk.ukaddr] = undefined;
-					table.uniqs[uk.hh][uk.newukaddr] = r;
-				});
-			}
-
+			unindexRow(this, previous, changes);
+			indexRow(this, r, changes);
 			this.data[i] = r;
 
 			// Trigger prevent functionality

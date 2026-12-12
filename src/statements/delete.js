@@ -1,3 +1,4 @@
+import {forgetRows, rememberRows} from './tablerules.js';
 import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
 
@@ -105,6 +106,7 @@ export default function install(alasql, internal) {
 					}
 				}
 				table.data = newtable;
+				if (!db.engineid) forgetRows(table);
 
 				// AFTER DELETE triggers - call for each deleted row
 				// Note: Triggers are called once per row per trigger (row-level triggers)
@@ -188,6 +190,8 @@ export default function install(alasql, internal) {
 				for (var ix in db.tables[tableid].uniqs) {
 					db.tables[tableid].uniqs[ix] = {};
 				}
+
+				if (!db.engineid) rememberRows(table);
 
 				for (var ix in db.tables[tableid].indices) {
 					db.tables[tableid].indices[ix] = {};
