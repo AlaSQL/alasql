@@ -360,13 +360,18 @@ export default function install(alasql, internal) {
 			if (this.unpivot) query.pivotfn = this.compileUnpivot(query);
 
 			// 10. Compile TOP/LIMIT/OFFSET/FETCH clause
+			var hasSetOperation = this.union || this.unionall || this.except || this.intersect;
+			var topOfPart = hasSetOperation && !this.order;
 			if (this.top) {
 				if (this.top instanceof yy.ParamValue) {
-					query.limitParam = this.top.param;
+					if (topOfPart) query.topParam = this.top.param;
+					else query.limitParam = this.top.param;
 				} else {
-					query.limit = this.top.value;
+					if (topOfPart) query.top = this.top.value;
+					else query.limit = this.top.value;
 				}
-			} else if (this.limit) {
+			}
+			if (this.limit && (!this.top || topOfPart)) {
 				if (this.limit instanceof yy.ParamValue) {
 					query.limitParam = this.limit.param;
 				} else {
@@ -500,6 +505,9 @@ export default function install(alasql, internal) {
 				run.ctx = new RunContext(params, run.database, cb);
 				if (typeof run.limitParam !== 'undefined') {
 					run.ctx.limit = params ? params[run.limitParam] : undefined;
+				}
+				if (typeof run.topParam !== 'undefined') {
+					run.ctx.top = params ? params[run.topParam] : undefined;
 				}
 				if (typeof run.offsetParam !== 'undefined') {
 					run.ctx.offset = params ? params[run.offsetParam] : undefined;
@@ -832,6 +840,7 @@ export default function install(alasql, internal) {
 			selectgfn: q.selectgfn,
 			corresponding: q.corresponding,
 			limit: q.limit,
+			top: q.top,
 			havingfns: q.havingfns,
 			pivotfn: q.pivotfn,
 			unionallfn: q.unionallfn,
@@ -846,6 +855,7 @@ export default function install(alasql, internal) {
 			intofn: q.intofn,
 			intoallfn: q.intoallfn,
 			limitParam: q.limitParam,
+			topParam: q.topParam,
 			preserveArrayResult: q.preserveArrayResult,
 			offsetParam: q.offsetParam,
 			ctx: q.ctx,

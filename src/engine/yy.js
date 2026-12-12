@@ -147,9 +147,10 @@ export default function install(alasql) {
 		// SELECT * FROM (part), and takes over what belongs to the statement.
 		headOfPart(part, rest, parenthesised) {
 			var keepsRows = part.limit || setOperationOf(part) || (parenthesised && part.top);
-			// 4.x rule, removed in a later breaking step: an ORDER BY alone in the first part, and
-			// a TOP in a first part without parentheses, are for the whole result when no other
-			// part has an ORDER BY, LIMIT or TOP
+			// 4.x rule, removed in a later breaking step: an ORDER BY alone in the first part is
+			// for the whole result when no other part has an ORDER BY, LIMIT or TOP. A TOP in a
+			// first part without parentheses follows the same shape; Select.compile decides if it
+			// limits the part or the whole result (#3196)
 			if (!keepsRows && !((part.order || part.top) && ordersOrLimits(rest))) return part;
 
 			var head = new this.Select({
