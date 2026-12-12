@@ -496,7 +496,7 @@ case 192: case 247: case 478: case 582:
  this.$ = $$[$0-2]; $$[$0-2].push($$[$0]); 
 break;
 case 193:
- this.$ = $$[$0-2]; this.$.as = $$[$0] || 'default'; 
+ this.$ = $$[$0-2]; this.$.as = $$[$0] || 'default'; if (!$$[$0]) this.$.aliasDefault = true; 
 break;
 case 194:
  this.$ = new yy.Json({value:$$[$0-2], as:$$[$0]}); 
@@ -517,7 +517,7 @@ case 199:
  this.$ = $$[$0-4]; $$[$0-4].as = $$[$0-3]; 
 break;
 case 200: case 201: case 202: case 203:
- this.$ = $$[$0-1]; $$[$0-1].as = $$[$0] || 'default'; 
+ this.$ = $$[$0-1]; $$[$0-1].as = $$[$0] || 'default'; if (!$$[$0]) $$[$0-1].aliasDefault = true; 
 break;
 case 204:
  this.$ = {inserted:true}; 
@@ -572,10 +572,10 @@ case 220:
  this.$ = {select: $$[$0-2], as: $$[$0]}; 
 break;
 case 221:
- this.$ = {func:$$[$0-1], as: $$[$0] || 'default'}; 
+ this.$ = {func:$$[$0-1], as: $$[$0] || 'default'}; if (!$$[$0]) this.$.aliasDefault = true; 
 break;
 case 222:
- this.$ = {variable:$$[$0-1], as: $$[$0] || 'default'}; 
+ this.$ = {variable:$$[$0-1], as: $$[$0] || 'default'}; if (!$$[$0]) this.$.aliasDefault = true; 
 break;
 case 223:
  this.$ = { joinmode: $$[$0] } ; 

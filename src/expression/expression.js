@@ -662,6 +662,24 @@ export default function install(alasql, internal) {
 			}
 		}
 
+		// The JavaScript that reads a column written as source.column from the row object
+		// context, or the row of the source for `_`: the source the query calls by that name, in
+		// the innermost SELECT that has one, from the scope sc on. Tables of one name from
+		// different databases have rows keyed database.table, and a name that means more than
+		// one of them is an error, as in SQLite. When none of them defines the column, their rows
+		// are asked for the key (bind.named) (#2604).
+		function sourceJS(col, sc, context) {
+			const ref = sc && internal.bind.named(col.tableid, col.columnid, sc);
+			if (ref && ref.any) {
+				return internal.bind.anyJS(sc, ref.sources, context, col.columnid, true);
+			}
+			if (ref && ref.sources.length > 1) {
+				throw new Error(`ambiguous column name: ${col.tableid}.${col.columnid}`);
+			}
+			const row = `${context}['${ref ? ref.sources[0] : col.tableid}']`;
+			return col.columnid === '_' ? row : `${row}['${col.columnid}']`;
+		}
+
 		class Column extends Node {
 			// Check if identifier needs to be wrapped in brackets
 			// (numeric values, or contains spaces, dots, or other special characters)
@@ -780,18 +798,18 @@ export default function install(alasql, internal) {
 					const nickToUse = this.nick || this.columnid;
 					// The outer row is on the scope of the run. Without one, read the group (#3178)
 					if (this.maybeOuter && this.columnid !== '_') {
-						const outer = `this.scope['${this.tableid}']`;
-						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
+						const sc = internal.bind.current();
+						const ref = sc && internal.bind.named(this.tableid, this.columnid, sc);
+						const outer = `this.scope['${ref ? ref.sources[0] : this.tableid}']`;
+						return `(${outer} ? ${sourceJS(this, sc, 'this.scope')} : g['${nickToUse}'])`;
 					}
 					return `g['${nickToUse}']`;
 				}
 
 				if (this.tableid) {
-					return this.columnid !== '_'
-						? `${context}['${this.tableid}']['${this.columnid}']`
-						: context === 'g'
-							? "g['_']"
-							: `${context}['${this.tableid}']`;
+					return this.columnid === '_' && context === 'g'
+						? "g['_']"
+						: sourceJS(this, defcols, context);
 				}
 
 				if (defcols) {

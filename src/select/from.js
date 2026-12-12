@@ -57,8 +57,9 @@ export default function install(alasql, internal) {
 
 		if (!self.from) return;
 
-		self.from.forEach(tq => {
-			const alias = tq.as || tq.tableid;
+		self.from.forEach((tq, i) => {
+			// the key of its row, which bind.scope decided: the scope lists FROM, then JOIN (#2604)
+			const alias = query.columnScope.sources[i].alias;
 			if (tq instanceof yy.Table) {
 				query.aliases[alias] = {
 					tableid: tq.tableid,

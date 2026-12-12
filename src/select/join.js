@@ -19,7 +19,7 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileJoins = function (query) {
 		const self = this;
 
-		this.joins.forEach(jn => {
+		this.joins.forEach((jn, j) => {
 			let tq, ps, source;
 			// Handle CROSS JOIN (SQLite-compatible behavior)
 			// SQLite allows CROSS JOIN with ON/USING clauses, treating them as INNER JOIN
@@ -57,7 +57,8 @@ export default function install(alasql, internal) {
 			if (jn.table) {
 				tq = jn.table;
 				source = {
-					alias: jn.as || tq.tableid,
+					// the key of its row, which bind.scope decided: the scope lists FROM, then JOIN (#2604)
+					alias: query.columnScope.sources[(self.from ? self.from.length : 0) + j].alias,
 					databaseid: internal.bind.table(tq, query.database.databaseid).databaseid,
 					tableid: tq.tableid,
 					joinmode: jn.joinmode,
