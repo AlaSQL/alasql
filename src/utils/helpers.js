@@ -111,6 +111,10 @@ export var deepEqual = function (x, y) {
 	}
 
 	if (typeof x === 'object' && null !== x && typeof y === 'object' && null !== y) {
+		// Dates have no own keys, so they are equal only when they hold the same time (#1204)
+		if (x instanceof Date || y instanceof Date) {
+			return x instanceof Date && y instanceof Date && x.getTime() === y.getTime();
+		}
 		if (Object.keys(x).length !== Object.keys(y).length) {
 			return false;
 		}
@@ -496,7 +500,8 @@ export default function install(alasql) {
 	 * Extracts the primitive data
 	 */
 	var getValueOf = (utils.getValueOf = function (val) {
-		return typeof val === 'object' && (val instanceof String || val instanceof Number)
+		return typeof val === 'object' &&
+			(val instanceof String || val instanceof Number || val instanceof Date)
 			? val.valueOf()
 			: val;
 	});
