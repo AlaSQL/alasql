@@ -269,7 +269,14 @@ export default function install(alasql, internal) {
 						sp += ret.sp;
 					} else {
 						//					console.log('aliases', query.aliases);
-						var ret = compileSelectStar(query, Object.keys(query.aliases), true); //query.aliases[alias].tableid);
+						var aliases = Object.keys(query.aliases);
+						// APPLY sources are not registered in query.aliases, but their columns belong to *
+						query.sources.forEach(function (source) {
+							if (source.applyselect && source.alias && aliases.indexOf(source.alias) === -1) {
+								aliases.push(source.alias);
+							}
+						});
+						var ret = compileSelectStar(query, aliases, true); //query.aliases[alias].tableid);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
