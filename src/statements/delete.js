@@ -48,11 +48,7 @@ export default function install(alasql, internal) {
 
 		if (this.where) {
 			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			var wherefn = new Function(

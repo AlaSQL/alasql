@@ -21,6 +21,7 @@ export default function install(alasql, internal) {
 					query.groupfn(scope, query.params, alasql);
 				} else {
 					query.data.push(query.selectfn(scope, query.params, alasql));
+					if (query.firstRow) query.stopped = true;
 				}
 			}
 		} else if (query.sources[h].applyselect) {
@@ -73,8 +74,14 @@ export default function install(alasql, internal) {
 			}
 			let ilen = data.length;
 			let dataw;
+			// EXISTS stops at its first row (src/select/subquery.js). A local, so that the loop of
+			// any other query does not read query.stopped per row.
+			const firstRow = query.firstRow;
 			//			console.log(h,opt,source.data,i,source.dontcache);
-			while ((dataw = data[i]) || (!opt && source.getfn && (dataw = source.getfn(i))) || i < ilen) {
+			while (
+				!(firstRow && query.stopped) &&
+				((dataw = data[i]) || (!opt && source.getfn && (dataw = source.getfn(i))) || i < ilen)
+			) {
 				if (!opt && source.getfn && !source.dontcache) data[i] = dataw;
 				scope[tableid] = dataw;
 				if (query.joinrows) query.joinat[h] = opt ? source.rowat.get(dataw) : i;
