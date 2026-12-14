@@ -63,9 +63,11 @@ export default function install(alasql, internal) {
 			});
 		}
 
+		var wherejs = '';
 		if (this.where) {
 			// console.log(73625, this.where.toJS('r', ''));
-			var wherefn = new Function('r,params,alasql', 'var y;return ' + this.where.toJS('r', ''));
+			wherejs = this.where.toJS('r', '');
+			var wherefn = new Function('r,params,alasql', 'var y;return ' + wherejs);
 		}
 
 		// Construct update function
@@ -82,32 +84,36 @@ export default function install(alasql, internal) {
 		// console.log(423623, s);
 		// A subquery in SET reads this.queriesfn (#3140)
 		var setfn = new Function('r,params,alasql', 'var y;' + s);
-		var setqueries = Array.from(s.matchAll(/this\.queriesfn\[(\d+)\]/g), m => +m[1]);
+		var usedqueries = Array.from(
+			(wherejs + ';' + s).matchAll(/this\.queriesfn\[(\d+)\]/g),
+			m => +m[1]
+		);
 
-		// The subqueries in SET see the table as it was before the UPDATE, so they run before the
-		// first row changes, and once per run of the UPDATE
-		function makeAssign(run, params) {
-			if (!setqueries.length) return r => setfn.call(run, r, params, alasql);
-			var setrun;
+		// The subqueries in WHERE and in SET see the table as it was before the UPDATE, so they run
+		// before the first row changes, and once per run of the UPDATE
+		function makeSnapshot(run, params) {
+			if (!usedqueries.length) return () => run;
+			var snapshot;
 			return function (r) {
-				if (!setrun) {
-					setrun = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
-					setqueries.forEach(function (idx) {
+				if (!snapshot) {
+					snapshot = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
+					usedqueries.forEach(function (idx) {
 						var queryfn = self.queriesfn[idx];
 						if (queryfn.query.isCorrelated) return;
 						var res = queryfn(params, null, r);
-						setrun.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+						snapshot.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
 					});
 				}
-				return setfn.call(setrun, r, params, alasql);
+				return snapshot;
 			};
 		}
 
 		var statement = function (params, cb) {
 			var db = alasql.databases[databaseid];
 			var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-			var where = wherefn && (r => wherefn.call(run, r, params, alasql));
-			var assign = makeAssign(run, params);
+			var snapshot = makeSnapshot(run, params);
+			var where = wherefn && (r => wherefn.call(snapshot(r), r, params, alasql));
+			var assign = r => setfn.call(snapshot(r), r, params, alasql);
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
