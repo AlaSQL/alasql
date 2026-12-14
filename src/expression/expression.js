@@ -55,6 +55,9 @@ export default function install(alasql, internal) {
 				if (this.direction) {
 					s += ' ' + this.direction;
 				}
+				if (this.nullsOrder) {
+					s += ' NULLS ' + this.nullsOrder;
+				}
 				return s;
 			}
 
