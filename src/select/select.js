@@ -166,7 +166,7 @@ export default function install(alasql, internal) {
 	 */
 		toJS(context) {
 			let outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
-			return `alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params,null,${outerContext}))[0]`;
+			return `this.queriesfn[${this.queriesidx}].get(this.ctx, ${outerContext})`;
 		}
 
 		isFromDual(databaseid) {
@@ -497,7 +497,8 @@ export default function install(alasql, internal) {
 			var statement = function (params, cb, oldscope, state) {
 				var run = newRun(query, state, extra || (extra = unlisted(query)));
 				run.params = params;
-				run.ctx = new RunContext(params, run.database, cb);
+				// A subquery runs in a child of the run context of the statement around it
+				run.ctx = (state && state.ctx) || new RunContext(params, run.database, cb);
 				if (typeof run.limitParam !== 'undefined') {
 					run.ctx.limit = params ? params[run.limitParam] : undefined;
 				}
@@ -654,79 +655,9 @@ export default function install(alasql, internal) {
 		compileQueries(query) {
 			if (!this.queries) return;
 
-			// Helper function to detect if a subquery might be correlated
-			// A subquery is correlated if it references tables not in its own FROM clause
-			const isCorrelated = (subquery, outerQuery) => {
-				// A branch of UNION, EXCEPT or INTERSECT can read the outer row too (#2856).
-				// Check it first, as the first branch may have no FROM.
-				if (
-					['union', 'unionall', 'except', 'intersect'].some(
-						key => subquery[key] && isCorrelated(subquery[key], outerQuery)
-					)
-				) {
-					return true;
-				}
-
-				if (!subquery.from) return false;
-
-				// So can the part that the head of (part) UNION ... reads
-				if (subquery.parenthesised && isCorrelated(subquery.from[0], outerQuery)) return true;
-
-				// Get table names from subquery's FROM clause
-				const subqueryTables = new Set();
-				subquery.from.forEach(f => {
-					if (f.tableid) subqueryTables.add(f.tableid);
-					if (f.as) subqueryTables.add(f.as);
-				});
-
-				// Check if WHERE clause references tables not in subquery's FROM
-				const referencesExternal = node => {
-					if (!node) return false;
-
-					// Check Column nodes for tableid using instanceof
-					if (node instanceof yy.Column) {
-						if (node.tableid && !subqueryTables.has(node.tableid)) {
-							return true;
-						}
-					}
-
-					// Recursively check own properties only (not inherited)
-					for (let key of Object.keys(node)) {
-						if (node[key] && typeof node[key] === 'object') {
-							if (referencesExternal(node[key])) return true;
-						}
-					}
-					return false;
-				};
-
-				if (referencesExternal(subquery.where) || referencesExternal(subquery.columns)) return true;
-
-				// HAVING reads an outer row only by a table that is not in FROM or JOIN (#3178). A
-				// subquery in it is judged on its own, so an uncorrelated one keeps the IN cache
-				const ownTables = new Set(subqueryTables);
-				(subquery.joins || []).forEach(jn => {
-					if (jn.as) ownTables.add(jn.as);
-					if (jn.table && jn.table.tableid) ownTables.add(jn.table.tableid);
-				});
-				const havingReadsOuter = node => {
-					if (!node || typeof node !== 'object') return false;
-					if (node instanceof yy.Select) return isCorrelated(node, outerQuery);
-					if (node instanceof yy.Column) return !!node.tableid && !ownTables.has(node.tableid);
-					return Object.keys(node).some(key => havingReadsOuter(node[key]));
-				};
-				return havingReadsOuter(subquery.having);
-			};
-
 			// Compile each subquery once. A subquery compiles the subqueries written in it, as
 			// each SELECT has its own list from parsing on (#2666).
-			query.queriesfn = this.queries.map(function (q) {
-				var nq = q.compile(query.database.databaseid);
-				nq.query.modifier = 'RECORDSET';
-
-				// Mark as correlated if it references external tables
-				nq.query.isCorrelated = isCorrelated(q, query);
-				return nq;
-			});
+			query.queriesfn = internal.compileSubqueries(this.queries, query.database.databaseid, true);
 		}
 	};
 
@@ -838,7 +769,6 @@ export default function install(alasql, internal) {
 			unionfn: q.unionfn,
 			intersectfn: q.intersectfn,
 			exceptfn: q.exceptfn,
-			isCorrelated: q.isCorrelated,
 			offset: q.offset,
 			intofns: q.intofns,
 			intoallfns: q.intoallfns,
@@ -849,6 +779,8 @@ export default function install(alasql, internal) {
 			preserveArrayResult: q.preserveArrayResult,
 			offsetParam: q.offsetParam,
 			ctx: q.ctx,
+			firstRow: q.firstRow,
+			stopped: q.stopped,
 		};
 	}
 	function copySource(s) {
@@ -901,7 +833,11 @@ export default function install(alasql, internal) {
 		run.explaination = compiled.explaination.slice();
 		// The outer row of each group, for a subquery in HAVING or in the select list
 		if (compiled.groupSources) run.groupSources = new WeakMap();
-		if (state) Object.assign(run, state);
+		// By name, as Object.assign costs a correlated subquery, which runs per outer row (#3164)
+		if (state) {
+			if (state.modifier !== undefined) run.modifier = state.modifier;
+			if (state.firstRow !== undefined) run.firstRow = state.firstRow;
+		}
 		return run;
 	}
 

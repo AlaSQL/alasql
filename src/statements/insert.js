@@ -113,11 +113,7 @@ export default function install(alasql, internal) {
 		// INSERT INTO table VALUES
 		if (this.values) {
 			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			//		console.log(1);
