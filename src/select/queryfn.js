@@ -1,3 +1,4 @@
+import {distinctIndexes, sortRows} from './orderby.js';
 import {cloneDeep, hash} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -115,6 +116,7 @@ export default function install(alasql, internal) {
 
 		// Prepare variables
 		query.data = [];
+		if (query.orderkeysfn) query.orderkeys = [];
 		query.xgroups = Object.create(null);
 		query.groups = [];
 
@@ -149,7 +151,11 @@ export default function install(alasql, internal) {
 				if (query.groupfn) {
 					query.groupfn(row.scope, query.params, alasql);
 				} else {
-					query.data.push(query.selectfn(row.scope, query.params, alasql));
+					const result = query.selectfn(row.scope, query.params, alasql);
+					query.data.push(result);
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(row.scope, result, query.params, alasql));
+					}
 				}
 			});
 			query.joinrows = query.joinat = undefined;
@@ -206,6 +212,9 @@ export default function install(alasql, internal) {
 
 				if (!query.havingfn || query.havingfn(g, query.params, alasql)) {
 					var d = query.selectgfn(g, query.params, alasql);
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(g, d, query.params, alasql));
+					}
 
 					for (const key in query.groupColumns) {
 						// only remove columns where the alias is also not a column in the result
@@ -335,38 +344,16 @@ export default function install(alasql, internal) {
 			query.data = compare.intersect(query.data, ud);
 		}
 
-		// Populate order keys for UNION/INTERSECT/EXCEPT before ordering
-		if (
-			query.orderfn &&
-			query.orderColumns &&
-			(query.unionallfn || query.unionfn || query.exceptfn || query.intersectfn)
-		) {
-			for (i = 0, ilen = query.data.length; i < ilen; i++) {
-				for (var idx = 0; idx < query.orderColumns.length; idx++) {
-					var v = query.orderColumns[idx];
-					var key = '$$$' + idx;
-					var r = query.data[i];
-					if (v instanceof yy.Column && r[v.columnid] !== undefined) {
-						r[key] = r[v.columnid];
-					} else if (v instanceof yy.Column) {
-						// Column not found in row, set to null or undefined
-						r[key] = undefined;
-					} else {
-						// For expressions, we'd need to evaluate them, but for now just skip
-						r[key] = undefined;
-					}
-					// Add to removeKeys if not already there
-					if (i === 0 && query.removeKeys.indexOf(key) === -1) {
-						query.removeKeys.push(key);
-					}
-				}
-			}
-		}
-
 		// Ordering
 		if (query.orderfn) {
 			if (query.explain) var ms = Date.now();
-			query.data = query.data.sort(query.orderfn);
+			if (
+				query.orderColumns.length &&
+				(query.unionallfn || query.unionfn || query.exceptfn || query.intersectfn)
+			) {
+				query.orderkeys = setOrderKeys(query);
+			}
+			query.data = sortRows(query.data, query.orderkeys, query.orderfn);
 			if (query.explain) {
 				query.explaination.push({
 					explid: query.explid++,
@@ -471,6 +458,17 @@ export default function install(alasql, internal) {
 		return res;
 	}
 
+	// A set operation sorts by output column names. Other expressions still read undefined.
+	function setOrderKeys(query) {
+		return query.data.map(row => {
+			const keys = query.orderColumns.map(v =>
+				v instanceof yy.Column ? row[v.columnid] : undefined
+			);
+			keys.push(row);
+			return keys;
+		});
+	}
+
 	// Limiting
 	function doLimit(query) {
 		var limit = typeof query.limitParam === 'undefined' ? query.limit : query.ctx.limit;
@@ -495,10 +493,16 @@ export default function install(alasql, internal) {
 	// Distinct
 	function doDistinct(query) {
 		if (query.distinct) {
-			var uniq = {};
 			// TODO: Speedup, because Object.keys is slow**
 			// TODO: Problem with DISTINCT on objects
 			var keys = Object.keys(query.data[0] || []);
+			if (query.orderkeys) {
+				const indexes = distinctIndexes(query.data, row => compare.distinctKey(row, keys));
+				query.data = indexes.map(i => query.data[i]);
+				query.orderkeys = indexes.map(i => query.orderkeys[i]);
+				return;
+			}
+			var uniq = {};
 			for (var i = 0, ilen = query.data.length; i < ilen; i++) {
 				uniq[compare.distinctKey(query.data[i], keys)] = query.data[i];
 			}

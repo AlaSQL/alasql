@@ -5,6 +5,7 @@
 
 // Import alasql from the built file
 import alasql from '../../dist/alasql.fs.js';
+import {distinctIndexes, sortRows} from '../select/orderby.js';
 
 /**
 	 Compile SQL statement to JavaScript source code string.
@@ -22,6 +23,7 @@ export function compileToJS(sql, databaseid) {
 	const selectfnStr = query.selectfn ? query.selectfn.toString() : 'null';
 	const wherefnStr = query.wherefn ? query.wherefn.toString() : 'null';
 	const orderfnStr = query.orderfn ? query.orderfn.toString() : 'null';
+	const orderkeysfnStr = query.orderkeysfn ? query.orderkeysfn.toString() : 'null';
 
 	// Extract source information for data fetching
 	const sources = query.sources || [];
@@ -38,6 +40,8 @@ export function compileToJS(sql, databaseid) {
 		const selectfn = ${selectfnStr};
 		const wherefn = ${wherefnStr};
 		const orderfn = ${orderfnStr};
+		const orderkeysfn = ${orderkeysfnStr};
+		let orderkeys = orderkeysfn ? [] : undefined;
 		const removeKeys = ${JSON.stringify(query.removeKeys || [])};
 		const distinct = ${JSON.stringify(query.distinct)};
 		const fixedLimit = ${JSON.stringify(query.limit)};
@@ -70,12 +74,8 @@ export function compileToJS(sql, databaseid) {
 			if (!wherefn || wherefn(p, params, alasql)) {
 				const row = selectfn ? selectfn(p, params, alasql) : data[i];
 				result.push(row);
+				if (orderkeysfn) orderkeys.push(orderkeysfn(p, row, params, alasql));
 			}
-		}
-		
-		// Apply ORDER BY (before removing keys)
-		if (orderfn) {
-			result.sort(orderfn);
 		}
 		
 		// Remove temporary keys
@@ -86,7 +86,11 @@ export function compileToJS(sql, databaseid) {
 		}
 		
 		// Apply DISTINCT
-		if (distinct) {
+		if (distinct && orderkeys) {
+			const indexes = (${distinctIndexes.toString()})(result, row => JSON.stringify(row));
+			result = indexes.map(i => result[i]);
+			orderkeys = indexes.map(i => orderkeys[i]);
+		} else if (distinct) {
 			const seen = new Set();
 			result = result.filter(row => {
 				const key = JSON.stringify(row);
@@ -95,7 +99,11 @@ export function compileToJS(sql, databaseid) {
 				return true;
 			});
 		}
-		
+
+		if (orderfn) {
+			result = (${sortRows.toString()})(result, orderkeys, orderfn);
+		}
+
 		// Apply OFFSET and LIMIT
 		if (limit) {
 			let start = offset | 0 || 0;

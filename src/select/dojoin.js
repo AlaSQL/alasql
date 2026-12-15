@@ -20,7 +20,11 @@ export default function install(alasql, internal) {
 					// If there is a GROUP BY then pipe to grouping function
 					query.groupfn(scope, query.params, alasql);
 				} else {
-					query.data.push(query.selectfn(scope, query.params, alasql));
+					const row = query.selectfn(scope, query.params, alasql);
+					query.data.push(row);
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(scope, row, query.params, alasql));
+					}
 					if (query.firstRow) query.stopped = true;
 				}
 			}

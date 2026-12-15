@@ -553,31 +553,40 @@ export default function install(alasql, internal) {
 		return s;
 		//console.log(42,753,query.xcolumns, query.selectColumns);
 	};
+
+	// In a set operation ORDER BY reads the combined rows, after the operation.
+	function hasOrderKeys(select) {
+		return (
+			select.orderColumns &&
+			select.orderColumns.length &&
+			!select.union &&
+			!select.unionall &&
+			!select.except &&
+			!select.intersect
+		);
+	}
+
+	// The key function sees the source row (p) or group (g) and the projected row (r).
+	function compileOrderKeys(source, columns, read) {
+		const keys = columns.map(v =>
+			v._useColumnIndex !== undefined ? 'r[Object.keys(r)[' + v.columnIndex + ']]' : read(v)
+		);
+		// Carry the row in the last slot to avoid a second allocation per sort entry.
+		keys.push('r');
+		return new Function(source + ',r,params,alasql', 'var y;return [' + keys.join(',') + ']');
+	}
+
 	yy.Select.prototype.compileSelect2 = function (query, params) {
 		var s = query.selectfns;
-		// Only add order keys if there's no union operation (otherwise they'll be added later)
-		if (
-			this.orderColumns &&
-			this.orderColumns.length > 0 &&
-			!this.union &&
-			!this.unionall &&
-			!this.except &&
-			!this.intersect
-		) {
-			this.orderColumns.forEach(function (v, idx) {
-				var key = '$$$' + idx;
-				// Handle positional column reference (for SELECT * with ORDER BY numeric)
-				if (v._useColumnIndex !== undefined) {
-					// Use Object.keys to get column names and access by index
-					s += "var keys=Object.keys(r);r['" + key + "']=r[keys[" + v.columnIndex + ']];';
-				} else if (v instanceof yy.Column && query.xcolumns[v.columnid]) {
-					s += "r['" + key + "']=r['" + escapeq(v.columnid) + "'];";
-				} else if (v instanceof yy.ParamValue && query.xcolumns[params[v.param]]) {
-					s += "r['" + key + "']=r['" + escapeq(params[v.param]) + "'];";
-				} else {
-					s += "r['" + key + "']=" + v.toJS('p', query.defaultTableid, query.columnScope) + ';';
+		if (hasOrderKeys(this)) {
+			query.orderkeysfn = compileOrderKeys('p', this.orderColumns, function (v) {
+				if (v instanceof yy.Column && query.xcolumns[v.columnid]) {
+					return "r['" + escapeq(v.columnid) + "']";
 				}
-				query.removeKeys.push(key);
+				if (v instanceof yy.ParamValue && query.xcolumns[params[v.param]]) {
+					return "r['" + escapeq(params[v.param]) + "']";
+				}
+				return v.toJS('p', query.defaultTableid, query.columnScope);
 			});
 		}
 		// Like ORDER BY, a name or number refers to an output column, anything else to the source row
@@ -807,13 +816,7 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileSelectGroup2 = function (query) {
 		var self = this;
 		var s = query.selectgfns;
-		var hasOrderColumns =
-			this.orderColumns &&
-			this.orderColumns.length > 0 &&
-			!this.union &&
-			!this.unionall &&
-			!this.except &&
-			!this.intersect;
+		var hasOrderColumns = hasOrderKeys(this);
 		var needsOrderColumnMaps =
 			hasOrderColumns &&
 			this.orderColumns.some(function (col) {
@@ -887,27 +890,19 @@ export default function install(alasql, internal) {
 			}
 		});
 
-		// Only add order keys if there's no union operation (otherwise they'll be added later)
 		if (hasOrderColumns) {
-			this.orderColumns.forEach(function (v, idx) {
-				//			console.log(411,v);
-				var key = '$$$' + idx;
+			query.orderkeysfn = compileOrderKeys('g', this.orderColumns, function (v) {
 				var groupKey = (v.tableid || '') + '\t' + v.columnid;
-				//			console.log(427,v,query.groupColumns,query.xgroupColumns);
-				// Handle positional column reference (for SELECT * with ORDER BY numeric)
-				if (v._useColumnIndex !== undefined) {
-					// Use Object.keys to get column names and access by index
-					s += "var keys=Object.keys(r);r['" + key + "']=r[keys[" + v.columnIndex + ']];';
-				} else if (v instanceof yy.Column && groupProjectedColumnMap[groupKey]) {
-					s += "r['" + key + "']=r['" + escapeq(groupProjectedColumnMap[groupKey]) + "'];";
-				} else if (v instanceof yy.Column && projectedSelectColumnMap[v.columnid]) {
-					s += "r['" + key + "']=r['" + escapeq(v.columnid) + "'];";
-				} else if (v instanceof yy.Column && groupColMap[groupKey]) {
-					s += "r['" + key + "']=g['" + groupColMap[groupKey].nick + "'];";
-				} else {
-					s += "r['" + key + "']=" + v.toJS('g', '') + ';';
+				if (v instanceof yy.Column && groupProjectedColumnMap[groupKey]) {
+					return "r['" + escapeq(groupProjectedColumnMap[groupKey]) + "']";
 				}
-				query.removeKeys.push(key);
+				if (v instanceof yy.Column && projectedSelectColumnMap[v.columnid]) {
+					return "r['" + escapeq(v.columnid) + "']";
+				}
+				if (v instanceof yy.Column && groupColMap[groupKey]) {
+					return "g['" + groupColMap[groupKey].nick + "']";
+				}
+				return v.toJS('g', '');
 			});
 		}
 		//console.log(425,s);

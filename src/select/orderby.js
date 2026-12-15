@@ -1,3 +1,22 @@
+// Keep the last row for each DISTINCT key. A Map preserves the first position
+// of each key, even for integers, so a stable sort still breaks ties in input order.
+export function distinctIndexes(rows, keyOf) {
+	const last = new Map();
+	rows.forEach((row, i) => last.set(keyOf(row), i));
+	return Array.from(last.values());
+}
+
+// Shared with compileToJS, which embeds this function in the generated statement.
+export function sortRows(rows, keys, compare) {
+	// A function passed to .OrderBy() compares the rows themselves.
+	if (!keys) return rows.sort(compare);
+	if (!keys.length) return rows;
+	// Each entry ends with the row. Only the preceding keys take part in comparisons.
+	const rowIndex = keys[0].length - 1;
+	keys.sort(compare);
+	return keys.map(entry => entry[rowIndex]);
+}
+
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	yy.Select.prototype.compileOrder = function (query, params) {
@@ -112,7 +131,7 @@ export default function install(alasql, internal) {
 				});
 			});
 			var s = internal.compare.v4.orderJS(items, function (side, i) {
-				return side + "['$$$" + i + "']";
+				return side + '[' + i + ']';
 			});
 			query.orderfns = s;
 			return new Function('a,b', 'var y;' + s);
