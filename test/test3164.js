@@ -151,6 +151,23 @@ describe('Test 3164 - Subqueries compiled to one form with a kind and correlatio
 		assert.strictEqual(new Set(alasql('SELECT COLUMN (SELECT RANDOM()) FROM u')).size, 4);
 	});
 
+	it('41a. An uncorrelated IN or NOT IN subquery that calls RANDOM or NOW runs once per run', function () {
+		assert.deepStrictEqual(
+			count('SELECT COLUMN a FROM t WHERE a IN (SELECT cnt(x) FROM u WHERE RANDOM() < 2)'),
+			[[1, 2, 3], 4]
+		);
+		assert.deepStrictEqual(
+			count(
+				'SELECT COLUMN a FROM t WHERE a NOT IN (SELECT cnt(x) FROM u WHERE x > 2 AND RANDOM() < 2)'
+			),
+			[[1, 2], 2]
+		);
+		assert.deepStrictEqual(
+			count('SELECT COLUMN a FROM t WHERE a IN (SELECT cnt(x) FROM u WHERE NOW() IS NOT NULL)'),
+			[[1, 2, 3], 4]
+		);
+	});
+
 	it('42. Correlation comes from the binding', function () {
 		const correlated = sql => alasql.compile(sql).query.queriesfn[0].correlated;
 		assert.strictEqual(
