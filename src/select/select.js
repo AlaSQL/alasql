@@ -797,7 +797,6 @@ export default function install(alasql, internal) {
 			datafn: s.datafn,
 			onleftfns: s.onleftfns,
 			optimization: s.optimization,
-			subquery: s.subquery,
 			applyselect: s.applyselect,
 			onleftfn: s.onleftfn,
 			onmiddlefns: s.onmiddlefns,
