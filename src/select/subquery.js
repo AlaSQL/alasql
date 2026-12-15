@@ -10,6 +10,8 @@
 	Whether a result is kept for the rest of the run is decided when the subquery is compiled.
 	In a SELECT, a subquery runs once per run when it reads no outer row (the binding marks it
 	correlated) and calls no function that gives a new value per call; else it runs per call.
+	IN and NOT IN run once per run when they read no outer row, also when they call such a
+	function, as in 4.x.
 	Outside a SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) IN and NOT IN are
 	kept and the other kinds run per call, as in 4.x, where they see the rows that the
 	statement has changed so far (#3145).
@@ -115,7 +117,9 @@ export default function install(alasql, internal) {
 			const statement = q.compile(databaseid);
 			if (!q.kind) return statement;
 			const correlated = !!statement.query.columnScope.correlated;
-			const cache = inSelect ? !correlated && !callsVolatile(q) : q.kind === 'IN';
+			const cache = inSelect
+				? !correlated && (q.kind === 'IN' || !callsVolatile(q))
+				: q.kind === 'IN';
 			return new Subquery(statement, q.kind, correlated, cache);
 		});
 	};
