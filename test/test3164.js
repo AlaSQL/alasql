@@ -1,6 +1,7 @@
 if (typeof exports === 'object') {
 	var assert = require('assert');
 	var alasql = require('..');
+	var fs = require('fs');
 }
 
 describe('Test 3164 - Subqueries compiled to one form with a kind and correlation from the binding', function () {
@@ -201,5 +202,79 @@ describe('Test 3164 - Subqueries compiled to one form with a kind and correlatio
 				[0, 2, 3],
 			]
 		);
+	});
+});
+
+describe('Test 3164 - A SELECT read as a table: a view, a FROM or JOIN subquery and a CTE', function () {
+	const filename = __dirname + '/test3164.csv';
+	const csv = `CSV("${filename}", {headers: true})`;
+	const rows = [
+		{a: 1, b: 2},
+		{a: 3, b: 4},
+	];
+
+	before(function () {
+		fs.writeFileSync(filename, 'a,b\n1,2\n3,4\n');
+		alasql('CREATE DATABASE test3164b; USE test3164b');
+		alasql('CREATE TABLE t (a INT); INSERT INTO t VALUES (1),(3)');
+		alasql(`CREATE VIEW vf AS SELECT * FROM ${csv}`);
+	});
+
+	after(function () {
+		alasql('DROP DATABASE test3164b');
+		if (fs.existsSync(filename)) fs.unlinkSync(filename);
+	});
+
+	// Fail instead of hanging when the promise never settles
+	function settle(promise) {
+		return Promise.race([
+			promise,
+			new Promise((resolve, reject) =>
+				setTimeout(() => reject(new Error('promise did not settle')), 1000)
+			),
+		]);
+	}
+
+	it('44. A view over a CSV file gives its rows (#3144)', async function () {
+		assert.deepStrictEqual(await settle(alasql.promise('SELECT * FROM vf')), rows);
+		assert.deepStrictEqual(
+			await settle(alasql.promise('SELECT t.a, vf.b FROM t JOIN vf ON t.a = vf.a')),
+			rows
+		);
+	});
+
+	it('45. A FROM subquery, a JOIN subquery and a CTE over a CSV file give its rows', async function () {
+		assert.deepStrictEqual(
+			await settle(alasql.promise(`SELECT * FROM (SELECT * FROM ${csv}) s`)),
+			rows
+		);
+		assert.deepStrictEqual(
+			await settle(
+				alasql.promise(`SELECT t.a, s.b FROM t JOIN (SELECT * FROM ${csv}) s ON t.a = s.a`)
+			),
+			rows
+		);
+		assert.deepStrictEqual(
+			await settle(alasql.promise(`WITH c AS (SELECT * FROM ${csv}) SELECT * FROM c`)),
+			rows
+		);
+		assert.deepStrictEqual(
+			await settle(alasql.promise('WITH c AS (SELECT * FROM vf) SELECT * FROM c')),
+			rows
+		);
+	});
+
+	it('46. A view over a missing file rejects', async function () {
+		alasql(`CREATE VIEW vmissing AS SELECT * FROM CSV("${__dirname}/test3164-missing.csv")`);
+		await assert.rejects(
+			settle(alasql.promise('SELECT * FROM vmissing')),
+			error => error instanceof Error && error.code === 'ENOENT'
+		);
+	});
+
+	it('47. A SELECT with a modifier of its own gives its rows when read as a table', function () {
+		alasql('CREATE VIEW vc AS SELECT COLUMN a FROM t');
+		assert.deepStrictEqual(alasql('SELECT * FROM vc'), [{a: 1}, {a: 3}]);
+		assert.deepStrictEqual(alasql('SELECT * FROM (SELECT VALUE a FROM t) s'), [{a: 1}, {a: 3}]);
 	});
 });
