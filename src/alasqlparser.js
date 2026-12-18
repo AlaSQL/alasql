@@ -760,7 +760,10 @@ break;
 case 317:
  this.$ = new yy.Json({value:$$[$0]}); 
 break;
-case 320: case 321: case 322:
+case 320:
+ this.$ = yy.addQuery($$[$0-1], 'SCALAR'); 
+break;
+case 321: case 322:
  this.$ = yy.addQuery($$[$0-1]); 
 break;
 case 323:
@@ -949,7 +952,7 @@ case 389:
  this.$ = new yy.VarValue({variable:$$[$0]}); 
 break;
 case 390:
- this.$ = new yy.ExistsValue({value: yy.addQuery($$[$0-1])}); 
+ this.$ = new yy.ExistsValue({value: yy.addQuery($$[$0-1], 'EXISTS')}); 
 break;
 case 391:
  this.$ = new yy.ArrayValue({value:$$[$0-1]}); 
@@ -1075,7 +1078,7 @@ case 438:
  this.$ = new yy.Op({left:$$[$0-2], op:'!===' , right:$$[$0]}); 
 break;
 case 439:
- this.$ = new yy.Op({left:$$[$0-5], op:$$[$0-4] , allsome:$$[$0-3], right: yy.addQuery($$[$0-1])}); 
+ this.$ = new yy.Op({left:$$[$0-5], op:$$[$0-4] , allsome:$$[$0-3], right: yy.addQuery($$[$0-1], 'ALL')}); 
 break;
 case 440:
 
@@ -1135,10 +1138,10 @@ case 448:
  this.$ = new yy.UniOp({right: $$[$0-1]}); 
 break;
 case 449:
- this.$ = yy.notOutside(new yy.Op({left: $$[$0-4], op:'IN', right: yy.addQuery($$[$0-1])})); 
+ this.$ = yy.notOutside(new yy.Op({left: $$[$0-4], op:'IN', right: yy.addQuery($$[$0-1], 'IN')})); 
 break;
 case 450:
- this.$ = yy.notOutside(new yy.Op({left: $$[$0-5], op:'NOT IN', right: yy.addQuery($$[$0-1])})); 
+ this.$ = yy.notOutside(new yy.Op({left: $$[$0-5], op:'NOT IN', right: yy.addQuery($$[$0-1], 'IN')})); 
 break;
 case 451:
  this.$ = yy.notOutside(new yy.Op({left: $$[$0-4], op:'IN', right:$$[$0-1]})); 

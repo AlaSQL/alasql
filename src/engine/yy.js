@@ -87,9 +87,9 @@ export default function install(alasql) {
 	/*
 		Each SELECT has its own list of the subqueries written in it (#2666). The parser opens
 		the list when a SELECT starts and gives it to the SELECT when the SELECT ends. A subquery
-		is pushed onto the open list, and its queriesidx is its position there. The SELECT compiles
-		its list into queriesfn, and the code of the subquery's expression reads
-		this.queriesfn[queriesidx].
+		is pushed onto the open list with its kind (src/select/subquery.js), and its queriesidx is
+		its position there. The SELECT compiles its list into queriesfn, and the code of the
+		subquery's expression reads this.queriesfn[queriesidx].
 
 		A subquery outside any SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) goes
 		onto the list at the bottom, which AStatement gives to the statement. IF and WHILE mark
@@ -114,8 +114,9 @@ export default function install(alasql) {
 		},
 
 		// A subquery: push it onto the open list
-		addQuery(query) {
+		addQuery(query, kind) {
 			if (!this.queries) this.queries = [];
+			if (kind) query.kind = kind;
 			query.queriesidx = this.queries.length;
 			this.queries.push(query);
 			return query;

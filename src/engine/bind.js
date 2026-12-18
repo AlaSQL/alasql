@@ -276,15 +276,20 @@ export default function install(alasql, internal) {
 		if (ref.scope === 0 && ref.ambiguous === undefined) return ref;
 		place = place || 'row';
 		const names = places[place];
+		let res = ref;
 		for (let i = 0; i < names.length; i++) {
-			const res = rules4x[names[i]](ref, sc, col);
-			if (res) {
-				res.rule = names[i];
-				res.place = place;
-				return res;
+			const ruled = rules4x[names[i]](ref, sc, col);
+			if (ruled) {
+				ruled.rule = names[i];
+				ruled.place = place;
+				res = ruled;
+				break;
 			}
 		}
-		return ref;
+		// A read of a SELECT around this one makes this SELECT and the ones between correlated:
+		// their rows depend on the outer row (#3164)
+		for (let s = sc, i = 0; i < res.scope; s = s.outer, i++) s.correlated = true;
+		return res;
 	}
 
 	/**
