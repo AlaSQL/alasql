@@ -19,7 +19,7 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileJoins = function (query) {
 		const self = this;
 
-		this.joins.forEach(jn => {
+		this.joins.forEach((jn, j) => {
 			let tq, ps, source;
 			// Handle CROSS JOIN (SQLite-compatible behavior)
 			// SQLite allows CROSS JOIN with ON/USING clauses, treating them as INNER JOIN
@@ -41,7 +41,9 @@ export default function install(alasql, internal) {
 					columns: [], // TODO check this
 				};
 				source.applyselect = jn.select.compile(query.database.databaseid);
-				source.columns = source.applyselect.query.columns;
+				source.columns = source.applyselect.query.dirtyColumns
+					? []
+					: source.applyselect.query.columns;
 
 				source.datafn = function (query, params, cb, idx, alasql) {
 					let res;
@@ -57,7 +59,8 @@ export default function install(alasql, internal) {
 			if (jn.table) {
 				tq = jn.table;
 				source = {
-					alias: jn.as || tq.tableid,
+					// the key of its row, which bind.scope decided: the scope lists FROM, then JOIN (#2604)
+					alias: query.columnScope.sources[(self.from ? self.from.length : 0) + j].alias,
 					databaseid: internal.bind.table(tq, query.database.databaseid).databaseid,
 					tableid: tq.tableid,
 					joinmode: jn.joinmode,
@@ -111,7 +114,7 @@ export default function install(alasql, internal) {
 				};
 
 				const subquery = tq.compile(query.database.databaseid);
-				source.columns = subquery.query.columns;
+				source.columns = subquery.query.dirtyColumns ? [] : subquery.query.columns;
 
 				source.datafn = selectDatafn(() => subquery);
 				query.aliases[source.alias] = {type: 'subquery'};

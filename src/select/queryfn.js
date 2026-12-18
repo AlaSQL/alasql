@@ -3,6 +3,7 @@ import {cloneDeep, hash} from '../utils/helpers.js';
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var doJoin = internal.doJoin;
+	var applyRows = internal.applyRows;
 	var compare = internal.compare.v4;
 	// Main query procedure
 	// A row of the second SELECT of EXCEPT or INTERSECT, on the column names of the first SELECT
@@ -135,8 +136,37 @@ export default function install(alasql, internal) {
 			});
 		}
 
+		// An APPLY whose SELECT reads a file answers later; the outer rows it was run for wait here,
+		// and the query finishes once all of them have their rows (#3238)
+		query.applywaits = [];
+		var walking = true;
+		query.applyanswered = function () {
+			if (walking || query.applywaits.some(wait => !('data' in wait))) return;
+			var waits = query.applywaits;
+			query.applywaits = [];
+			try {
+				for (var w = 0; w < waits.length; w++) {
+					if (waits[w].err) throw waits[w].err;
+					applyRows(query, waits[w].scope, waits[w].h, waits[w].data);
+				}
+				// An APPLY further on may wait in turn
+				if (query.applywaits.length === 0) queryfn4(query);
+			} catch (e) {
+				if (!query.cb) throw e;
+				query.cb(null, e);
+			}
+		};
+
 		// Start walking over data
 		doJoin(query, scope, h);
+		walking = false;
+		if (query.applywaits.length > 0) return;
+		return queryfn4(query);
+	}
+
+	// Everything after the join: grouping, set operations, order, limit and the result
+	function queryfn4(query) {
+		var jlen;
 
 		if (query.joinsorted) {
 			query.joinrows.sort(function (a, b) {

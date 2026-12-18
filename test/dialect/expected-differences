@@ -509,11 +509,6 @@ SELECT id, num FROM o ORDER BY num DESC, id
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
   why: Not reviewed yet.
 
-SELECT id, num FROM o ORDER BY num NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
-  why: Not reviewed yet.
-
 SELECT id, num FROM o ORDER BY num COLLATE NOCASE, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
@@ -532,11 +527,6 @@ SELECT id, num AS k FROM o ORDER BY k, id
 SELECT id, num AS k FROM o ORDER BY k DESC, id
   alasql: [[1, 10], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2]]
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, num AS k FROM o ORDER BY k NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
   why: Not reviewed yet.
 
 SELECT id, num AS k FROM o ORDER BY k COLLATE NOCASE, id
@@ -559,11 +549,6 @@ SELECT id, num FROM o ORDER BY 2 DESC, id
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
   why: Not reviewed yet.
 
-SELECT id, num FROM o ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
-  why: Not reviewed yet.
-
 SELECT id, num FROM o ORDER BY 2 COLLATE NOCASE, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
@@ -582,11 +567,6 @@ SELECT id, num FROM o ORDER BY "num", id
 SELECT id, num FROM o ORDER BY "num" DESC, id
   alasql: [[1, 10], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2]]
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, num FROM o ORDER BY "num" NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
   why: Not reviewed yet.
 
 SELECT id, num FROM o ORDER BY "num" COLLATE NOCASE, id
@@ -609,11 +589,6 @@ SELECT id, num FROM o ORDER BY [num] DESC, id
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
   why: Not reviewed yet.
 
-SELECT id, num FROM o ORDER BY [num] NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
-  why: Not reviewed yet.
-
 SELECT id, num FROM o ORDER BY [num] COLLATE NOCASE, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
@@ -632,11 +607,6 @@ SELECT id, num FROM o ORDER BY 0 - num, id
 SELECT id, num FROM o ORDER BY 0 - num DESC, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[2, -2], [3, 0], [5, 3], [6, 3], [1, 10], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, num FROM o ORDER BY 0 - num NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [1, 10], [5, 3], [6, 3], [3, 0], [2, -2]]
   why: Not reviewed yet.
 
 SELECT id, num FROM o ORDER BY 0 - num COLLATE NOCASE, id
@@ -669,11 +639,6 @@ SELECT * FROM o ORDER BY num DESC, id
   sqlite: [[1, 10, "b", "2024-03-01", 10], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [2, -2, "B", "2023-12-31", "9"], [4, null, null, null, null], [7, null, null, null, null]]
   why: Not reviewed yet.
 
-SELECT * FROM o ORDER BY num NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10]]
-  why: Not reviewed yet.
-
 SELECT * FROM o ORDER BY 2, id
   alasql: [[2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [7, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10]]
   sqlite: [[4, null, null, null, null], [7, null, null, null, null], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10]]
@@ -682,11 +647,6 @@ SELECT * FROM o ORDER BY 2, id
 SELECT * FROM o ORDER BY 2 DESC, id
   alasql: [[1, 10, "b", "2024-03-01", 10], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [7, undefined, undefined, undefined, undefined], [2, -2, "B", "2023-12-31", "9"]]
   sqlite: [[1, 10, "b", "2024-03-01", 10], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [2, -2, "B", "2023-12-31", "9"], [4, null, null, null, null], [7, null, null, null, null]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10]]
   why: Not reviewed yet.
 
 SELECT * FROM o ORDER BY 0 - num, id
@@ -699,11 +659,6 @@ SELECT * FROM o ORDER BY 0 - num DESC, id
   sqlite: [[2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10], [4, null, null, null, null], [7, null, null, null, null]]
   why: Not reviewed yet.
 
-SELECT * FROM o ORDER BY 0 - num NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [1, 10, "b", "2024-03-01", 10], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [2, -2, "B", "2023-12-31", "9"]]
-  why: Not reviewed yet.
-
 SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY num, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
@@ -712,11 +667,6 @@ SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY num, id
 SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY num DESC, id
   alasql: [[1, 10], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2]]
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY num NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
   why: Not reviewed yet.
 
 SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 2, id
@@ -729,11 +679,6 @@ SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 2 DESC, id
   sqlite: [[1, 10], [5, 3], [6, 3], [3, 0], [2, -2], [4, null], [7, null]]
   why: Not reviewed yet.
 
-SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [2, -2], [3, 0], [5, 3], [6, 3], [1, 10]]
-  why: Not reviewed yet.
-
 SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 0 - num, id
   alasql: [[1, 10], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2]]
   sqlite: [[4, null], [7, null], [1, 10], [5, 3], [6, 3], [3, 0], [2, -2]]
@@ -742,11 +687,6 @@ SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 0 - num, id
 SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 0 - num DESC, id
   alasql: [[2, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [1, 10]]
   sqlite: [[2, -2], [3, 0], [5, 3], [6, 3], [1, 10], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, num FROM (SELECT * FROM o) AS z ORDER BY 0 - num NULLS FIRST, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined]]
-  sqlite: [[4, null], [7, null], [1, 10], [5, 3], [6, 3], [3, 0], [2, -2]]
   why: Not reviewed yet.
 
 SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY num
@@ -759,11 +699,6 @@ SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY num DESC
   sqlite: [[10, 1], [3, 2], [0, 1], [-2, 1], [null, 2]]
   why: Not reviewed yet.
 
-SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY num NULLS FIRST
-  alasql: [[10, 1], [-2, 1], [0, 1], [undefined, 2], [3, 2]]
-  sqlite: [[null, 2], [-2, 1], [0, 1], [3, 2], [10, 1]]
-  why: Not reviewed yet.
-
 SELECT num AS k, COUNT(*) FROM o GROUP BY num ORDER BY k
   alasql: [[-2, 1], [0, 1], [undefined, 2], [3, 2], [10, 1]]
   sqlite: [[null, 2], [-2, 1], [0, 1], [3, 2], [10, 1]]
@@ -772,11 +707,6 @@ SELECT num AS k, COUNT(*) FROM o GROUP BY num ORDER BY k
 SELECT num AS k, COUNT(*) FROM o GROUP BY num ORDER BY k DESC
   alasql: [[10, 1], [3, 2], [0, 1], [undefined, 2], [-2, 1]]
   sqlite: [[10, 1], [3, 2], [0, 1], [-2, 1], [null, 2]]
-  why: Not reviewed yet.
-
-SELECT num AS k, COUNT(*) FROM o GROUP BY num ORDER BY k NULLS FIRST
-  alasql: [[10, 1], [-2, 1], [0, 1], [undefined, 2], [3, 2]]
-  sqlite: [[null, 2], [-2, 1], [0, 1], [3, 2], [10, 1]]
   why: Not reviewed yet.
 
 SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 1
@@ -789,11 +719,6 @@ SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 1 DESC
   sqlite: [[10, 1], [3, 2], [0, 1], [-2, 1], [null, 2]]
   why: Not reviewed yet.
 
-SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 1 NULLS FIRST
-  alasql: [[10, 1], [-2, 1], [0, 1], [undefined, 2], [3, 2]]
-  sqlite: [[null, 2], [-2, 1], [0, 1], [3, 2], [10, 1]]
-  why: Not reviewed yet.
-
 SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 0 - num
   alasql: [[10, 1], [3, 2], [0, 1], [undefined, 2], [-2, 1]]
   sqlite: [[null, 2], [10, 1], [3, 2], [0, 1], [-2, 1]]
@@ -802,11 +727,6 @@ SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 0 - num
 SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 0 - num DESC
   alasql: [[-2, 1], [0, 1], [undefined, 2], [3, 2], [10, 1]]
   sqlite: [[-2, 1], [0, 1], [3, 2], [10, 1], [null, 2]]
-  why: Not reviewed yet.
-
-SELECT num, COUNT(*) FROM o GROUP BY num ORDER BY 0 - num NULLS FIRST
-  alasql: [[10, 1], [-2, 1], [0, 1], [undefined, 2], [3, 2]]
-  sqlite: [[null, 2], [10, 1], [3, 2], [0, 1], [-2, 1]]
   why: Not reviewed yet.
 
 SELECT id, num FROM o UNION SELECT id, num FROM o2 ORDER BY num, id
@@ -884,36 +804,6 @@ SELECT id, num FROM o ORDER BY num DESC, id LIMIT 3 OFFSET 2
   sqlite: [[6, 3], [3, 0], [2, -2]]
   why: Not reviewed yet.
 
-SELECT id, txt FROM o ORDER BY txt NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt AS k FROM o ORDER BY k NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM o ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM o ORDER BY "txt" NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM o ORDER BY [txt] NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM o ORDER BY LOWER(txt) NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [3, "a"], [6, "A"], [1, "b"], [2, "B"]]
-  why: Not reviewed yet.
-
 SELECT id, txt FROM o ORDER BY ?, id  params: ["txt"]
   alasql: [[4, undefined], [7, undefined], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
   sqlite: [[1, "b"], [2, "B"], [3, "a"], [4, null], [5, "10"], [6, "A"], [7, null]]
@@ -924,58 +814,13 @@ SELECT id, txt FROM o ORDER BY ? DESC, id  params: ["txt"]
   sqlite: [[1, "b"], [2, "B"], [3, "a"], [4, null], [5, "10"], [6, "A"], [7, null]]
   why: Not reviewed yet.
 
-SELECT * FROM o ORDER BY txt NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY 3 NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY LOWER(txt) NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [3, 0, "a", "2024-01-15", "a"], [6, 3, "A", "2022-06-30", "B"], [1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM (SELECT * FROM o) AS z ORDER BY txt NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM (SELECT * FROM o) AS z ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [6, "A"], [2, "B"], [3, "a"], [1, "b"]]
-  why: Not reviewed yet.
-
-SELECT id, txt FROM (SELECT * FROM o) AS z ORDER BY LOWER(txt) NULLS FIRST, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "10"], [3, "a"], [6, "A"], [1, "b"], [2, "B"]]
-  why: Not reviewed yet.
-
-SELECT txt, COUNT(*) FROM o GROUP BY txt ORDER BY txt NULLS FIRST
-  alasql: [["b", 1], ["B", 1], ["a", 1], [undefined, 2], ["10", 1], ["A", 1]]
-  sqlite: [[null, 2], ["10", 1], ["A", 1], ["B", 1], ["a", 1], ["b", 1]]
-  why: Not reviewed yet.
-
-SELECT txt AS k, COUNT(*) FROM o GROUP BY txt ORDER BY k NULLS FIRST
-  alasql: [["b", 1], ["B", 1], ["a", 1], [undefined, 2], ["10", 1], ["A", 1]]
-  sqlite: [[null, 2], ["10", 1], ["A", 1], ["B", 1], ["a", 1], ["b", 1]]
-  why: Not reviewed yet.
-
-SELECT txt, COUNT(*) FROM o GROUP BY txt ORDER BY 1 NULLS FIRST
-  alasql: [["b", 1], ["B", 1], ["a", 1], [undefined, 2], ["10", 1], ["A", 1]]
-  sqlite: [[null, 2], ["10", 1], ["A", 1], ["B", 1], ["a", 1], ["b", 1]]
-  why: Not reviewed yet.
-
 SELECT txt, COUNT(*) FROM o GROUP BY txt ORDER BY LOWER(txt)
   alasql: [[undefined, 2], ["10", 1], ["a", 1], ["A", 1], ["b", 1], ["B", 1]]
   sqlite: [[null, 2], ["10", 1], ["A", 1], ["a", 1], ["B", 1], ["b", 1]]
   why: Not reviewed yet.
 
 SELECT txt, COUNT(*) FROM o GROUP BY txt ORDER BY LOWER(txt) NULLS FIRST
-  alasql: [["b", 1], ["B", 1], ["a", 1], [undefined, 2], ["10", 1], ["A", 1]]
+  alasql: [[undefined, 2], ["10", 1], ["a", 1], ["A", 1], ["b", 1], ["B", 1]]
   sqlite: [[null, 2], ["10", 1], ["A", 1], ["a", 1], ["B", 1], ["b", 1]]
   why: Not reviewed yet.
 
@@ -994,36 +839,6 @@ SELECT id, txt FROM o UNION SELECT id, txt FROM o2 ORDER BY LOWER(txt) COLLATE N
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
-SELECT id, d FROM o ORDER BY d NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d AS k FROM o ORDER BY k NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM o ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM o ORDER BY "d" NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM o ORDER BY [d] NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM o ORDER BY SUBSTR(d, 6) NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"], [6, "2022-06-30"], [2, "2023-12-31"]]
-  why: Not reviewed yet.
-
 SELECT id, d FROM o ORDER BY ?, id  params: ["d"]
   alasql: [[4, undefined], [7, undefined], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
   sqlite: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, null], [5, "2024-01-02"], [6, "2022-06-30"], [7, null]]
@@ -1032,56 +847,6 @@ SELECT id, d FROM o ORDER BY ?, id  params: ["d"]
 SELECT id, d FROM o ORDER BY ? DESC, id  params: ["d"]
   alasql: [[1, "2024-03-01"], [3, "2024-01-15"], [5, "2024-01-02"], [2, "2023-12-31"], [6, "2022-06-30"], [4, undefined], [7, undefined]]
   sqlite: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, null], [5, "2024-01-02"], [6, "2022-06-30"], [7, null]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY d NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [6, 3, "A", "2022-06-30", "B"], [2, -2, "B", "2023-12-31", "9"], [5, 3, "10", "2024-01-02", 2.5], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY 4 NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [6, 3, "A", "2022-06-30", "B"], [2, -2, "B", "2023-12-31", "9"], [5, 3, "10", "2024-01-02", 2.5], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY SUBSTR(d, 6) NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10], [6, 3, "A", "2022-06-30", "B"], [2, -2, "B", "2023-12-31", "9"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM (SELECT * FROM o) AS z ORDER BY d NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM (SELECT * FROM o) AS z ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [6, "2022-06-30"], [2, "2023-12-31"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"]]
-  why: Not reviewed yet.
-
-SELECT id, d FROM (SELECT * FROM o) AS z ORDER BY SUBSTR(d, 6) NULLS FIRST, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"], [6, "2022-06-30"], [2, "2023-12-31"]]
-  why: Not reviewed yet.
-
-SELECT d, COUNT(*) FROM o GROUP BY d ORDER BY d NULLS FIRST
-  alasql: [["2024-03-01", 1], ["2023-12-31", 1], ["2024-01-15", 1], [undefined, 2], ["2024-01-02", 1], ["2022-06-30", 1]]
-  sqlite: [[null, 2], ["2022-06-30", 1], ["2023-12-31", 1], ["2024-01-02", 1], ["2024-01-15", 1], ["2024-03-01", 1]]
-  why: Not reviewed yet.
-
-SELECT d AS k, COUNT(*) FROM o GROUP BY d ORDER BY k NULLS FIRST
-  alasql: [["2024-03-01", 1], ["2023-12-31", 1], ["2024-01-15", 1], [undefined, 2], ["2024-01-02", 1], ["2022-06-30", 1]]
-  sqlite: [[null, 2], ["2022-06-30", 1], ["2023-12-31", 1], ["2024-01-02", 1], ["2024-01-15", 1], ["2024-03-01", 1]]
-  why: Not reviewed yet.
-
-SELECT d, COUNT(*) FROM o GROUP BY d ORDER BY 1 NULLS FIRST
-  alasql: [["2024-03-01", 1], ["2023-12-31", 1], ["2024-01-15", 1], [undefined, 2], ["2024-01-02", 1], ["2022-06-30", 1]]
-  sqlite: [[null, 2], ["2022-06-30", 1], ["2023-12-31", 1], ["2024-01-02", 1], ["2024-01-15", 1], ["2024-03-01", 1]]
-  why: Not reviewed yet.
-
-SELECT d, COUNT(*) FROM o GROUP BY d ORDER BY SUBSTR(d, 6) NULLS FIRST
-  alasql: [["2024-03-01", 1], ["2023-12-31", 1], ["2024-01-15", 1], [undefined, 2], ["2024-01-02", 1], ["2022-06-30", 1]]
-  sqlite: [[null, 2], ["2024-01-02", 1], ["2024-01-15", 1], ["2024-03-01", 1], ["2022-06-30", 1], ["2023-12-31", 1]]
   why: Not reviewed yet.
 
 SELECT id, d FROM o UNION SELECT id, d FROM o2 ORDER BY SUBSTR(d, 6), id
@@ -1110,7 +875,7 @@ SELECT id, mix FROM o ORDER BY mix DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM o ORDER BY mix NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1140,7 +905,7 @@ SELECT id, mix AS k FROM o ORDER BY k DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix AS k FROM o ORDER BY k NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1170,7 +935,7 @@ SELECT id, mix FROM o ORDER BY 2 DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM o ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1200,7 +965,7 @@ SELECT id, mix FROM o ORDER BY "mix" DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM o ORDER BY "mix" NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1230,7 +995,7 @@ SELECT id, mix FROM o ORDER BY [mix] DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM o ORDER BY [mix] NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1247,11 +1012,6 @@ SELECT id, mix FROM o ORDER BY [mix] COLLATE NOCASE, id
 SELECT id, mix FROM o ORDER BY [mix] COLLATE NOCASE DESC, id
   alasql: [[6, "B"], [3, "a"], [1, 10], [2, "9"], [5, 2.5], [4, undefined], [7, undefined]]
   sqlite: [[6, "B"], [3, "a"], [2, "9"], [1, 10], [5, 2.5], [4, null], [7, null]]
-  why: Not reviewed yet.
-
-SELECT id, mix FROM o ORDER BY mix || '' NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [1, 10], [5, 2.5], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
 SELECT id, mix FROM o ORDER BY ?, id  params: ["mix"]
@@ -1275,7 +1035,7 @@ SELECT * FROM o ORDER BY mix DESC, id
   why: Not reviewed yet.
 
 SELECT * FROM o ORDER BY mix NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
+  alasql: [[4, undefined, undefined, undefined, undefined], [7, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [2, -2, "B", "2023-12-31", "9"], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
   sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"]]
   why: Not reviewed yet.
 
@@ -1290,13 +1050,8 @@ SELECT * FROM o ORDER BY 5 DESC, id
   why: Not reviewed yet.
 
 SELECT * FROM o ORDER BY 5 NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
+  alasql: [[4, undefined, undefined, undefined, undefined], [7, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [2, -2, "B", "2023-12-31", "9"], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"], [1, 10, "b", "2024-03-01", 10]]
   sqlite: [[4, null, null, null, null], [7, null, null, null, null], [5, 3, "10", "2024-01-02", 2.5], [1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"]]
-  why: Not reviewed yet.
-
-SELECT * FROM o ORDER BY mix || '' NULLS FIRST, id
-  alasql: [[1, 10, "b", "2024-03-01", 10], [2, -2, "B", "2023-12-31", "9"], [3, 0, "a", "2024-01-15", "a"], [4, undefined, undefined, undefined, undefined], [5, 3, "10", "2024-01-02", 2.5], [6, 3, "A", "2022-06-30", "B"], [7, undefined, undefined, undefined, undefined]]
-  sqlite: [[4, null, null, null, null], [7, null, null, null, null], [1, 10, "b", "2024-03-01", 10], [5, 3, "10", "2024-01-02", 2.5], [2, -2, "B", "2023-12-31", "9"], [6, 3, "A", "2022-06-30", "B"], [3, 0, "a", "2024-01-15", "a"]]
   why: Not reviewed yet.
 
 SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY mix, id
@@ -1310,7 +1065,7 @@ SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY mix DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY mix NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
@@ -1325,13 +1080,8 @@ SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY 2 DESC, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY 2 NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
+  alasql: [[4, undefined], [7, undefined], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [1, 10]]
   sqlite: [[4, null], [7, null], [5, 2.5], [1, 10], [2, "9"], [6, "B"], [3, "a"]]
-  why: Not reviewed yet.
-
-SELECT id, mix FROM (SELECT * FROM o) AS z ORDER BY mix || '' NULLS FIRST, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined]]
-  sqlite: [[4, null], [7, null], [1, 10], [5, 2.5], [2, "9"], [6, "B"], [3, "a"]]
   why: Not reviewed yet.
 
 SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY mix
@@ -1345,7 +1095,7 @@ SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY mix DESC
   why: Not reviewed yet.
 
 SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY mix NULLS FIRST
-  alasql: [[10, 1], ["9", 1], ["a", 1], [undefined, 2], [2.5, 1], ["B", 1]]
+  alasql: [[undefined, 2], [2.5, 1], ["9", 1], ["B", 1], ["a", 1], [10, 1]]
   sqlite: [[null, 2], [2.5, 1], [10, 1], ["9", 1], ["B", 1], ["a", 1]]
   why: Not reviewed yet.
 
@@ -1365,7 +1115,7 @@ SELECT mix AS k, COUNT(*) FROM o GROUP BY mix ORDER BY k DESC
   why: Not reviewed yet.
 
 SELECT mix AS k, COUNT(*) FROM o GROUP BY mix ORDER BY k NULLS FIRST
-  alasql: [[10, 1], ["9", 1], ["a", 1], [undefined, 2], [2.5, 1], ["B", 1]]
+  alasql: [[undefined, 2], [2.5, 1], ["9", 1], ["B", 1], ["a", 1], [10, 1]]
   sqlite: [[null, 2], [2.5, 1], [10, 1], ["9", 1], ["B", 1], ["a", 1]]
   why: Not reviewed yet.
 
@@ -1385,18 +1135,13 @@ SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY 1 DESC
   why: Not reviewed yet.
 
 SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY 1 NULLS FIRST
-  alasql: [[10, 1], ["9", 1], ["a", 1], [undefined, 2], [2.5, 1], ["B", 1]]
+  alasql: [[undefined, 2], [2.5, 1], ["9", 1], ["B", 1], ["a", 1], [10, 1]]
   sqlite: [[null, 2], [2.5, 1], [10, 1], ["9", 1], ["B", 1], ["a", 1]]
   why: Not reviewed yet.
 
 SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY 1 DESC NULLS LAST
   alasql: [["a", 1], ["B", 1], [10, 1], ["9", 1], [2.5, 1], [undefined, 2]]
   sqlite: [["a", 1], ["B", 1], ["9", 1], [10, 1], [2.5, 1], [null, 2]]
-  why: Not reviewed yet.
-
-SELECT mix, COUNT(*) FROM o GROUP BY mix ORDER BY mix || '' NULLS FIRST
-  alasql: [[10, 1], ["9", 1], ["a", 1], [undefined, 2], [2.5, 1], ["B", 1]]
-  sqlite: [[null, 2], [10, 1], [2.5, 1], ["9", 1], ["B", 1], ["a", 1]]
   why: Not reviewed yet.
 
 SELECT id, mix FROM o UNION SELECT id, mix FROM o2 ORDER BY mix, id

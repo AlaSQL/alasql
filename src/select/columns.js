@@ -261,15 +261,36 @@ export default function install(alasql, internal) {
 							query.sources[0].alias +
 							"'],p,params,alasql);";
 					} else if (col.tableid) {
-						//Copy all
-						var ret = compileSelectStar(query, [col.tableid], false);
+						//Copy all, of every source the query calls by that name: tables of one name from
+						// different databases are more than one (#2604)
+						var named = query.columnScope.sources
+							.filter(s => s.name === col.tableid)
+							.map(s => s.alias)
+							.filter((alias, i, list) => list.indexOf(alias) === i);
+						var ret = compileSelectStar(query, named.length ? named : [col.tableid], false);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
 						sp += ret.sp;
 					} else {
 						//					console.log('aliases', query.aliases);
-						var ret = compileSelectStar(query, Object.keys(query.aliases), true); //query.aliases[alias].tableid);
+						var aliases = Object.keys(query.aliases);
+						// APPLY sources are not registered in query.aliases, but their columns belong to *.
+						// Each goes right after the source before it, so a later JOIN still wins a shared name.
+						query.sources.forEach(function (source, i) {
+							if (source.applyselect && source.alias && aliases.indexOf(source.alias) === -1) {
+								var at = 0;
+								for (var j = i - 1; j >= 0; j--) {
+									var k = aliases.indexOf(query.sources[j].alias);
+									if (k !== -1) {
+										at = k + 1;
+										break;
+									}
+								}
+								aliases.splice(at, 0, source.alias);
+							}
+						});
+						var ret = compileSelectStar(query, aliases, true); //query.aliases[alias].tableid);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
@@ -294,6 +315,20 @@ export default function install(alasql, internal) {
 						: internal.bind.owner(query.columnScope, col.columnid);
 					if (!tbid) tbid = ownerTbid;
 					if (!tbid) tbid = query.defaultTableid;
+					// source.column of a table that shares its name with a table of another database:
+					// its row has a key of its own, which says the type and a missing column. When no
+					// table of that name defines the column, the first says it is missing (#2604)
+					var ref =
+						col.tableid && internal.bind.named(col.tableid, col.columnid, query.columnScope);
+					if (
+						ref &&
+						ref.scope === 0 &&
+						(ref.sources.length === 1 || ref.any) &&
+						ref.sources[0] !== tbid
+					) {
+						tbid = ref.sources[0];
+						dbid = query.aliases[tbid].databaseid;
+					}
 					if (col.columnid !== '_') {
 						if (false) {
 							ss.push(
@@ -358,7 +393,11 @@ export default function install(alasql, internal) {
 								} else {
 									var lookupTbid = tbid;
 									lookup = function () {
-										return "p['" + lookupTbid + "']['" + col.columnid + "']";
+										// source.column goes to the lookup of Column, which knows the sources
+										// that the query calls by one name (#2604)
+										return col.tableid
+											? col.lookupJS('p', lookupTbid, query.columnScope)
+											: "p['" + lookupTbid + "']['" + col.columnid + "']";
 									};
 								}
 								// The code is written from the binding, with the 4.x rule of this place:
@@ -386,7 +425,14 @@ export default function install(alasql, internal) {
 							}
 						}
 					} else {
-						ss.push("'" + escapeq(col.as || col.columnid) + "':p['" + tbid + "']");
+						// source._ goes to the lookup of Column, which knows the sources that the
+						// query calls by one name (#2604)
+						ss.push(
+							"'" +
+								escapeq(col.as || col.columnid) +
+								"':" +
+								(col.tableid ? col.lookupJS('p', tbid, query.columnScope) : "p['" + tbid + "']")
+						);
 					}
 					// Where the code above is not written from the binding (`_`, the multisheet
 					// workaround), the binding is still compared with it in the test mode
@@ -917,27 +963,36 @@ export default function install(alasql, internal) {
 
 	// SELECY * REMOVE [COLUMNS] col-list, LIKE ''
 	yy.Select.prototype.compileRemoveColumns = function (query) {
-		var self = this;
 		if (typeof this.removecolumns !== 'undefined') {
-			query.removeKeys = query.removeKeys.concat(
-				this.removecolumns
-					.filter(function (column) {
-						return typeof column.like === 'undefined';
-					})
-					.map(function (column) {
-						return column.columnid;
-					})
-			);
+			var removeKeys = this.removecolumns
+				.filter(function (column) {
+					return typeof column.like === 'undefined';
+				})
+				.map(function (column) {
+					return column.columnid;
+				});
+			query.removeKeys = query.removeKeys.concat(removeKeys);
 
-			//console.log(query.removeKeys,this.removecolumns);
 			query.removeLikeKeys = this.removecolumns
 				.filter(function (column) {
 					return typeof column.like !== 'undefined';
 				})
 				.map(function (column) {
-					//				return new RegExp((column.like.value||'').replace(/\%/g,'.*').replace(/\?|_/g,'.'),'g');
 					return column.like.value;
 				});
+
+			// The columns of the result no longer include the removed ones, so a query
+			// around this one expands * from the columns that are left.
+			query.columns = query.columns.filter(function (column) {
+				return (
+					!removeKeys.some(function (key) {
+						return column.columnid == key;
+					}) &&
+					!query.removeLikeKeys.some(function (key) {
+						return alasql.utils.like(key, column.columnid);
+					})
+				);
+			});
 		}
 	};
 }
