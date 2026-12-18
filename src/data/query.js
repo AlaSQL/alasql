@@ -18,9 +18,9 @@ export default function install(alasql) {
 			//	console.log(12,alasql);
 			// Columns
 			this.columns = [];
-			this.xcolumns = {};
+			this.xcolumns = Object.create(null);
 			this.selectGroup = [];
-			this.groupColumns = {};
+			this.groupColumns = Object.create(null);
 			// Data array
 			Object.assign(this, params);
 		}

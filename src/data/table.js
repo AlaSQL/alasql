@@ -14,7 +14,7 @@ export default function install(alasql) {
 
 		// Step 2: Columns
 		this.columns = [];
-		this.xcolumns = {};
+		this.xcolumns = Object.create(null);
 
 		// Step 3: indices
 		this.inddefs = {};
@@ -63,7 +63,7 @@ export default function install(alasql) {
 
 	Table.prototype.indexColumns = function () {
 		var self = this;
-		self.xcolumns = {};
+		self.xcolumns = Object.create(null);
 		self.columns.forEach(function (col) {
 			self.xcolumns[col.columnid] = col;
 		});

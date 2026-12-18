@@ -356,6 +356,21 @@ export function setOwnJS(target, key, value) {
 }
 
 /**
+  Read one key from an object as an own property when the name exists on
+  Object.prototype, so a missing value gives undefined instead of the
+  inherited method. For every other name, writes a plain property read.
+  */
+export function getOwnJS(obj, key, optional) {
+	if (!(key in Object.prototype)) {
+		return optional ? `${obj}?.['${key}']` : `${obj}['${key}']`;
+	}
+	if (optional) {
+		return `(${obj}!=null&&Object.prototype.hasOwnProperty.call(${obj},'${key}')?${obj}['${key}']:undefined)`;
+	}
+	return `(Object.prototype.hasOwnProperty.call(${obj},'${key}')?${obj}['${key}']:undefined)`;
+}
+
+/**
   Double quotes for SQL statements
   @param {string} s Source string
   @return {string} Escaped string
