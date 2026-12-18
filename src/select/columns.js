@@ -270,10 +270,19 @@ export default function install(alasql, internal) {
 					} else {
 						//					console.log('aliases', query.aliases);
 						var aliases = Object.keys(query.aliases);
-						// APPLY sources are not registered in query.aliases, but their columns belong to *
-						query.sources.forEach(function (source) {
+						// APPLY sources are not registered in query.aliases, but their columns belong to *.
+						// Each goes right after the source before it, so a later JOIN still wins a shared name.
+						query.sources.forEach(function (source, i) {
 							if (source.applyselect && source.alias && aliases.indexOf(source.alias) === -1) {
-								aliases.push(source.alias);
+								var at = 0;
+								for (var j = i - 1; j >= 0; j--) {
+									var k = aliases.indexOf(query.sources[j].alias);
+									if (k !== -1) {
+										at = k + 1;
+										break;
+									}
+								}
+								aliases.splice(at, 0, source.alias);
 							}
 						});
 						var ret = compileSelectStar(query, aliases, true); //query.aliases[alias].tableid);

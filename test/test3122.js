@@ -58,4 +58,13 @@ describe(`Test ${testId} - SELECT * includes the columns of an APPLY source`, fu
 			{k: 2, x: 7, v: undefined},
 		]);
 	});
+
+	it('E) A JOIN after the APPLY wins a column name they share, as in FROM order', function () {
+		alasql('CREATE TABLE t2 (k INT, v INT)');
+		alasql('INSERT INTO t2 VALUES (1, 4)');
+		let res = alasql(
+			'SELECT * FROM t0 CROSS APPLY (SELECT v FROM t1 WHERE t1.k = t0.k) z JOIN t2 ON t2.k = t0.k'
+		);
+		assert.deepStrictEqual(res, [{k: 1, x: 5, v: 4}]);
+	});
 });
