@@ -5,6 +5,7 @@
 
 // Import alasql from the built file
 import alasql from '../../dist/alasql.fs.js';
+import {sortRows} from '../select/orderby.js';
 
 /**
 	 Compile SQL statement to JavaScript source code string.
@@ -22,6 +23,7 @@ export function compileToJS(sql, databaseid) {
 	const selectfnStr = query.selectfn ? query.selectfn.toString() : 'null';
 	const wherefnStr = query.wherefn ? query.wherefn.toString() : 'null';
 	const orderfnStr = query.orderfn ? query.orderfn.toString() : 'null';
+	const orderkeysfnStr = query.orderkeysfn ? query.orderkeysfn.toString() : 'null';
 
 	// Extract source information for data fetching
 	const sources = query.sources || [];
@@ -38,6 +40,8 @@ export function compileToJS(sql, databaseid) {
 		const selectfn = ${selectfnStr};
 		const wherefn = ${wherefnStr};
 		const orderfn = ${orderfnStr};
+		const orderkeysfn = ${orderkeysfnStr};
+		const orderkeys = orderkeysfn ? [] : undefined;
 		const removeKeys = ${JSON.stringify(query.removeKeys || [])};
 		const distinct = ${JSON.stringify(query.distinct)};
 		const fixedLimit = ${JSON.stringify(query.limit)};
@@ -70,12 +74,13 @@ export function compileToJS(sql, databaseid) {
 			if (!wherefn || wherefn(p, params, alasql)) {
 				const row = selectfn ? selectfn(p, params, alasql) : data[i];
 				result.push(row);
+				if (orderkeysfn) orderkeys.push(orderkeysfn(p, row, params, alasql));
 			}
 		}
 		
-		// Apply ORDER BY (before removing keys)
+		// Apply ORDER BY before DISTINCT, which keeps the first copy in sorted order
 		if (orderfn) {
-			result.sort(orderfn);
+			result = (${sortRows.toString()})(result, orderkeys, orderfn);
 		}
 		
 		// Remove temporary keys

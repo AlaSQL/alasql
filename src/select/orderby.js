@@ -1,3 +1,22 @@
+// Keep the first row of each DISTINCT value, and so its sort keys, as SQLite does.
+// A Map, unlike an object, keeps integer-like keys in input order for a stable sort.
+export function distinctIndexes(rows, keyOf) {
+	const first = new Map();
+	rows.forEach((row, i) => {
+		const key = keyOf(row);
+		if (!first.has(key)) first.set(key, i);
+	});
+	return Array.from(first.values());
+}
+
+// Shared with compileToJS, which embeds this function in the generated statement.
+export function sortRows(rows, keys, compare) {
+	// A function passed to .OrderBy() compares the rows themselves.
+	if (!keys) return rows.sort(compare);
+	// Each entry ends with the row. Only the preceding keys take part in comparisons.
+	return keys.sort(compare).map(entry => entry[entry.length - 1]);
+}
+
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	yy.Select.prototype.compileOrder = function (query, params) {
@@ -112,7 +131,7 @@ export default function install(alasql, internal) {
 				});
 			});
 			var s = internal.compare.v4.orderJS(items, function (side, i) {
-				return side + "['$$$" + i + "']";
+				return side + '[' + i + ']';
 			});
 			query.orderfns = s;
 			return new Function('a,b', 'var y;' + s);
