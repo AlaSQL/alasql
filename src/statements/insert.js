@@ -109,6 +109,7 @@ export default function install(alasql, internal) {
 		var s3 = 'var a,aa=[],x,n=0;';
 
 		var s33;
+		var selectfn;
 
 		// INSERT INTO table VALUES
 		if (this.values) {
@@ -347,7 +348,7 @@ export default function install(alasql, internal) {
 			// INSERT INTO table SELECT
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
-			var selectfn = this.select.compile(databaseid);
+			selectfn = this.select.compile(databaseid);
 			if (db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
 					var aa = selectfn(params);
@@ -368,8 +369,7 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
-				var insertfn = function (db, params, alasql) {
-					var res = selectfn(params).data;
+				var insertfn = function (db, params, alasql, res) {
 					var insertedRows = [];
 					if (db.tables[tableid].insert) {
 						// If insert() function exists (issue #92)
@@ -471,13 +471,42 @@ export default function install(alasql, internal) {
 				}
 
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var res = insertfn.call(run, db, params, alasql);
+				function insertRows(rows) {
+					var res = insertfn.call(run, db, params, alasql, rows);
 
-				if (alasql.options.autocommit && db.engineid) {
-					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					if (alasql.options.autocommit && db.engineid) {
+						alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					}
+					return alasql.options.nocount ? undefined : res;
 				}
-				//		var res = insertfn(db, params);
-				if (alasql.options.nocount) res = undefined;
+
+				var res;
+				if (selectfn && cb) {
+					// Until the SELECT returns, errors are thrown as in 4.x. Only a source that answers
+					// later, as a file does, reports its errors to cb
+					var insync = true;
+					var called = false;
+					selectfn(params, function (recordset, err) {
+						// An error thrown from here comes back from the SELECT: pass it on, never report twice
+						if (called) throw err;
+						called = true;
+						if (err) {
+							if (insync) throw err;
+							return cb(null, err);
+						}
+						try {
+							res = insertRows(recordset.data);
+						} catch (error) {
+							if (insync) throw error;
+							return cb(null, error);
+						}
+						cb(res);
+					});
+					insync = false;
+					return res;
+				}
+
+				res = insertRows(selectfn ? selectfn(params).data : undefined);
 				if (cb) cb(res);
 				return res;
 			};
