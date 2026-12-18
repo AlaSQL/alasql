@@ -1,304 +1,309 @@
 // Project: https://github.com/alasql/alasql
+// Minimum TypeScript Version: 3.0
 
 declare module 'alasql' {
 	// xlsx is not installed with AlaSQL: without it, xlsx.WorkBook is any instead of a compile error
 	// @ts-ignore
 	import * as xlsx from 'xlsx';
 
-	// Callback with error-first convention and optional data
-	export interface AlaSQLCallback<T = unknown> {
-		(err: Error | null, data?: T): void;
-	}
+	// TypeScript before 7 rejects `export =` next to other exports (TS2309), so the types are
+	// exported from a namespace that merges with the alasql value
+	namespace alasql {
+		// Callback with error-first convention and optional data
+		export interface AlaSQLCallback<T = unknown> {
+			(err: Error | null, data?: T): void;
+		}
 
-	// Callback of a compiled statement: data first, then the error (data is null when err is set)
-	export interface AlaSQLStatementCallback<T = unknown> {
-		(data: T | null, err?: Error): void;
-	}
+		// Callback of a compiled statement: data first, then the error (data is null when err is set)
+		export interface AlaSQLStatementCallback<T = unknown> {
+			(data: T | null, err?: Error): void;
+		}
 
-	export interface AlaSQLOptions {
-		errorlog: boolean;
-		valueof: boolean;
-		dropifnotexists: boolean; // drop database in any case
-		datetimeformat: string; // how to handle DATE and DATETIME types
-		casesensitive: boolean; // table and column names are case sensitive and converted to lower-case
-		logtarget: string; // target for log. Values: 'console', 'output', 'id' of html tag
-		logprompt: boolean; // print SQL at log
-		modifier?: 'RECORDSET' | 'VALUE' | 'ROW' | 'COLUMN' | 'MATRIX' | 'TEXTSTRING' | 'INDEX';
-		columnlookup: number; // how many rows to lookup to define columns
-		autovertex: boolean; // create vertex if not found
-		usedbo: boolean; // use dbo as current database (for partial T-SQL comaptibility)
-		autocommit: boolean; // the AUTOCOMMIT ON | OFF
-		cache: boolean; // use cache
-		nocount: boolean; // for SET NOCOUNT OFF
-		nan: boolean; // check for NaN and convert it to undefined
-		angularjs: boolean;
-		tsql: boolean;
-		mysql: boolean;
-		postgres: boolean;
-		oracle: boolean;
-		sqlite: boolean;
-		orientdb: boolean;
-		excel?: xlsx.WorkBook; // now typed
-		progress: false | ((a: number, b: number) => void); // called while an async batch runs, or false for none
-		joinstar: 'overwrite' | 'underscore' | 'json'; // how SELECT * names the columns of joined tables
-		loopbreak: number; // maximum steps of a SEARCH before it stops
-		maxCteIterations: number; // maximum iterations of a recursive CTE
-		dateAsString: boolean; // GETDATE() and NOW() return a string instead of a Date
-		csvStringToNumber: boolean; // convert numeric strings to numbers when reading CSV
-	}
+		export interface AlaSQLOptions {
+			errorlog: boolean;
+			valueof: boolean;
+			dropifnotexists: boolean; // drop database in any case
+			datetimeformat: string; // how to handle DATE and DATETIME types
+			casesensitive: boolean; // table and column names are case sensitive and converted to lower-case
+			logtarget: string; // target for log. Values: 'console', 'output', 'id' of html tag
+			logprompt: boolean; // print SQL at log
+			modifier?: 'RECORDSET' | 'VALUE' | 'ROW' | 'COLUMN' | 'MATRIX' | 'TEXTSTRING' | 'INDEX';
+			columnlookup: number; // how many rows to lookup to define columns
+			autovertex: boolean; // create vertex if not found
+			usedbo: boolean; // use dbo as current database (for partial T-SQL comaptibility)
+			autocommit: boolean; // the AUTOCOMMIT ON | OFF
+			cache: boolean; // use cache
+			nocount: boolean; // for SET NOCOUNT OFF
+			nan: boolean; // check for NaN and convert it to undefined
+			angularjs: boolean;
+			tsql: boolean;
+			mysql: boolean;
+			postgres: boolean;
+			oracle: boolean;
+			sqlite: boolean;
+			orientdb: boolean;
+			excel?: xlsx.WorkBook; // now typed
+			progress: false | ((a: number, b: number) => void); // called while an async batch runs, or false for none
+			joinstar: 'overwrite' | 'underscore' | 'json'; // how SELECT * names the columns of joined tables
+			loopbreak: number; // maximum steps of a SEARCH before it stops
+			maxCteIterations: number; // maximum iterations of a recursive CTE
+			dateAsString: boolean; // GETDATE() and NOW() return a string instead of a Date
+			csvStringToNumber: boolean; // convert numeric strings to numbers when reading CSV
+		}
 
-	// compiled Statement
-	export interface AlaSQLStatement {
-		<T = unknown>(params?: any, cb?: AlaSQLCallback<T>, scope?: unknown): T;
-	}
+		// compiled Statement
+		export interface AlaSQLStatement {
+			<T = unknown>(params?: any, cb?: AlaSQLCallback<T>, scope?: unknown): T;
+		}
 
-	// returned by alasql.compile(): a compiled statement with a promise helper. Only this one takes
-	// the data-first callback, so the older Statement.compile() types stay as they were in 4.x
-	export interface AlaSQLCompiledStatement {
-		<T = unknown>(params?: any, cb?: AlaSQLStatementCallback<T>, scope?: unknown): T;
-		promise<T = unknown>(params?: any): Promise<T>;
-	}
+		// returned by alasql.compile(): a compiled statement with a promise helper. Only this one takes
+		// the data-first callback, so the older Statement.compile() types stay as they were in 4.x
+		export interface AlaSQLCompiledStatement {
+			<T = unknown>(params?: any, cb?: AlaSQLStatementCallback<T>, scope?: unknown): T;
+			promise<T = unknown>(params?: any): Promise<T>;
+		}
 
-	export type AlaSQLDefaultColumns = {[columnName: string]: string};
-
-	/**
-	 * Base parsed expression node.
-	 * Node shapes below are part of the public parser AST surface and follow semver.
-	 */
-	export interface AlaSQLExpression {
-		toJS(context: string, tableid: string | number, defcols: AlaSQLDefaultColumns | null): string;
-	}
-
-	export interface Op extends AlaSQLExpression {
-		left: ExpressionNode;
-		op: string;
-		right?: ExpressionNode;
-		right1?: ExpressionNode;
-		right2?: ExpressionNode;
-	}
-
-	// Not in the ExpressionNode union, so code that walks the tree compiles as it did before 4.21.0
-	export interface ArrowOp extends AlaSQLExpression {
-		left: ExpressionNode;
-		op: '->';
-		// a bare property name (`a->b`, `tx.a.b`) puts the name as a string
-		right: ExpressionNode | string;
-	}
-
-	export interface Column extends AlaSQLExpression {
-		columnid: string;
-		tableid?: string;
-		databaseid?: string;
-	}
-
-	export interface ParamValue extends AlaSQLExpression {
-		param: string | number;
-	}
-
-	export interface NumValue extends AlaSQLExpression {
-		value: number;
-	}
-
-	export interface StringValue extends AlaSQLExpression {
-		value: string;
-	}
-
-	export interface LogicValue extends AlaSQLExpression {
-		value: boolean;
-	}
-
-	export interface UniOp extends AlaSQLExpression {
-		op: string | null;
-		right: ExpressionNode;
-	}
-
-	export interface FuncValue extends AlaSQLExpression {
-		funcid: string;
-		args?: ExpressionNode[];
-	}
-
-	export type ExpressionNode =
-		Op | Column | ParamValue | NumValue | StringValue | LogicValue | UniOp | FuncValue;
-
-	export interface ExpressionWrapper extends AlaSQLExpression {
-		expression: ExpressionNode;
-		reduced?: boolean;
-	}
-
-	export interface Statement {
-		compile(databaseid: string): AlaSQLStatement;
-		where?: ExpressionWrapper;
-		[key: string]: unknown;
-	}
-
-	// abstract Syntax Tree
-	export interface AlaSQLAST {
-		statements: Statement[];
-		compile(databaseid: string): AlaSQLStatement;
-	}
-
-	// see https://github.com/alasql/alasql/wiki/User%20Defined%20Functions
-	export interface userDefinedFunction {
-		(...x: unknown[]): unknown;
-	}
-
-	export interface userDefinedFunctionLookUp {
-		[x: string]: userDefinedFunction;
-	}
-
-	// see https://github.com/alasql/alasql/wiki/User%20Defined%20Functions
-	export interface userAggregator {
-		(value: unknown, accumulator: unknown, stage: number): unknown;
-	}
-
-	export interface userAggregatorLookUp {
-		[x: string]: userAggregator;
-	}
-
-	export interface userFromFunction {
-		(
-			dataReference: unknown,
-			options: unknown,
-			callback: (res: unknown) => void,
-			index: unknown,
-			query: unknown
-		): void;
-	}
-
-	export interface userFromFunctionLookUp {
-		[x: string]: userFromFunction;
-	}
-
-	/**
-	 * AlaSQL database object. This is a lightweight implimentation
-	 *
-	 * @interface database
-	 */
-	export interface database {
-		/**
-		 * The database ID.
-		 *
-		 * @type {string}
-		 * @memberof database
-		 */
-		databaseid: string;
+		export type AlaSQLDefaultColumns = {[columnName: string]: string};
 
 		/**
-		 * The collection of tables in the database.
-		 *
-		 * @type {tableLookUp}
-		 * @memberof database
+		 * Base parsed expression node.
+		 * Node shapes below are part of the public parser AST surface and follow semver.
 		 */
-		tables: tableLookUp;
-	}
+		export interface AlaSQLExpression {
+			toJS(context: string, tableid: string | number, defcols: AlaSQLDefaultColumns | null): string;
+		}
 
-	/**
-	 * AlaSQL table object. This is a lightweight implimentation
-	 *
-	 * @interface table
-	 */
-	export interface table {
+		export interface Op extends AlaSQLExpression {
+			left: ExpressionNode;
+			op: string;
+			right?: ExpressionNode;
+			right1?: ExpressionNode;
+			right2?: ExpressionNode;
+		}
+
+		// Not in the ExpressionNode union, so code that walks the tree compiles as it did before 4.21.0
+		export interface ArrowOp extends AlaSQLExpression {
+			left: ExpressionNode;
+			op: '->';
+			// a bare property name (`a->b`, `tx.a.b`) puts the name as a string
+			right: ExpressionNode | string;
+		}
+
+		export interface Column extends AlaSQLExpression {
+			columnid: string;
+			tableid?: string;
+			databaseid?: string;
+		}
+
+		export interface ParamValue extends AlaSQLExpression {
+			param: string | number;
+		}
+
+		export interface NumValue extends AlaSQLExpression {
+			value: number;
+		}
+
+		export interface StringValue extends AlaSQLExpression {
+			value: string;
+		}
+
+		export interface LogicValue extends AlaSQLExpression {
+			value: boolean;
+		}
+
+		export interface UniOp extends AlaSQLExpression {
+			op: string | null;
+			right: ExpressionNode;
+		}
+
+		export interface FuncValue extends AlaSQLExpression {
+			funcid: string;
+			args?: ExpressionNode[];
+		}
+
+		export type ExpressionNode =
+			Op | Column | ParamValue | NumValue | StringValue | LogicValue | UniOp | FuncValue;
+
+		export interface ExpressionWrapper extends AlaSQLExpression {
+			expression: ExpressionNode;
+			reduced?: boolean;
+		}
+
+		export interface Statement {
+			compile(databaseid: string): AlaSQLStatement;
+			where?: ExpressionWrapper;
+			[key: string]: unknown;
+		}
+
+		// abstract Syntax Tree
+		export interface AlaSQLAST {
+			statements: Statement[];
+			compile(databaseid: string): AlaSQLStatement;
+		}
+
+		// see https://github.com/alasql/alasql/wiki/User%20Defined%20Functions
+		export interface userDefinedFunction {
+			(...x: unknown[]): unknown;
+		}
+
+		export interface userDefinedFunctionLookUp {
+			[x: string]: userDefinedFunction;
+		}
+
+		// see https://github.com/alasql/alasql/wiki/User%20Defined%20Functions
+		export interface userAggregator {
+			(value: unknown, accumulator: unknown, stage: number): unknown;
+		}
+
+		export interface userAggregatorLookUp {
+			[x: string]: userAggregator;
+		}
+
+		export interface userFromFunction {
+			(
+				dataReference: unknown,
+				options: unknown,
+				callback: (res: unknown) => void,
+				index: unknown,
+				query: unknown
+			): void;
+		}
+
+		export interface userFromFunctionLookUp {
+			[x: string]: userFromFunction;
+		}
+
 		/**
-		 * The array of data stored in the table which can be queried
+		 * AlaSQL database object. This is a lightweight implimentation
 		 *
-		 * @type {any[]}
-		 * @memberof table
+		 * @interface database
 		 */
-		data: unknown[];
-	}
+		export interface database {
+			/**
+			 * The database ID.
+			 *
+			 * @type {string}
+			 * @memberof database
+			 */
+			databaseid: string;
 
-	/**
-	 * AlaSQL database dictionary
-	 *
-	 * @interface databaseLookUp
-	 */
-	export interface databaseLookUp {
-		[databaseName: string]: database;
-	}
+			/**
+			 * The collection of tables in the database.
+			 *
+			 * @type {tableLookUp}
+			 * @memberof database
+			 */
+			tables: tableLookUp;
+		}
 
-	/**
-	 * AlaSQL table dictionary
-	 *
-	 * @interface tableLookUp
-	 */
-	export interface tableLookUp {
-		[tableName: string]: table;
-	}
+		/**
+		 * AlaSQL table object. This is a lightweight implimentation
+		 *
+		 * @interface table
+		 */
+		export interface table {
+			/**
+			 * The array of data stored in the table which can be queried
+			 *
+			 * @type {any[]}
+			 * @memberof table
+			 */
+			data: unknown[];
+		}
 
-	export interface Database {
-		new (databaseid?: string): Database;
-		databaseid: string;
-		dbversion: number;
-		tables: {[key: string]: unknown};
-		views: {[key: string]: unknown};
-		triggers: {[key: string]: unknown};
-		indices: {[key: string]: unknown};
-		objects: {[key: string]: unknown};
-		counter: number;
-		sqlCache: {[key: string]: unknown};
-		sqlCacheSize: number;
-		astCache: {[key: string]: unknown};
-		resetSqlCache(): void;
-		exec<T = unknown>(sql: string, params?: any, cb?: AlaSQLCallback<T>): T;
-		autoval(tablename: string, colname: string, getNext: boolean): unknown;
-	}
+		/**
+		 * AlaSQL database dictionary
+		 *
+		 * @interface databaseLookUp
+		 */
+		export interface databaseLookUp {
+			[databaseName: string]: database;
+		}
 
-	export interface AlaSQL {
-		options: AlaSQLOptions;
-		error: Error;
-		<T = unknown>(sql: string, params?: any, cb?: AlaSQLCallback<T>, scope?: unknown): T;
-		parse(sql: string): AlaSQLAST;
-		compile(sql: string, databaseid?: string): AlaSQLCompiledStatement;
-		promise<T = unknown>(sql: string, params?: any): Promise<T>;
-		fn: userDefinedFunctionLookUp;
-		from: userFromFunctionLookUp;
-		aggr: userAggregatorLookUp;
-		autoval(tablename: string, colname: string, getNext?: boolean): number;
-		yy: {};
-		setXLSX(xlsxlib: typeof xlsx): void;
-		Database: {
+		/**
+		 * AlaSQL table dictionary
+		 *
+		 * @interface tableLookUp
+		 */
+		export interface tableLookUp {
+			[tableName: string]: table;
+		}
+
+		export interface Database {
 			new (databaseid?: string): Database;
-		};
+			databaseid: string;
+			dbversion: number;
+			tables: {[key: string]: unknown};
+			views: {[key: string]: unknown};
+			triggers: {[key: string]: unknown};
+			indices: {[key: string]: unknown};
+			objects: {[key: string]: unknown};
+			counter: number;
+			sqlCache: {[key: string]: unknown};
+			sqlCacheSize: number;
+			astCache: {[key: string]: unknown};
+			resetSqlCache(): void;
+			exec<T = unknown>(sql: string, params?: any, cb?: AlaSQLCallback<T>): T;
+			autoval(tablename: string, colname: string, getNext: boolean): unknown;
+		}
 
-		/**
-		 * Array of databases in the AlaSQL object.
-		 *
-		 * @type {databaseLookUp}
-		 * @memberof AlaSQL
-		 */
-		databases: databaseLookUp;
+		export interface AlaSQL {
+			options: AlaSQLOptions;
+			error: Error;
+			<T = unknown>(sql: string, params?: any, cb?: AlaSQLCallback<T>, scope?: unknown): T;
+			parse(sql: string): AlaSQLAST;
+			compile(sql: string, databaseid?: string): AlaSQLCompiledStatement;
+			promise<T = unknown>(sql: string, params?: any): Promise<T>;
+			fn: userDefinedFunctionLookUp;
+			from: userFromFunctionLookUp;
+			aggr: userAggregatorLookUp;
+			autoval(tablename: string, colname: string, getNext?: boolean): number;
+			yy: {};
+			setXLSX(xlsxlib: typeof xlsx): void;
+			Database: {
+				new (databaseid?: string): Database;
+			};
 
-		/**
-		 * Equivalent to alasql('USE '+databaseid). This will change the current
-		 * database to the one specified. This will update the useid property and
-		 * the tables property.
-		 *
-		 * @param {string} databaseid
-		 * @memberof AlaSQL
-		 */
-		use(databaseid: string): void;
+			/**
+			 * Array of databases in the AlaSQL object.
+			 *
+			 * @type {databaseLookUp}
+			 * @memberof AlaSQL
+			 */
+			databases: databaseLookUp;
 
-		/**
-		 * The current database ID. If no database is selected, this is the
-		 * default database ID (called alasql).
-		 *
-		 * @type {string}
-		 * @memberof AlaSQL
-		 */
-		useid: string;
+			/**
+			 * Equivalent to alasql('USE '+databaseid). This will change the current
+			 * database to the one specified. This will update the useid property and
+			 * the tables property.
+			 *
+			 * @param {string} databaseid
+			 * @memberof AlaSQL
+			 */
+			use(databaseid: string): void;
 
-		/**
-		 * Array of the tables in the default database (called alasql). If
-		 * the database is changed via a USE statement or the use method, this
-		 * becomes the tables in the new database.
-		 *
-		 * @type {tableLookUp}
-		 * @memberof AlaSQL
-		 */
-		tables: tableLookUp;
+			/**
+			 * The current database ID. If no database is selected, this is the
+			 * default database ID (called alasql).
+			 *
+			 * @type {string}
+			 * @memberof AlaSQL
+			 */
+			useid: string;
+
+			/**
+			 * Array of the tables in the default database (called alasql). If
+			 * the database is changed via a USE statement or the use method, this
+			 * becomes the tables in the new database.
+			 *
+			 * @type {tableLookUp}
+			 * @memberof AlaSQL
+			 */
+			tables: tableLookUp;
+		}
 	}
 
-	const alasql: AlaSQL;
+	const alasql: alasql.AlaSQL;
 
 	export = alasql;
 }

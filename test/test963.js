@@ -36,4 +36,11 @@ describe('Test 963 - alasql.d.ts compiles for users who do not have the optional
 			);
 		});
 	});
+
+	it('3. export = is the only export at the top of the module, as TypeScript before 7 requires (TS2309)', function () {
+		var topLevelExports = lines.filter(function (line) {
+			return /^\texport\b/.test(line);
+		});
+		assert.deepStrictEqual(topLevelExports, ['\texport = alasql;']);
+	});
 });
