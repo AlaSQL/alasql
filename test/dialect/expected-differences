@@ -1,5 +1,5 @@
 # Expected differences between alasql and SQLite in the dialect test (#2593).
-# Each entry: the case, the answer alasql gives today, SQLite 3.54.1's answer, and why they differ.
+# Each entry: the case, the answer alasql gives today, SQLite 3.43.2's answer, and why they differ.
 # The test fails when alasql gives another answer for a listed case. After an intended change,
 # run `bun test/dialect/run.js --update`: it rewrites the answers and keeps every "why".
 # Rows of a statement without ORDER BY are shown sorted.
