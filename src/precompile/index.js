@@ -86,18 +86,10 @@ export function compileToJS(sql, databaseid) {
 		}
 		
 		// Apply DISTINCT
-		if (distinct && orderkeys) {
+		if (distinct) {
 			const indexes = (${distinctIndexes.toString()})(result, row => JSON.stringify(row));
 			result = indexes.map(i => result[i]);
-			orderkeys = indexes.map(i => orderkeys[i]);
-		} else if (distinct) {
-			const seen = new Set();
-			result = result.filter(row => {
-				const key = JSON.stringify(row);
-				if (seen.has(key)) return false;
-				seen.add(key);
-				return true;
-			});
+			if (orderkeys) orderkeys = indexes.map(i => orderkeys[i]);
 		}
 
 		if (orderfn) {

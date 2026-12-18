@@ -10,11 +10,8 @@ export function distinctIndexes(rows, keyOf) {
 export function sortRows(rows, keys, compare) {
 	// A function passed to .OrderBy() compares the rows themselves.
 	if (!keys) return rows.sort(compare);
-	if (!keys.length) return rows;
 	// Each entry ends with the row. Only the preceding keys take part in comparisons.
-	const rowIndex = keys[0].length - 1;
-	keys.sort(compare);
-	return keys.map(entry => entry[rowIndex]);
+	return keys.sort(compare).map(entry => entry[entry.length - 1]);
 }
 
 export default function install(alasql, internal) {
