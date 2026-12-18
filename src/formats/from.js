@@ -1,3 +1,5 @@
+import {fromSource} from '../engine/source.js';
+
 export default function install(alasql, internal) {
 	var getXLSX = internal.getXLSX;
 	/*
@@ -148,121 +150,108 @@ export default function install(alasql, internal) {
 		}
 	};
 
-	// Report a read or parse error of a file source to the query callback, or throw it
-	const fileErrorHandler = query => err => {
-		const error = err instanceof Error ? err : new Error(err);
-		if (query && query.cb) {
-			query.cb(null, error);
-			return;
-		}
-		throw error;
-	};
+	// File sources
 
-	// Read JSON file
+	alasql.from.JSON = fromSource(fileSource({ext: 'json', parse: parseJSON}));
+	alasql.from.JSONL = orEmptyArray(fromSource(fileSource({ext: 'jsonl', parse: parseJSONL})));
+	alasql.from.NDJSON = orEmptyArray(fromSource(fileSource({ext: 'ndjson', parse: parseJSONL})));
+	alasql.from.TXT = fromSource(fileSource({ext: 'txt', parse: parseTXT}));
+	alasql.from.CSV = fromSource(csvSource({ext: 'csv'}));
+	alasql.from.TAB = alasql.from.TSV = fromSource(csvSource({ext: 'tab', separator: '\t'}));
+	alasql.from.XLS = fromSource(fileSource({ext: 'xls', binary: true, parse: parseSheet}));
+	alasql.from.XLSX = fromSource(fileSource({ext: 'xlsx', binary: true, parse: parseSheet}));
+	alasql.from.ODS = fromSource(fileSource({ext: 'ods', binary: true, parse: parseSheet}));
 
-	alasql.from.JSON = function (filename, opts, cb, idx, query) {
-		var res;
-		//console.log('cb',cb);
-		//console.log('JSON');
-		filename = alasql.utils.autoExtFilename(filename, 'json', opts);
-		const errorHandler = fileErrorHandler(query);
-		alasql.utils.loadFile(
-			filename,
-			!!cb,
-			function (data) {
-				//		console.log('DATA:'+data);
-				//		res = [{a:1}];
-				try {
-					res = JSON.parse(data);
-				} catch (error) {
-					errorHandler(error);
-					return;
-				}
-				if (cb) {
-					res = cb(res, idx, query);
-				}
+	function fileSource({ext, binary, parse}) {
+		return {
+			open([filename, opts], async, query, idx) {
+				const path = alasql.utils.autoExtFilename(filename, ext, opts);
+				const data = readFile(path, binary, async);
+				if (data instanceof Promise) return data.then(d => parse(d, opts, query, idx));
+				return parse(data, opts, query, idx);
 			},
-			errorHandler
-		);
-		return res;
-	};
-
-	const jsonl = ext => {
-		return function (filename, opts, cb, idx, query) {
-			let out = [];
-			filename = alasql.utils.autoExtFilename(filename, ext, opts);
-			const errorHandler = fileErrorHandler(query);
-			alasql.utils.loadFile(
-				filename,
-				!!cb,
-				function (data) {
-					const lines = data.split(/\r?\n/);
-					for (let ix = 0; ix < lines.length; ix++) {
-						const trimmed = lines[ix].trim();
-						if (trimmed !== '') {
-							// skip empty lines, we do not use filter on an input, as we want to preserve line numbers
-							try {
-								out.push(JSON.parse(trimmed));
-							} catch (e) {
-								errorHandler(new Error(`Could not parse JSON at line ${ix}: ${e.toString()}`));
-								return;
-							}
-						}
-					}
-					if (cb) {
-						out = cb(out, idx, query);
-					}
-				},
-				errorHandler
-			);
-			return out;
 		};
-	};
+	}
 
-	alasql.from.JSONL = jsonl('jsonl');
-	alasql.from.NDJSON = jsonl('ndjson');
-
-	alasql.from.TXT = function (filename, opts, cb, idx, query) {
-		var res;
-		filename = alasql.utils.autoExtFilename(filename, 'txt', opts);
-		alasql.utils.loadFile(
-			filename,
-			!!cb,
-			function (data) {
-				res = data.split(/\r?\n/);
-
-				// Remove last line if empty
-				if (res[res.length - 1] === '') {
-					res.pop();
-				}
-				for (var i = 0, ilen = res.length; i < ilen; i++) {
-					// Please avoid '===' here
-					if (res[i] == +res[i]) {
-						// eslint:ignore
-						// jshint ignore:line
-						res[i] = +res[i];
-					}
-					res[i] = [res[i]];
-				}
-				if (cb) {
-					res = cb(res, idx, query);
-				}
+	// CSV text with a line break is the content itself, not a file name
+	function csvSource({ext, separator}) {
+		const file = fileSource({ext, parse: parseCSV});
+		return {
+			open([contents, opts], async, query, idx) {
+				contents = '' + contents;
+				if (separator) opts = {...opts, separator};
+				if (contents.includes('\n')) return parseCSV(contents, opts, query, idx);
+				return file.open([contents, opts], async, query, idx);
 			},
-			fileErrorHandler(query)
+		};
+	}
+
+	// JSONL and NDJSON have always returned [] while the file is still being read
+	function orEmptyArray(from) {
+		return function (arg, opts, cb, idx, query) {
+			return from(arg, opts, cb, idx, query) ?? [];
+		};
+	}
+
+	// The data of a file, or a promise of it when the file answers later
+	function readFile(path, binary, async) {
+		const load = binary ? alasql.utils.loadBinaryFile : alasql.utils.loadFile;
+		let now = true;
+		let answer, resolve, reject;
+		const later = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+		load(
+			path,
+			async,
+			data => (now ? (answer = {data}) : resolve(data)),
+			error => (now ? (answer = {error}) : reject(error))
 		);
+		now = false;
+
+		if (!answer) return later;
+		if ('error' in answer) throw answer.error;
+		return answer.data;
+	}
+
+	function parseJSON(data) {
+		return JSON.parse(data);
+	}
+
+	function parseJSONL(data) {
+		const rows = [];
+		data.split(/\r?\n/).forEach((line, ix) => {
+			const trimmed = line.trim();
+			if (trimmed !== '') {
+				// skip empty lines, we do not use filter on an input, as we want to preserve line numbers
+				try {
+					rows.push(JSON.parse(trimmed));
+				} catch (e) {
+					throw new Error(`Could not parse JSON at line ${ix}: ${e.toString()}`);
+				}
+			}
+		});
+		return rows;
+	}
+
+	function parseTXT(data) {
+		const res = data.split(/\r?\n/);
+
+		// Remove last line if empty
+		if (res[res.length - 1] === '') {
+			res.pop();
+		}
+		for (var i = 0, ilen = res.length; i < ilen; i++) {
+			// Please avoid '===' here
+			if (res[i] == +res[i]) {
+				// eslint:ignore
+				// jshint ignore:line
+				res[i] = +res[i];
+			}
+			res[i] = [res[i]];
+		}
 		return res;
-	};
+	}
 
-	alasql.from.TAB = alasql.from.TSV = function (filename, opts, cb, idx, query) {
-		opts = opts || {};
-		opts.separator = '\t';
-		filename = alasql.utils.autoExtFilename(filename, 'tab', opts);
-		opts.autoext = false;
-		return alasql.from.CSV(filename, opts, cb, idx, query);
-	};
-
-	alasql.from.CSV = function (contents, opts, cb, idx, query) {
-		contents = '' + contents;
+	function parseCSV(text, opts, query, idx) {
 		var opt = {
 			separator: ',',
 			quote: '"',
@@ -270,7 +259,6 @@ export default function install(alasql, internal) {
 			raw: false,
 		};
 		alasql.utils.extend(opt, opts);
-		var res;
 		var hs = [];
 		// Determine once whether to auto-convert: not raw mode, not SELECT INTO, and csvStringToNumber option is set
 		const shouldAutoConvert = !opt.raw && !query?.intofns && alasql.options.csvStringToNumber;
@@ -282,349 +270,257 @@ export default function install(alasql, internal) {
 			return val;
 		}
 
-		function parseText(text) {
-			var delimiterCode = opt.separator.charCodeAt(0);
-			var quoteCode = opt.quote.charCodeAt(0);
+		var delimiterCode = opt.separator.charCodeAt(0);
+		var quoteCode = opt.quote.charCodeAt(0);
 
-			var EOL = {},
-				EOF = {},
-				rows = [],
-				N = text.length,
-				I = 0,
-				n = 0,
-				t,
-				eol;
-			function token() {
-				if (I >= N) {
-					return EOF;
-				}
-				if (eol) {
-					return ((eol = false), EOL);
-				}
-				var j = I;
-				if (text.charCodeAt(j) === quoteCode) {
-					var i = j;
-					while (i++ < N) {
-						if (text.charCodeAt(i) === quoteCode) {
-							if (text.charCodeAt(i + 1) !== quoteCode) {
-								break;
-							}
-							++i;
+		var EOL = {},
+			EOF = {},
+			rows = [],
+			N = text.length,
+			I = 0,
+			n = 0,
+			t,
+			eol;
+		function token() {
+			if (I >= N) {
+				return EOF;
+			}
+			if (eol) {
+				return ((eol = false), EOL);
+			}
+			var j = I;
+			if (text.charCodeAt(j) === quoteCode) {
+				var i = j;
+				while (i++ < N) {
+					if (text.charCodeAt(i) === quoteCode) {
+						if (text.charCodeAt(i + 1) !== quoteCode) {
+							break;
 						}
+						++i;
 					}
-					I = i + 2;
-					var c = text.charCodeAt(i + 1);
-					if (c === 13) {
-						eol = true;
-						if (text.charCodeAt(i + 2) === 10) {
-							++I;
-						}
-					} else if (c === 10) {
-						eol = true;
-					}
-					return text.substring(j + 1, i).replace(/""/g, '"');
 				}
-				while (I < N) {
-					var c = text.charCodeAt(I++),
-						k = 1;
-					if (c === 10) {
-						eol = true;
-					} else if (c === 13) {
-						eol = true;
-						if (text.charCodeAt(I) === 10) {
-							++I;
-							++k;
-						}
-					} else if (c !== delimiterCode) {
-						continue;
+				I = i + 2;
+				var c = text.charCodeAt(i + 1);
+				if (c === 13) {
+					eol = true;
+					if (text.charCodeAt(i + 2) === 10) {
+						++I;
 					}
-					return text.substring(j, I - k);
+				} else if (c === 10) {
+					eol = true;
 				}
-				return text.substring(j);
+				return text.substring(j + 1, i).replace(/""/g, '"');
+			}
+			while (I < N) {
+				var c = text.charCodeAt(I++),
+					k = 1;
+				if (c === 10) {
+					eol = true;
+				} else if (c === 13) {
+					eol = true;
+					if (text.charCodeAt(I) === 10) {
+						++I;
+						++k;
+					}
+				} else if (c !== delimiterCode) {
+					continue;
+				}
+				return text.substring(j, I - k);
+			}
+			return text.substring(j);
+		}
+
+		while ((t = token()) !== EOF) {
+			var a = [];
+			while (t !== EOL && t !== EOF) {
+				a.push(t.trim());
+				t = token();
 			}
 
-			while ((t = token()) !== EOF) {
-				var a = [];
-				while (t !== EOL && t !== EOF) {
-					a.push(t.trim());
-					t = token();
-				}
-
-				if (opt.headers) {
-					if (n === 0) {
-						if (typeof opt.headers === 'boolean') {
-							hs = a;
-						} else if (Array.isArray(opt.headers)) {
-							hs = opt.headers;
-							var r = {};
-							hs.forEach(function (h, idx) {
-								r[h] = potentialAutoConvert(a[idx]);
-							});
-							rows.push(r);
-						}
-					} else {
+			if (opt.headers) {
+				if (n === 0) {
+					if (typeof opt.headers === 'boolean') {
+						hs = a;
+					} else if (Array.isArray(opt.headers)) {
+						hs = opt.headers;
 						var r = {};
 						hs.forEach(function (h, idx) {
 							r[h] = potentialAutoConvert(a[idx]);
 						});
 						rows.push(r);
 					}
-					n++;
 				} else {
 					var r = {};
-					a.forEach(function (v, idx) {
-						r[idx] = potentialAutoConvert(a[idx]);
+					hs.forEach(function (h, idx) {
+						r[h] = potentialAutoConvert(a[idx]);
 					});
 					rows.push(r);
 				}
+				n++;
+			} else {
+				var r = {};
+				a.forEach(function (v, idx) {
+					r[idx] = potentialAutoConvert(a[idx]);
+				});
+				rows.push(r);
 			}
-
-			res = rows;
-
-			if (opt.headers) {
-				if (query && query.sources && query.sources[idx]) {
-					var columns = (query.sources[idx].columns = []);
-					hs.forEach(function (h) {
-						columns.push({columnid: h});
-					});
-				}
-			}
-
-			/*/*
-if(false) {
-	res = data.split(/\r?\n/);
-	if(opt.headers) {
-	  if(query && query.sources && query.sources[idx]) {
-		var hh = [];
-		if(typeof opt.headers == 'boolean') {
-		  hh = res.shift().split(opt.separator);
-		} else if(Array.isArray(opt.headers)) {
-		  hh = opt.headers;
 		}
-		var columns = query.sources[idx].columns = [];
-		hh.forEach(function(h){
-		  columns.push({columnid:h});
-		});
-		for(var i=0, ilen=res.length; i<ilen;i++) {
-		  var a = res[i].split(opt.separator);
-		  var b = {};
-		  hh.forEach(function(h,j){
-			b[h] = a[j];
-		  });
-		  res[i] = b;
+
+		if (opt.headers && query && query.sources && query.sources[idx]) {
+			query.sources[idx].columns = hs.map(h => ({columnid: h}));
 		}
-//				console.log(res[0]);
-	  }
-	} else {
-	  for(var i=0, ilen=res.length; i<ilen;i++) {
-		res[i] = res[i].split(opt.separator);
-	  }
+		return rows;
 	}
 
-};
-*/
-			if (cb) {
-				res = cb(res, idx, query);
-			}
-		}
-		if (new RegExp('\n').test(contents)) {
-			parseText(contents);
-		} else {
-			contents = alasql.utils.autoExtFilename(contents, 'csv', opts);
-			alasql.utils.loadFile(contents, !!cb, parseText, e => query.cb(null, e));
-		}
-		return res;
-	};
-
-	function XLSXLSX(X, filename, opts, cb, idx, query) {
+	function parseSheet(data, opts) {
+		var X = getXLSX();
 		var opt = {};
-		opts = opts || {};
 		alasql.utils.extend(opt, opts);
 		if (typeof opt.headers === 'undefined') {
 			opt.headers = true;
 		}
 		var res;
 
-		/**
-		 * see https://github.com/SheetJS/js-xlsx/blob/5ae6b1965bfe3764656a96f536b356cd1586fec7/README.md
-		 * for example of using readAsArrayBuffer under `Parsing Workbooks`
-		 */
-		function fixdata(data) {
-			var o = '',
-				l = 0,
-				w = 10240;
-			for (; l < data.byteLength / w; ++l)
-				o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w, l * w + w)));
-			o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w)));
-			return o;
-		}
-		function getHeaderText(text) {
-			// if casesensitive option is set to false and there is a text value return lowercase value of text
-			if (text && alasql.options.casesensitive === false) {
-				return text.toLowerCase();
-			} else {
-				return text;
-			}
+		if (data instanceof ArrayBuffer) {
+			var arr = fixdata(data);
+			var workbook = X.read(btoa(arr), {
+				type: 'base64',
+				...alasql.options.excel,
+				...opts,
+			});
+		} else {
+			var workbook = X.read(data, {
+				type: 'binary',
+				...alasql.options.excel,
+				...opts,
+			});
 		}
 
-		function processSheet(workbook, sheetid, sheetOpt) {
-			var range;
-			var sheetRes = [];
-			if (typeof sheetOpt.range === 'undefined') {
-				range = workbook.Sheets[sheetid]['!ref'];
-			} else {
-				range = sheetOpt.range;
-				if (workbook.Sheets[sheetid][range]) {
-					range = workbook.Sheets[sheetid][range];
-				}
-			}
-			// if range has some value then data is present in the current sheet
-			// else current sheet is empty
-			if (range) {
-				var rg = range.split(':');
-				var col0 = rg[0].match(/[A-Z]+/)[0];
-				var row0 = +rg[0].match(/[0-9]+/)[0];
-				var col1 = rg[1].match(/[A-Z]+/)[0];
-				var row1 = +rg[1].match(/[0-9]+/)[0];
+		// Check if we should process multiple sheets
+		var shouldProcessMultipleSheets =
+			opt.sheetid === '*' || (Array.isArray(opt.sheetid) && opt.sheetid.length > 0);
 
-				var hh = {};
-				var xlscnCol0 = alasql.utils.xlscn(col0);
-				var xlscnCol1 = alasql.utils.xlscn(col1);
-				for (var j = xlscnCol0; j <= xlscnCol1; j++) {
-					var col = alasql.utils.xlsnc(j);
-					if (sheetOpt.headers) {
-						if (workbook.Sheets[sheetid][col + '' + row0]) {
-							hh[col] = getHeaderText(workbook.Sheets[sheetid][col + '' + row0].v);
-						} else {
-							hh[col] = getHeaderText(col);
-						}
-					} else {
-						hh[col] = col;
+		if (shouldProcessMultipleSheets) {
+			// Process multiple sheets and combine into a single array
+			res = [];
+			var sheetsToProcess = opt.sheetid === '*' ? workbook.SheetNames : opt.sheetid;
+
+			for (var s = 0; s < sheetsToProcess.length; s++) {
+				var currentSheetId =
+					opt.sheetid === '*'
+						? sheetsToProcess[s]
+						: typeof sheetsToProcess[s] === 'number'
+							? workbook.SheetNames[sheetsToProcess[s]]
+							: sheetsToProcess[s];
+
+				if (workbook.Sheets[currentSheetId]) {
+					var sheetData = processSheet(workbook, currentSheetId, opt);
+					// Add sheet name to each row
+					for (var r = 0; r < sheetData.length; r++) {
+						sheetData[r]._sheet = currentSheetId;
 					}
+					res = res.concat(sheetData);
 				}
-				if (sheetOpt.headers) {
-					row0++;
-				}
-				for (var i = row0; i <= row1; i++) {
-					var row = {};
-					for (var j = xlscnCol0; j <= xlscnCol1; j++) {
-						var col = alasql.utils.xlsnc(j);
-						if (workbook.Sheets[sheetid][col + '' + i]) {
-							row[hh[col]] = workbook.Sheets[sheetid][col + '' + i].v;
-						}
-					}
-					sheetRes.push(row);
-				}
+			}
+		} else {
+			// Process single sheet (original behavior)
+			var sheetid;
+			if (typeof opt.sheetid === 'undefined') {
+				sheetid = workbook.SheetNames[0];
+			} else if (typeof opt.sheetid === 'number') {
+				sheetid = workbook.SheetNames[opt.sheetid];
 			} else {
-				sheetRes.push([]);
+				sheetid = opt.sheetid;
 			}
-
-			// Remove last empty line (issue #548)
-			if (
-				sheetRes.length > 0 &&
-				sheetRes[sheetRes.length - 1] &&
-				Object.keys(sheetRes[sheetRes.length - 1]).length == 0
-			) {
-				sheetRes.pop();
-			}
-
-			return sheetRes;
+			res = processSheet(workbook, sheetid, opt);
 		}
-
-		filename = alasql.utils.autoExtFilename(filename, 'xls', opts);
-		alasql.utils.loadBinaryFile(
-			filename,
-			!!cb,
-			function (data) {
-				//	function processData(data) {
-				if (data instanceof ArrayBuffer) {
-					var arr = fixdata(data);
-					var workbook = X.read(btoa(arr), {
-						type: 'base64',
-						...alasql.options.excel,
-						...opts,
-					});
-				} else {
-					var workbook = X.read(data, {
-						type: 'binary',
-						...alasql.options.excel,
-						...opts,
-					});
-				}
-
-				// Check if we should process multiple sheets
-				var shouldProcessMultipleSheets =
-					opt.sheetid === '*' || (Array.isArray(opt.sheetid) && opt.sheetid.length > 0);
-
-				if (shouldProcessMultipleSheets) {
-					// Process multiple sheets and combine into a single array
-					res = [];
-					var sheetsToProcess = opt.sheetid === '*' ? workbook.SheetNames : opt.sheetid;
-
-					for (var s = 0; s < sheetsToProcess.length; s++) {
-						var currentSheetId =
-							opt.sheetid === '*'
-								? sheetsToProcess[s]
-								: typeof sheetsToProcess[s] === 'number'
-									? workbook.SheetNames[sheetsToProcess[s]]
-									: sheetsToProcess[s];
-
-						if (workbook.Sheets[currentSheetId]) {
-							var sheetData = processSheet(workbook, currentSheetId, opt);
-							// Add sheet name to each row
-							for (var r = 0; r < sheetData.length; r++) {
-								sheetData[r]._sheet = currentSheetId;
-							}
-							res = res.concat(sheetData);
-						}
-					}
-				} else {
-					// Process single sheet (original behavior)
-					var sheetid;
-					if (typeof opt.sheetid === 'undefined') {
-						sheetid = workbook.SheetNames[0];
-					} else if (typeof opt.sheetid === 'number') {
-						sheetid = workbook.SheetNames[opt.sheetid];
-					} else {
-						sheetid = opt.sheetid;
-					}
-					res = processSheet(workbook, sheetid, opt);
-				}
-
-				if (cb) {
-					res = cb(res, idx, query);
-				}
-			},
-			function (err) {
-				if (query && query.cb) {
-					query.cb(null, err);
-					return;
-				}
-				throw err;
-			}
-		);
 
 		return res;
 	}
 
-	alasql.from.XLS = function (filename, opts, cb, idx, query) {
-		opts = opts || {};
-		filename = alasql.utils.autoExtFilename(filename, 'xls', opts);
-		opts.autoExt = false;
-		return XLSXLSX(getXLSX(), filename, opts, cb, idx, query);
-	};
+	/**
+	 * see https://github.com/SheetJS/js-xlsx/blob/5ae6b1965bfe3764656a96f536b356cd1586fec7/README.md
+	 * for example of using readAsArrayBuffer under `Parsing Workbooks`
+	 */
+	function fixdata(data) {
+		var o = '',
+			l = 0,
+			w = 10240;
+		for (; l < data.byteLength / w; ++l)
+			o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w, l * w + w)));
+		o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w)));
+		return o;
+	}
+	function getHeaderText(text) {
+		// if casesensitive option is set to false and there is a text value return lowercase value of text
+		if (text && alasql.options.casesensitive === false) {
+			return text.toLowerCase();
+		} else {
+			return text;
+		}
+	}
 
-	alasql.from.XLSX = function (filename, opts, cb, idx, query) {
-		opts = opts || {};
-		filename = alasql.utils.autoExtFilename(filename, 'xlsx', opts);
-		opts.autoExt = false;
-		return XLSXLSX(getXLSX(), filename, opts, cb, idx, query);
-	};
+	function processSheet(workbook, sheetid, sheetOpt) {
+		var range;
+		var sheetRes = [];
+		if (typeof sheetOpt.range === 'undefined') {
+			range = workbook.Sheets[sheetid]['!ref'];
+		} else {
+			range = sheetOpt.range;
+			if (workbook.Sheets[sheetid][range]) {
+				range = workbook.Sheets[sheetid][range];
+			}
+		}
+		// if range has some value then data is present in the current sheet
+		// else current sheet is empty
+		if (range) {
+			var rg = range.split(':');
+			var col0 = rg[0].match(/[A-Z]+/)[0];
+			var row0 = +rg[0].match(/[0-9]+/)[0];
+			var col1 = rg[1].match(/[A-Z]+/)[0];
+			var row1 = +rg[1].match(/[0-9]+/)[0];
 
-	alasql.from.ODS = function (filename, opts, cb, idx, query) {
-		opts = opts || {};
-		filename = alasql.utils.autoExtFilename(filename, 'ods', opts);
-		opts.autoExt = false;
-		return XLSXLSX(getXLSX(), filename, opts, cb, idx, query);
-	};
+			var hh = {};
+			var xlscnCol0 = alasql.utils.xlscn(col0);
+			var xlscnCol1 = alasql.utils.xlscn(col1);
+			for (var j = xlscnCol0; j <= xlscnCol1; j++) {
+				var col = alasql.utils.xlsnc(j);
+				if (sheetOpt.headers) {
+					if (workbook.Sheets[sheetid][col + '' + row0]) {
+						hh[col] = getHeaderText(workbook.Sheets[sheetid][col + '' + row0].v);
+					} else {
+						hh[col] = getHeaderText(col);
+					}
+				} else {
+					hh[col] = col;
+				}
+			}
+			if (sheetOpt.headers) {
+				row0++;
+			}
+			for (var i = row0; i <= row1; i++) {
+				var row = {};
+				for (var j = xlscnCol0; j <= xlscnCol1; j++) {
+					var col = alasql.utils.xlsnc(j);
+					if (workbook.Sheets[sheetid][col + '' + i]) {
+						row[hh[col]] = workbook.Sheets[sheetid][col + '' + i].v;
+					}
+				}
+				sheetRes.push(row);
+			}
+		} else {
+			sheetRes.push([]);
+		}
+
+		// Remove last empty line (issue #548)
+		if (
+			sheetRes.length > 0 &&
+			sheetRes[sheetRes.length - 1] &&
+			Object.keys(sheetRes[sheetRes.length - 1]).length == 0
+		) {
+			sheetRes.pop();
+		}
+
+		return sheetRes;
+	}
 }

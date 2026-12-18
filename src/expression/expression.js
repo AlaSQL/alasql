@@ -55,6 +55,9 @@ export default function install(alasql, internal) {
 				if (this.direction) {
 					s += ' ' + this.direction;
 				}
+				if (this.nullsOrder) {
+					s += ' NULLS ' + this.nullsOrder;
+				}
 				return s;
 			}
 
@@ -331,13 +334,7 @@ export default function install(alasql, internal) {
 					s = `(${this.op === 'NOT BETWEEN' ? '!' : ''}((${ref(this.right1)} <= ${left}) && (${left} <= ${ref(this.right2)})))`;
 				} else if (this.op === 'IN') {
 					if (this.right instanceof yy.Select) {
-						// Check if this is a correlated subquery (references outer tables)
-						// If correlated, we cannot cache the results as they depend on the current row
-						const cacheKey = `in${this.right.queriesidx}`;
-						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `((this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) > -1)`;
-						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
+						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()}))`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: nothing is IN an empty set, always false
 						if (this.right.length === 0) {
@@ -366,13 +363,7 @@ export default function install(alasql, internal) {
 					}
 				} else if (this.op === 'NOT IN') {
 					if (this.right instanceof yy.Select) {
-						// Check if this is a correlated subquery (references outer tables)
-						// If correlated, we cannot cache the results as they depend on the current row
-						const cacheKey = `notIn${this.right.queriesidx}`;
-						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `(!(this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) < 0)`;
-						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
+						s = `(!this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()})))`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: everything is NOT IN an empty set, always true
 						if (this.right.length === 0) {
@@ -403,7 +394,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'ALL') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
+						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`;
 
 						s += '.every(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
@@ -423,7 +414,7 @@ export default function install(alasql, internal) {
 				if (this.allsome === 'SOME' || this.allsome === 'ANY') {
 					var s;
 					if (this.right instanceof yy.Select) {
-						s = `alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params,null,${subContext}))`;
+						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`;
 						s += '.some(function(b){return (';
 						s += leftJS() + ')' + op + 'b})';
 					} else if (Array.isArray(this.right)) {
@@ -662,6 +653,24 @@ export default function install(alasql, internal) {
 			}
 		}
 
+		// The JavaScript that reads a column written as source.column from the row object
+		// context, or the row of the source for `_`: the source the query calls by that name, in
+		// the innermost SELECT that has one, from the scope sc on. Tables of one name from
+		// different databases have rows keyed database.table, and a name that means more than
+		// one of them is an error, as in SQLite. When none of them defines the column, their rows
+		// are asked for the key (bind.named) (#2604).
+		function sourceJS(col, sc, context) {
+			const ref = sc && internal.bind.named(col.tableid, col.columnid, sc);
+			if (ref && ref.any) {
+				return internal.bind.anyJS(sc, ref.sources, context, col.columnid, true);
+			}
+			if (ref && ref.sources.length > 1) {
+				throw new Error(`ambiguous column name: ${col.tableid}.${col.columnid}`);
+			}
+			const row = `${context}['${ref ? ref.sources[0] : col.tableid}']`;
+			return col.columnid === '_' ? row : `${row}['${col.columnid}']`;
+		}
+
 		class Column extends Node {
 			// Check if identifier needs to be wrapped in brackets
 			// (numeric values, or contains spaces, dots, or other special characters)
@@ -710,11 +719,13 @@ export default function install(alasql, internal) {
 			toJS(context, tableid, defcols) {
 				const scope = internal.bind.current();
 				if (scope && defcols) return this.boundJS(context, tableid, defcols, scope);
+				if (!scope) return this.lookupJS(context, tableid, defcols);
+				// The binding is made here too, as in the arguments of a FROM function, so that a
+				// read of an outer SELECT marks the subquery correlated (#3164)
+				const b = internal.bind.beside(this, scope);
 				const onBind = Column.onBind;
 				if (!onBind) return this.lookupJS(context, tableid, defcols);
-				if (!scope) return this.lookupJS(context, tableid, defcols);
 				// test mode: no code is written from the binding here, and it is still compared
-				const b = internal.bind.beside(this, scope);
 				let js;
 				try {
 					js = this.lookupJS(context, tableid, defcols);
@@ -780,18 +791,18 @@ export default function install(alasql, internal) {
 					const nickToUse = this.nick || this.columnid;
 					// The outer row is on the scope of the run. Without one, read the group (#3178)
 					if (this.maybeOuter && this.columnid !== '_') {
-						const outer = `this.scope['${this.tableid}']`;
-						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
+						const sc = internal.bind.current();
+						const ref = sc && internal.bind.named(this.tableid, this.columnid, sc);
+						const outer = `this.scope['${ref ? ref.sources[0] : this.tableid}']`;
+						return `(${outer} ? ${sourceJS(this, sc, 'this.scope')} : g['${nickToUse}'])`;
 					}
 					return `g['${nickToUse}']`;
 				}
 
 				if (this.tableid) {
-					return this.columnid !== '_'
-						? `${context}['${this.tableid}']['${this.columnid}']`
-						: context === 'g'
-							? "g['_']"
-							: `${context}['${this.tableid}']`;
+					return this.columnid === '_' && context === 'g'
+						? "g['_']"
+						: sourceJS(this, defcols, context);
 				}
 
 				if (defcols) {

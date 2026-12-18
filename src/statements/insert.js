@@ -111,18 +111,15 @@ export default function install(alasql, internal) {
 		var sw = '';
 		var s = "db.tables['" + tableid + "'].dirty=true;";
 		// aa = array to accumulate inserted rows (used for OUTPUT clause and concat to table.data)
-		var s3 = 'var a,aa=[],x;';
+		var s3 = 'var a,aa=[],x,n=0;';
 
 		var s33;
+		var selectfn;
 
 		// INSERT INTO table VALUES
 		if (this.values) {
 			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			//		console.log(1);
@@ -238,11 +235,19 @@ export default function install(alasql, internal) {
 				if (db.tables[tableid].defaultfns) {
 					ss.unshift(db.tables[tableid].defaultfns);
 				}
-				if (sw) {
+				// VALUES ? with an array of records inserts each record (#696)
+				var rowsparam = sw && values instanceof yy.ParamValue;
+				if (rowsparam) {
+					s += 'var pa=' + sw + ';';
+					s +=
+						'if(!(Array.isArray(pa)&&pa.every(function(r){return r!==null&&typeof r==="object"})))pa=[pa];';
+					s += 'for(var pi=0;pi<pa.length;pi++){a=pa[pi];';
+				} else if (sw) {
 					s += 'a=' + sw + ';';
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
+				s += 'n++;';
 
 				// If this is a class
 				if (db.tables[tableid].isclass) {
@@ -279,6 +284,9 @@ export default function install(alasql, internal) {
 				} else {
 					s += 'aa.push(a);';
 				}
+				if (rowsparam) {
+					s += '}';
+				}
 			});
 
 			s33 = s3 + s;
@@ -311,7 +319,7 @@ export default function install(alasql, internal) {
 					if (self.ignore) {
 						s += 'return aa.length;';
 					} else {
-						s += 'return ' + self.values.length;
+						s += 'return n;';
 					}
 				}
 			} else {
@@ -319,7 +327,7 @@ export default function install(alasql, internal) {
 				if (self.ignore) {
 					s += 'return aa.length;';
 				} else {
-					s += 'return ' + self.values.length;
+					s += 'return n;';
 				}
 			}
 
@@ -329,7 +337,7 @@ export default function install(alasql, internal) {
 			// INSERT INTO table SELECT
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
-			var selectfn = this.select.compile(databaseid);
+			selectfn = this.select.compile(databaseid);
 			if (db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
 					var aa = selectfn(params);
@@ -350,8 +358,7 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
-				var insertfn = function (db, params, alasql) {
-					var res = selectfn(params).data;
+				var insertfn = function (db, params, alasql, res) {
 					var insertedRows = [];
 					if (db.tables[tableid].insert) {
 						// If insert() function exists (issue #92)
@@ -439,20 +446,49 @@ export default function install(alasql, internal) {
 				}
 
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var res = insertfn.call(run, db, params, alasql);
-				if (outputValues) {
-					res = outputfn(
-						res.map(r => ({inserted: r})),
-						params,
-						res.length
-					);
+				function insertRows(rows) {
+					var res = insertfn.call(run, db, params, alasql, rows);
+					if (outputValues) {
+						res = outputfn(
+							res.map(r => ({inserted: r})),
+							params,
+							res.length
+						);
+					}
+
+					if (alasql.options.autocommit && db.engineid) {
+						alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					}
+					return alasql.options.nocount ? undefined : res;
 				}
 
-				if (alasql.options.autocommit && db.engineid) {
-					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+				var res;
+				if (selectfn && cb) {
+					// Until the SELECT returns, errors are thrown as in 4.x. Only a source that answers
+					// later, as a file does, reports its errors to cb
+					var insync = true;
+					var called = false;
+					selectfn(params, function (recordset, err) {
+						// An error thrown from here comes back from the SELECT: pass it on, never report twice
+						if (called) throw err;
+						called = true;
+						if (err) {
+							if (insync) throw err;
+							return cb(null, err);
+						}
+						try {
+							res = insertRows(recordset.data);
+						} catch (error) {
+							if (insync) throw error;
+							return cb(null, error);
+						}
+						cb(res);
+					});
+					insync = false;
+					return res;
 				}
-				//		var res = insertfn(db, params);
-				if (alasql.options.nocount) res = undefined;
+
+				res = insertRows(selectfn ? selectfn(params).data : undefined);
 				if (cb) cb(res);
 				return res;
 			};
