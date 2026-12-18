@@ -41,7 +41,9 @@ export default function install(alasql, internal) {
 					columns: [], // TODO check this
 				};
 				source.applyselect = jn.select.compile(query.database.databaseid);
-				source.columns = source.applyselect.query.columns;
+				source.columns = source.applyselect.query.dirtyColumns
+					? []
+					: source.applyselect.query.columns;
 
 				source.datafn = function (query, params, cb, idx, alasql) {
 					let res;
@@ -111,7 +113,7 @@ export default function install(alasql, internal) {
 				};
 
 				const subquery = tq.compile(query.database.databaseid);
-				source.columns = subquery.query.columns;
+				source.columns = subquery.query.dirtyColumns ? [] : subquery.query.columns;
 
 				source.datafn = selectDatafn(() => subquery);
 				query.aliases[source.alias] = {type: 'subquery'};
