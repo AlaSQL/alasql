@@ -220,9 +220,18 @@ export default function install(alasql) {
 	};
 
 	alasql.into.CSV = function (filename, opts, data, columns, cb) {
+		// Take the columns from all rows, as rows of SELECT * can have different keys
 		if (columns.length === 0 && data.length > 0) {
-			columns = Object.keys(data[0]).map(function (columnid) {
-				return {columnid: columnid};
+			var seen = {};
+			columns = [];
+			data.forEach(function (d) {
+				if (d === null || typeof d === 'undefined') return;
+				Object.keys(d).forEach(function (columnid) {
+					if (!Object.prototype.hasOwnProperty.call(seen, columnid)) {
+						seen[columnid] = true;
+						columns.push({columnid: columnid});
+					}
+				});
 			});
 		}
 		if (typeof filename === 'object') {
@@ -260,6 +269,10 @@ export default function install(alasql) {
 				columns
 					.map(function (col) {
 						var s = d[col.columnid];
+						// a row without this column gets an empty value
+						if (typeof s === 'undefined') {
+							return '';
+						}
 						// escape the character wherever it appears in the field
 						if (opt.quote !== '') {
 							s = (s + '').replace(new RegExp('\\' + opt.quote, 'g'), opt.quote + opt.quote);
