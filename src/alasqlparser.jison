@@ -931,7 +931,7 @@ FromTablesList
 
 FromTable
 	: LPAR Select RPAR FromTableAlias?
-		{ $$ = $2; $$.as = $4 || 'default'; if (!$4) $$.aliasDefault = true; }
+		{ $$ = $2; $$.as = $4 || 'default'; }
 	| Json AS? Literal?
 		{ $$ = new yy.Json({value:$1, as:$3}); }
 	| Table FromTableAlias?
@@ -945,13 +945,13 @@ FromTable
 	| Table FromTableAlias INDEXED BY Literal
 		{ $$ = $1; $1.as = $2; }
 	| ParamValue FromTableAlias?
-		{ $$ = $1; $1.as = $2 || 'default'; if (!$2) $1.aliasDefault = true; }
+		{ $$ = $1; $1.as = $2 || 'default'; }
 	| FuncValue FromTableAlias?
-		{ $$ = $1; $1.as = $2 || 'default'; if (!$2) $1.aliasDefault = true; }
+		{ $$ = $1; $1.as = $2 || 'default'; }
 	| VarValue FromTableAlias?
-		{ $$ = $1; $1.as = $2 || 'default'; if (!$2) $1.aliasDefault = true; }
+		{ $$ = $1; $1.as = $2 || 'default'; }
 	| FromString FromTableAlias?
-		{ $$ = $1; $1.as = $2 || 'default'; if (!$2) $1.aliasDefault = true; }
+		{ $$ = $1; $1.as = $2 || 'default'; }
 	| INSERTED
 		{ $$ = {inserted:true}; }
 	;
@@ -1030,9 +1030,9 @@ JoinTableAs
 	| LPAR Select RPAR FromTableAlias
 		{ $$ = {select: $2, as: $4}; }
 	| FuncValue FromTableAlias?
-		{ $$ = {func:$1, as: $2 || 'default'}; if (!$2) $$.aliasDefault = true; }
+		{ $$ = {func:$1, as: $2 || 'default'}; }
 	| VarValue FromTableAlias?
-		{ $$ = {variable:$1, as: $2 || 'default'}; if (!$2) $$.aliasDefault = true; }
+		{ $$ = {variable:$1, as: $2 || 'default'}; }
 	;
 
 JoinMode

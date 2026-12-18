@@ -115,37 +115,66 @@ describe(`Test ${testId} - two sources with the same name in one query`, functio
 		);
 	});
 
-	it('H) The same table twice without an alias is an error', function () {
-		const twice = /Two sources in FROM and JOIN are named "t": give one of them an alias$/;
-		assert.throws(() => alasql('SELECT * FROM t JOIN t ON t.id = t.p'), twice);
-		assert.throws(() => alasql('SELECT * FROM t, t'), twice);
-		assert.throws(() => alasql('SELECT * FROM t JOIN t1 ON t.id = t1.id JOIN t USING id'), twice);
+	it('H) The same table twice without an alias reads as in 4.x', function () {
+		assert.deepStrictEqual(alasql('SELECT * FROM t JOIN t ON t.id = t.p'), []);
+		assert.deepStrictEqual(alasql('SELECT * FROM t, t'), [
+			{id: 1, p: 2},
+			{id: 2, p: 3},
+			{id: 1, p: 2},
+			{id: 2, p: 3},
+		]);
+		assert.deepStrictEqual(alasql('SELECT t.id FROM t, t WHERE t.p = 3'), [{id: 2}, {id: 2}]);
+		assert.deepStrictEqual(alasql('SELECT * FROM t JOIN t1 ON t.id = t1.id JOIN t USING id'), [
+			{id: 1, p: 2, z: 5},
+		]);
 	});
 
-	it('I) Two sources with one alias, or a table and a subquery of its name, are an error', function () {
-		assert.throws(
-			() => alasql('SELECT * FROM t AS a JOIN t1 AS a ON a.id = a.id'),
-			/Two sources in FROM and JOIN are named "a": give one of them an alias$/
-		);
-		assert.throws(
-			() => alasql('SELECT * FROM t JOIN (SELECT 1 AS id) AS t ON t.id = 1'),
-			/Two sources in FROM and JOIN are named "t": give one of them an alias$/
-		);
+	it('I) Two sources with one alias, or a table and a subquery of its name, read as in 4.x', function () {
+		assert.deepStrictEqual(alasql('SELECT * FROM t AS a JOIN t1 AS a ON a.id = a.id'), [
+			{id: 1, z: 5},
+			{id: 1, z: 5},
+		]);
+		assert.deepStrictEqual(alasql('SELECT * FROM t JOIN (SELECT 1 AS id) AS t ON t.id = 1'), [
+			{id: 1},
+			{id: 1},
+		]);
 	});
 
-	it('J) Two subqueries, parameters or functions without an alias are an error', function () {
-		const unnamed = /Two sources in FROM and JOIN have no alias: give each of them an alias$/;
+	it('J) Two subqueries, parameters or functions without an alias read as in 4.x', function () {
 		const data = [[{x: 1}], [{y: 2}]];
-		assert.throws(() => alasql('SELECT * FROM ?, ?', data), unnamed);
-		assert.throws(() => alasql('SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS b)'), unnamed);
-		assert.throws(() => alasql('SELECT * FROM RANGE(1, 2), RANGE(1, 3)'), unnamed);
-		assert.throws(() => alasql('SELECT * FROM RANGE(1, 2) JOIN RANGE(1, 3)'), unnamed);
+		assert.deepStrictEqual(alasql('SELECT * FROM ?, ?', data), [{y: 2}]);
+		assert.deepStrictEqual(alasql('SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS b)'), [{b: 2}]);
+		assert.deepStrictEqual(alasql('SELECT * FROM RANGE(1, 2), RANGE(1, 3)'), [
+			{},
+			{},
+			{},
+			{},
+			{},
+			{},
+		]);
+		assert.deepStrictEqual(alasql('SELECT * FROM RANGE(1, 2) JOIN RANGE(1, 3)'), [
+			{},
+			{},
+			{},
+			{},
+			{},
+			{},
+		]);
 		assert.deepStrictEqual(alasql('SELECT * FROM ? a, ? b', data), [{x: 1, y: 2}]);
-		// an alias default that the query writes is a name
-		const named = /Two sources in FROM and JOIN are named "default": give one of them an alias$/;
-		assert.throws(() => alasql('SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS b) AS default'), named);
-		assert.throws(() => alasql('SELECT * FROM (SELECT 1 AS a) AS default, (SELECT 2 AS b)'), named);
-		assert.throws(() => alasql('SELECT * FROM RANGE(1, 2) JOIN RANGE(1, 3) AS default'), named);
+		assert.deepStrictEqual(alasql('SELECT * FROM (SELECT 1 AS a), (SELECT 2 AS b) AS default'), [
+			{b: 2},
+		]);
+		assert.deepStrictEqual(alasql('SELECT * FROM (SELECT 1 AS a) AS default, (SELECT 2 AS b)'), [
+			{b: 2},
+		]);
+		assert.deepStrictEqual(alasql('SELECT * FROM RANGE(1, 2) JOIN RANGE(1, 3) AS default'), [
+			{},
+			{},
+			{},
+			{},
+			{},
+			{},
+		]);
 	});
 
 	it('K) A table joined to itself with aliases is read as before', function () {

@@ -265,7 +265,8 @@ export default function install(alasql, internal) {
 						// different databases are more than one (#2604)
 						var named = query.columnScope.sources
 							.filter(s => s.name === col.tableid)
-							.map(s => s.alias);
+							.map(s => s.alias)
+							.filter((alias, i, list) => list.indexOf(alias) === i);
 						var ret = compileSelectStar(query, named.length ? named : [col.tableid], false);
 						if (ret.s) {
 							ss = ss.concat(ret.s);

@@ -191,8 +191,11 @@ export default function install(alasql, internal) {
 		let depth = 0;
 		for (let sc = inner; sc; sc = sc.outer, depth++) {
 			const list = sc.sources.filter(s => s.name === name);
-			if (list.length === 1) return {scope: depth, sources: [list[0].alias]};
 			if (!list.length) continue;
+			// Sources of one name with one key, like a table twice without an alias, share one row
+			// as in 4.x: only tables of one name from different databases have keys of their own
+			if (list.every(s => s.alias === list[0].alias))
+				return {scope: depth, sources: [list[0].alias]};
 			// `_` is the row of the source, which every source has
 			const can =
 				columnid === '_'
