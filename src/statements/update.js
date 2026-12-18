@@ -162,7 +162,7 @@ export default function install(alasql, internal) {
 
 			// Handle OUTPUT clause
 			if (outputfn) {
-				res = outputfn(updatedRows, params, res);
+				res = outputfn(updatedRows, params);
 			}
 
 			if (cb) cb(res);

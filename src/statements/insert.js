@@ -377,8 +377,7 @@ export default function install(alasql, internal) {
 					if (outputfn) {
 						return outputfn(
 							insertedRows.map(r => ({inserted: r})),
-							params,
-							insertedRows.length
+							params
 						);
 					}
 
@@ -451,8 +450,7 @@ export default function install(alasql, internal) {
 					if (outputValues) {
 						res = outputfn(
 							res.map(r => ({inserted: r})),
-							params,
-							res.length
+							params
 						);
 					}
 

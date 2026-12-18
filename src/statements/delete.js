@@ -124,8 +124,7 @@ export default function install(alasql, internal) {
 				if (outputfn) {
 					res = outputfn(
 						deletedRows.map(r => ({deleted: r})),
-						params,
-						res
+						params
 					);
 				}
 
@@ -187,8 +186,7 @@ export default function install(alasql, internal) {
 				if (outputfn) {
 					res = outputfn(
 						deletedRows.map(r => ({deleted: r})),
-						params,
-						res
+						params
 					);
 				}
 

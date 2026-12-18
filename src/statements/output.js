@@ -6,9 +6,10 @@ import {setOwn} from '../utils/helpers.js';
  * @param {object} internal
  * @param {object} output The parsed clause: columns, and intotable (with intocolumns) or intovar
  * @param {string} databaseid The database the statement runs in
- * @returns {function} (rows, params, count) => result. rows holds {inserted, deleted} for each
+ * @returns {function} (rows, params) => the output rows. rows holds {inserted, deleted} for each
  *   changed row. An INSERT gives only inserted and a DELETE only deleted, and INSERTED and DELETED
- *   both read that row. The result is the output rows, or count when the clause has INTO.
+ *   both read that row. With INTO the rows are also written to the variable or table, and the
+ *   statement still returns them as in 4.x.
  */
 export function compileOutput(alasql, internal, output, databaseid) {
 	var yy = alasql.yy;
@@ -55,7 +56,7 @@ export function compileOutput(alasql, internal, output, databaseid) {
 		return res;
 	}
 
-	return function (rows, params, count) {
+	return function (rows, params) {
 		var res = rows.map(function (row) {
 			return outputRow(row, params);
 		});
@@ -66,7 +67,7 @@ export function compileOutput(alasql, internal, output, databaseid) {
 			} else {
 				params[output.intovar] = res;
 			}
-			return count;
+			return res;
 		}
 
 		if (output.intotable) {
@@ -76,15 +77,20 @@ export function compileOutput(alasql, internal, output, databaseid) {
 				throw new Error("Table '" + into.tableid + "' not exists");
 			}
 			table.dirty = true;
-			res.forEach(function (r) {
+			res.forEach(function (row) {
+				// A copy, so the returned rows and the rows of the table are not the same objects
+				var r = {};
 				if (output.intocolumns) {
-					var values = Object.keys(r).map(function (key) {
-						return r[key];
+					var values = Object.keys(row).map(function (key) {
+						return row[key];
 					});
-					r = {};
 					output.intocolumns.forEach(function (col, i) {
 						setOwn(r, col.columnid, values[i]);
 					});
+				} else {
+					for (var key in row) {
+						setOwn(r, key, row[key]);
+					}
 				}
 				if (table.insert) {
 					table.insert(r);
@@ -92,7 +98,7 @@ export function compileOutput(alasql, internal, output, databaseid) {
 					table.data.push(r);
 				}
 			});
-			return count;
+			return res;
 		}
 
 		return res;

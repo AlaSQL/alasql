@@ -22,14 +22,14 @@ describe(`Test ${testId} - OUTPUT with INTO and expressions`, function () {
 
 	it('A) INSERT VALUES ... OUTPUT INTO a table', function () {
 		var res = alasql('insert into t values (3), (4) output inserted.a into log');
-		assert.deepStrictEqual(res, 2);
+		assert.deepStrictEqual(res, [{a: 3}, {a: 4}]);
 		assert.deepStrictEqual(alasql('select * from log'), [{a: 3}, {a: 4}]);
 	});
 
 	it('B) INSERT SELECT ... OUTPUT INTO a table with a column list', function () {
 		alasql('create table log2 (x int)');
 		var res = alasql('insert into t select 5 as a output inserted.a into log2 (x)');
-		assert.deepStrictEqual(res, 1);
+		assert.deepStrictEqual(res, [{a: 5}]);
 		assert.deepStrictEqual(alasql('select * from log2'), [{x: 5}]);
 		alasql('drop table log2');
 	});
@@ -37,14 +37,15 @@ describe(`Test ${testId} - OUTPUT with INTO and expressions`, function () {
 	it('C) DELETE ... OUTPUT INTO a variable', function () {
 		alasql('insert into t values (1), (2)');
 		var res = alasql('delete from t where a = 1 output deleted.a into @v');
-		assert.deepStrictEqual(res, 1);
+		assert.deepStrictEqual(res, [{a: 1}]);
 		assert.deepStrictEqual(alasql.vars.v, [{a: 1}]);
 	});
 
 	it('D) UPDATE ... OUTPUT INTO a table', function () {
 		alasql('insert into t values (1), (2)');
 		var res = alasql('update t set a = a * 10 where a = 2 output deleted.a into log');
-		assert.deepStrictEqual(res, 1);
+		assert.deepStrictEqual(res, [{a: 2}]);
+		res[0].a = 99;
 		assert.deepStrictEqual(alasql('select * from log'), [{a: 2}]);
 	});
 
