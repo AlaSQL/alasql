@@ -1,6 +1,7 @@
-var alasql = require('../dist/alasql.js');
-alasql.options.errorlog = true;
-var assert = require('assert');
+if (typeof exports === 'object') {
+	var assert = require('assert');
+	var alasql = require('..');
+}
 
 describe('Test 2155 - ROUND should return undefined for null input', function () {
 	it('ROUND(null) should return undefined per AlaSQL NULL definition', function (done) {
