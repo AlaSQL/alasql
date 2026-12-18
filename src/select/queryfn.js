@@ -1,14 +1,9 @@
-import {
-	arrayUnionDeep,
-	arrayExceptDeep,
-	arrayIntersectDeep,
-	cloneDeep,
-	hash,
-} from '../utils/helpers.js';
+import {cloneDeep, hash} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var doJoin = internal.doJoin;
+	var compare = internal.compare.v4;
 	// Main query procedure
 	// A row of the second SELECT of EXCEPT or INTERSECT, on the column names of the first SELECT
 	// by position. When the first SELECT does not know its columns, as SELECT * FROM ? does not,
@@ -297,7 +292,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayUnionDeep(query.data, ud);
+			query.data = compare.union(query.data, ud);
 		} else if (query.exceptfn) {
 			if (query.corresponding) {
 				var ud = query.exceptfn(
@@ -319,7 +314,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayExceptDeep(query.data, ud);
+			query.data = compare.except(query.data, ud);
 		} else if (query.intersectfn) {
 			if (query.corresponding) {
 				ud = query.intersectfn(query.params, undefined, query.oldscope);
@@ -337,7 +332,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayIntersectDeep(query.data, ud);
+			query.data = compare.intersect(query.data, ud);
 		}
 
 		// Populate order keys for UNION/INTERSECT/EXCEPT before ordering
@@ -505,14 +500,7 @@ export default function install(alasql, internal) {
 			// TODO: Problem with DISTINCT on objects
 			var keys = Object.keys(query.data[0] || []);
 			for (var i = 0, ilen = query.data.length; i < ilen; i++) {
-				var uix = keys
-					.map(function (k) {
-						var val = query.data[i][k];
-						// Properly serialize objects for comparison
-						return typeof val === 'object' ? JSON.stringify(val) : val;
-					})
-					.join('`');
-				uniq[uix] = query.data[i];
+				uniq[compare.distinctKey(query.data[i], keys)] = query.data[i];
 			}
 			query.data = [];
 			for (var key in uniq) {

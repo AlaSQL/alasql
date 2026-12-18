@@ -12,12 +12,16 @@ export default function install(alasql, internal) {
 
 	/* global yy, alasql, Mongo, returnTrue */
 
-	// Rows of a subquery in FROM or JOIN, also when the subquery reads a file. The part that the
-	// head of (part) UNION ... reads gets the outer row of the head
-	function subqueryDatafn(source, ofHead) {
+	// A SELECT read as a table gives its rows, whatever modifier it has of its own
+	const asTable = {modifier: 'RECORDSET'};
+
+	// Rows of a SELECT read as a table: a subquery in FROM or JOIN, or a view. They come through
+	// the callback, so a SELECT that reads a file gives them once the file is read (#3144). The
+	// part that the head of (part) UNION ... reads gets the outer row of the head
+	function selectDatafn(statementOf, ofHead) {
 		return (query, params, cb, idx, alasql) => {
 			let res;
-			source.subquery(
+			statementOf()(
 				query.params,
 				(data, err) => {
 					// An error after a file source goes to the caller of the query around it (#3155)
@@ -28,15 +32,17 @@ export default function install(alasql, internal) {
 					res = data.data;
 					if (cb) res = cb(res, idx, query);
 				},
-				ofHead ? query.oldscope : undefined
+				ofHead ? query.oldscope : undefined,
+				asTable
 			);
 			return res;
 		};
 	}
+
 	// Rows of a view in FROM or JOIN. Its select is compiled on first use, and again after a schema change
 	function viewDatafn(source) {
-		return (query, params, cb, idx, alasql) => {
-			let table = alasql.databases[source.databaseid].tables[source.tableid];
+		return selectDatafn(() => {
+			const table = alasql.databases[source.databaseid].tables[source.tableid];
 			if (
 				table.viewSelect &&
 				(!table.select || table.selectSchemaVersion !== alasql.schemaVersion)
@@ -44,10 +50,8 @@ export default function install(alasql, internal) {
 				table.select = table.viewSelect.compile(table.viewDatabaseid);
 				table.selectSchemaVersion = alasql.schemaVersion;
 			}
-			let res = table.select(params);
-			if (cb) res = cb(res, idx, query);
-			return res;
-		};
+			return table.select;
+		});
 	}
 
 	yy.Select.prototype.compileFrom = function (query) {
@@ -122,16 +126,13 @@ export default function install(alasql, internal) {
 					};
 				}
 			} else if (tq instanceof yy.Select) {
-				source.subquery = tq.compile(query.database.databaseid);
-				if (typeof source.subquery.query.modifier === 'undefined') {
-					source.subquery.query.modifier = 'RECORDSET';
-				}
+				const subquery = tq.compile(query.database.databaseid);
 				// If the subquery could not resolve all its columns at compile time
 				// (e.g. SELECT * over parameter data), its columns list is incomplete,
 				// so leave the columns unknown and let SELECT * expand from the data
-				source.columns = source.subquery.query.dirtyColumns ? [] : source.subquery.query.columns;
+				source.columns = subquery.query.dirtyColumns ? [] : subquery.query.columns;
 
-				source.datafn = subqueryDatafn(source, self.parenthesised);
+				source.datafn = selectDatafn(() => subquery, self.parenthesised);
 			} else if (tq instanceof yy.Search) {
 				source.subsearch = tq;
 				source.columns = [];
@@ -223,6 +224,6 @@ export default function install(alasql, internal) {
 		return res;
 	};
 
-	internal.subqueryDatafn = subqueryDatafn;
+	internal.selectDatafn = selectDatafn;
 	internal.viewDatafn = viewDatafn;
 }

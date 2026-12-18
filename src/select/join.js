@@ -2,7 +2,7 @@ import {escapeq, returnTrue, arrayIntersect} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
-	var subqueryDatafn = internal.subqueryDatafn;
+	var selectDatafn = internal.selectDatafn;
 	var viewDatafn = internal.viewDatafn;
 	/*
 //
@@ -112,13 +112,10 @@ export default function install(alasql, internal) {
 					columns: [],
 				};
 
-				source.subquery = tq.compile(query.database.databaseid);
-				if (typeof source.subquery.query.modifier === 'undefined') {
-					source.subquery.query.modifier = 'RECORDSET'; // Subqueries always return recordsets
-				}
-				source.columns = source.subquery.query.dirtyColumns ? [] : source.subquery.query.columns;
+				const subquery = tq.compile(query.database.databaseid);
+				source.columns = subquery.query.dirtyColumns ? [] : subquery.query.columns;
 
-				source.datafn = subqueryDatafn(source);
+				source.datafn = selectDatafn(() => subquery);
 				query.aliases[source.alias] = {type: 'subquery'};
 			} else if (jn.param) {
 				source = {
