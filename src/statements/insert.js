@@ -475,15 +475,27 @@ export default function install(alasql, internal) {
 
 				var res;
 				if (selectfn && cb) {
+					// Until the SELECT returns, errors are thrown as in 4.x. Only a source that answers
+					// later, as a file does, reports its errors to cb
+					var insync = true;
+					var called = false;
 					selectfn(params, function (recordset, err) {
-						if (err) return cb(null, err);
+						// An error thrown from here comes back from the SELECT: pass it on, never report twice
+						if (called) throw err;
+						called = true;
+						if (err) {
+							if (insync) throw err;
+							return cb(null, err);
+						}
 						try {
 							res = insertRows(recordset.data);
 						} catch (error) {
+							if (insync) throw error;
 							return cb(null, error);
 						}
 						cb(res);
 					});
+					insync = false;
 					return res;
 				}
 

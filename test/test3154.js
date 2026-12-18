@@ -79,4 +79,16 @@ describe('Test 3154 - INSERT SELECT from an asynchronous file source', function 
 		assert.strictEqual(count, 1);
 		assert.strictEqual(callCount, 1);
 	});
+
+	it('throws an error raised before the SELECT returns, also with a callback, as in 4.x', function () {
+		alasql('CREATE TABLE pk (a INT PRIMARY KEY); INSERT INTO pk VALUES (1)');
+		let callCount = 0;
+		assert.throws(function () {
+			alasql('INSERT INTO pk SELECT * FROM ?', [[{a: 1}]], function () {
+				callCount++;
+			});
+		});
+		assert.strictEqual(callCount, 0);
+		assert.deepStrictEqual(alasql('SELECT * FROM pk'), [{a: 1}]);
+	});
 });
