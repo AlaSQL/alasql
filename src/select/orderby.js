@@ -1,9 +1,12 @@
-// Keep the last row for each DISTINCT key. A Map preserves the first position
-// of each key, even for integers, so a stable sort still breaks ties in input order.
+// Keep the first row of each DISTINCT value, and so its sort keys, as SQLite does.
+// A Map, unlike an object, keeps integer-like keys in input order for a stable sort.
 export function distinctIndexes(rows, keyOf) {
-	const last = new Map();
-	rows.forEach((row, i) => last.set(keyOf(row), i));
-	return Array.from(last.values());
+	const first = new Map();
+	rows.forEach((row, i) => {
+		const key = keyOf(row);
+		if (!first.has(key)) first.set(key, i);
+	});
+	return Array.from(first.values());
 }
 
 // Shared with compileToJS, which embeds this function in the generated statement.

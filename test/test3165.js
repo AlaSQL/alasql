@@ -5,13 +5,13 @@ if (typeof exports === 'object') {
 }
 
 describe('Test 3165 - ORDER BY keys stay outside result rows', function () {
-	it('A) DISTINCT keeps the sort key of the last matching row (#756)', function () {
+	it('A) DISTINCT keeps the sort key of the first matching row (#756)', function () {
 		const rows = [
 			{a: 1, b: 1},
 			{a: 2, b: 2},
 			{a: 1, b: 3},
 		];
-		assert.deepStrictEqual(alasql('SELECT DISTINCT a FROM ? ORDER BY b', [rows]), [{a: 2}, {a: 1}]);
+		assert.deepStrictEqual(alasql('SELECT DISTINCT a FROM ? ORDER BY b', [rows]), [{a: 1}, {a: 2}]);
 	});
 
 	it('B) A column named $$$0 survives sorting (#3146)', function () {
@@ -81,7 +81,7 @@ describe('Test 3165 - ORDER BY keys stay outside result rows', function () {
 			{a: 2, b: 2},
 			{a: 1, b: 3},
 		];
-		assert.deepStrictEqual(run([rows]), [{a: 2}]);
+		assert.deepStrictEqual(run([rows]), [{a: 1}]);
 	});
 
 	it('H) Equal sort keys keep numeric DISTINCT values in input order', function () {
