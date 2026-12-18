@@ -5,7 +5,7 @@
 
 // Import alasql from the built file
 import alasql from '../../dist/alasql.fs.js';
-import {distinctIndexes, sortRows} from '../select/orderby.js';
+import {sortRows} from '../select/orderby.js';
 
 /**
 	 Compile SQL statement to JavaScript source code string.
@@ -41,7 +41,7 @@ export function compileToJS(sql, databaseid) {
 		const wherefn = ${wherefnStr};
 		const orderfn = ${orderfnStr};
 		const orderkeysfn = ${orderkeysfnStr};
-		let orderkeys = orderkeysfn ? [] : undefined;
+		const orderkeys = orderkeysfn ? [] : undefined;
 		const removeKeys = ${JSON.stringify(query.removeKeys || [])};
 		const distinct = ${JSON.stringify(query.distinct)};
 		const fixedLimit = ${JSON.stringify(query.limit)};
@@ -78,6 +78,11 @@ export function compileToJS(sql, databaseid) {
 			}
 		}
 		
+		// Apply ORDER BY before DISTINCT, which keeps the first copy in sorted order
+		if (orderfn) {
+			result = (${sortRows.toString()})(result, orderkeys, orderfn);
+		}
+		
 		// Remove temporary keys
 		if (removeKeys && removeKeys.length > 0) {
 			result.forEach(row => {
@@ -87,15 +92,15 @@ export function compileToJS(sql, databaseid) {
 		
 		// Apply DISTINCT
 		if (distinct) {
-			const indexes = (${distinctIndexes.toString()})(result, row => JSON.stringify(row));
-			result = indexes.map(i => result[i]);
-			if (orderkeys) orderkeys = indexes.map(i => orderkeys[i]);
+			const seen = new Set();
+			result = result.filter(row => {
+				const key = JSON.stringify(row);
+				if (seen.has(key)) return false;
+				seen.add(key);
+				return true;
+			});
 		}
-
-		if (orderfn) {
-			result = (${sortRows.toString()})(result, orderkeys, orderfn);
-		}
-
+		
 		// Apply OFFSET and LIMIT
 		if (limit) {
 			let start = offset | 0 || 0;

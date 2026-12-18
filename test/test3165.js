@@ -73,7 +73,7 @@ describe('Test 3165 - ORDER BY keys stay outside result rows', function () {
 		assert.deepStrictEqual(run([rows]), [{$$$0: 'y'}, {$$$0: 'x'}]);
 	});
 
-	it('G) compileToJS applies DISTINCT before ordering by a hidden column', function () {
+	it('G) compileToJS sorts by a hidden column before DISTINCT and LIMIT', function () {
 		const sql = 'SELECT DISTINCT a FROM ? ORDER BY b LIMIT 1';
 		const run = new Function('return ' + compileToJS(sql))().bind(alasql);
 		const rows = [
@@ -94,5 +94,16 @@ describe('Test 3165 - ORDER BY keys stay outside result rows', function () {
 		const select = alasql.parse('SELECT a FROM ? UNION ALL SELECT a FROM ?').statements[0];
 		const run = select.OrderBy(row => row.a).compile('alasql');
 		assert.deepStrictEqual(run([[{a: 2}], [{a: 1}]]), [{a: 1}, {a: 2}]);
+	});
+
+	it('J) compileToJS sorts before DISTINCT keeps the first copy, as in 4.x', function () {
+		const sql = 'SELECT DISTINCT a FROM ? ORDER BY b';
+		const run = new Function('return ' + compileToJS(sql))().bind(alasql);
+		const rows = [
+			{a: 1, b: 3},
+			{a: 2, b: 2},
+			{a: 1, b: 1},
+		];
+		assert.deepStrictEqual(run([rows]), [{a: 1}, {a: 2}]);
 	});
 });
