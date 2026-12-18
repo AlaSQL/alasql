@@ -357,8 +357,8 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
-				var insertfn = function (db, params, alasql) {
-					var res = selectfn(params).data;
+				// res: the rows of the SELECT, which the statement below reads first
+				var insertfn = function (db, params, alasql, res) {
 					var insertedRows = [];
 					if (db.tables[tableid].insert) {
 						// If insert() function exists (issue #92)
@@ -460,15 +460,41 @@ export default function install(alasql, internal) {
 				}
 
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var res = insertfn.call(run, db, params, alasql);
+				var finish = function (res) {
+					if (alasql.options.autocommit && db.engineid) {
+						alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					}
+					if (alasql.options.nocount) res = undefined;
+					if (cb) cb(res);
+					return res;
+				};
 
-				if (alasql.options.autocommit && db.engineid) {
-					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
-				}
-				//		var res = insertfn(db, params);
-				if (alasql.options.nocount) res = undefined;
-				if (cb) cb(res);
-				return res;
+				if (!selectfn) return finish(insertfn.call(run, db, params, alasql));
+
+				// INSERT INTO table SELECT: a source that answers later, as a file does, gives the
+				// rows to the callback after the SELECT has returned (#3243). The statement then
+				// returns nothing and reports to cb, as SELECT does
+				var insync = true;
+				var called = false;
+				var result;
+				selectfn(params, function (rs, err) {
+					// An error thrown from cb comes back here from the SELECT: pass it on, never report twice
+					if (called) throw err;
+					called = true;
+					if (err) {
+						if (cb) return cb(null, err);
+						throw err;
+					}
+					try {
+						var res = insertfn.call(run, db, params, alasql, rs.data);
+					} catch (e) {
+						if (insync || !cb) throw e;
+						return cb(null, e);
+					}
+					result = finish(res);
+				});
+				insync = false;
+				return result;
 			};
 		}
 
