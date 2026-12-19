@@ -40,38 +40,69 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-	// Whether the referenced table has a row with the key values in rr. In a table with a primary
-	// key, the index of the key with the named columns is used. Otherwise the named columns are
-	// searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
-	function foreignKeyExists(fktable, rr) {
-		var columnids = Object.keys(rr);
-		var hasPk = fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0;
-		var key =
-			hasPk &&
-			[fktable.pk].concat(fktable.uk || []).find(function (key) {
-				return (
-					key.columns.length === columnids.length &&
-					// the columns of UNIQUE (a, b) are expressions
-					key.columns.every(col =>
-						columnids.includes(col.expression ? col.expression.columnid : col)
-					)
-				);
-			});
-		if (key) {
-			// The key can hold only a prefix of the values, so compare the whole values (#2883)
-			var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
-			var found =
-				!!parent &&
-				columnids.every(function (columnid) {
-					return String(parent[columnid]) === String(rr[columnid]);
-				});
-			if (found || key === fktable.pk) return found;
+	function keyColumnids(key) {
+		return key.columns.map(function (col) {
+			var expr = col && col.expression ? col.expression : col;
+			if (typeof expr === 'string') return expr;
+			if (expr instanceof yy.StringValue && expr.doubleQuoted) return expr.value;
+			return expr && expr.columnid;
+		});
+	}
+
+	function sameColumns(key, columnids) {
+		var columns = keyColumnids(key);
+		return (
+			columns.length === columnids.length &&
+			columns.every(function (columnid) {
+				return columnids.includes(columnid);
+			})
+		);
+	}
+
+	function findReferencedKey(fktable, columnids) {
+		var pk = fktable.pk;
+		if (pk && pk.columns && pk.columns.length > 0 && sameColumns(pk, columnids)) {
+			return pk;
 		}
+		return (fktable.uk || []).find(function (key) {
+			return sameColumns(key, columnids);
+		});
+	}
+
+	function foreignKeyExistsInRows(fktable, columnids, values) {
 		return fktable.data.some(function (row) {
 			return columnids.every(function (columnid) {
-				return row[columnid] != null && String(row[columnid]) === String(rr[columnid]);
+				return row[columnid] != null && String(row[columnid]) === String(values[columnid]);
 			});
 		});
+	}
+
+	// Rebuild one key index from the current rows. If they hold duplicate keys, the last one wins.
+	function rebuildKeyIndex(table, key) {
+		var index = (table.uniqs[key.hh] = {});
+		table.data.forEach(function (row) {
+			index[key.onrightfn(row)] = row;
+		});
+	}
+
+	var keyIndexStates = new WeakMap();
+
+	function rememberKeyIndexes(table) {
+		keyIndexStates.set(table, {data: table.data, length: table.data.length});
+	}
+
+	// table.data can be replaced from outside (alasql.tables.t.data = rows), and rows can be
+	// pushed into it, which leaves the key indexes describing the old rows.
+	function syncKeyIndexes(table) {
+		var state = keyIndexStates.get(table);
+		if (state && state.data === table.data && state.length === table.data.length) {
+			return;
+		}
+		if (table.pk) rebuildKeyIndex(table, table.pk);
+		(table.uk || []).forEach(function (uk) {
+			rebuildKeyIndex(table, uk);
+		});
+		rememberKeyIndexes(table);
 	}
 
 	yy.CreateTable = function (params) {
@@ -193,6 +224,104 @@ export default function install(alasql, internal) {
 
 		var ss = []; // DEFAULT function components
 		var uss = []; // ON UPDATE function components
+		var foreignKeyRules = [];
+
+		function registerForeignKey(
+			childColumnids,
+			fk,
+			namedColumnids,
+			referencedColumnids,
+			constraintid
+		) {
+			var fkref = internal.bind.table(fk, databaseid);
+			var fktable = fkref.db && fkref.db.tables ? fkref.db.tables[fk.tableid] : undefined;
+			table.schema = table.schema || {};
+			table.schema.foreignKeys = table.schema.foreignKeys || [];
+			var foreignKey = {
+				columns: childColumnids.slice(),
+				table: {databaseid: fkref.databaseid, tableid: fk.tableid},
+				refColumns: namedColumnids ? namedColumnids.slice() : null,
+				name: constraintid,
+				key: null,
+			};
+			table.schema.foreignKeys.push(foreignKey);
+			var rule = {
+				foreignKey: foreignKey,
+				fk: fk,
+				fktable: fktable,
+				fkuniqs: fktable && fktable.uniqs,
+				childColumnids: childColumnids,
+				referencedColumnids: referencedColumnids,
+				keyColumnids: null,
+			};
+			foreignKeyRules.push(rule);
+			return rule;
+		}
+
+		function resolveForeignKey(rule) {
+			rule.foreignKey.key = findReferencedKey(rule.fktable, rule.referencedColumnids) || null;
+			rule.keyColumnids = rule.foreignKey.key ? keyColumnids(rule.foreignKey.key) : null;
+		}
+
+		function checkForeignKey(rule, r) {
+			var values = {};
+			rule.referencedColumnids.forEach(function (colFk, i) {
+				var val = r[rule.childColumnids[i]];
+				// Only include non-null, non-undefined, non-NaN values
+				if (val != null && !(typeof val === 'number' && isNaN(val))) {
+					values[colFk] = val;
+				}
+			});
+
+			if (Object.keys(values).length === 0) {
+				//all values of foreign key was null
+				return true;
+			}
+			if (Object.keys(values).length !== rule.childColumnids.length) {
+				throw new Error('Invalid foreign key on table ' + tableid);
+			}
+
+			if (!rule.fktable) {
+				var fkdb = internal.bind.table(rule.fk, databaseid).db;
+				rule.fktable = fkdb && fkdb.tables ? fkdb.tables[rule.foreignKey.table.tableid] : undefined;
+				rule.fkuniqs = rule.fktable && rule.fktable.uniqs;
+				if (rule.fktable) resolveForeignKey(rule);
+			}
+
+			var key = rule.foreignKey.key;
+			var found;
+			if (key) {
+				var rr = {};
+				rule.keyColumnids.forEach(function (columnid) {
+					rr[columnid] = values[columnid];
+				});
+				syncKeyIndexes(rule.fktable);
+				// The key can hold only a prefix of the values, so compare the whole values (#2883)
+				var parent = rule.fkuniqs[key.hh][key.onrightfn(rr)];
+				found =
+					!!parent &&
+					rule.keyColumnids.every(function (columnid) {
+						return String(parent[columnid]) === String(rr[columnid]);
+					});
+			} else {
+				found = foreignKeyExistsInRows(rule.fktable, rule.referencedColumnids, values);
+			}
+
+			if (!found) {
+				var keyValues = rule.childColumnids.map(function (col) {
+					return r[col];
+				});
+				throw new Error(
+					'Foreign key "' +
+						keyValues.join(', ') +
+						'" not found in table "' +
+						rule.foreignKey.table.tableid +
+						'"'
+				);
+			}
+			return true;
+		}
+
 		if (columns) {
 			columns.forEach(function (col) {
 				var dbtypeid = col.dbtypeid;
@@ -255,44 +384,45 @@ export default function install(alasql, internal) {
 					table.uniqs[uk.hh] = {};
 				}
 
-				// UNIQUE clause
+				// FOREIGN KEY clause
 				if (col.foreignkey) {
 					var fk = col.foreignkey.table;
 					// The check uses the named column when the referenced table has it (#3153),
 					// otherwise the primary key of that table, as in 4.x (#1846)
 					var fkcolumnid = col.foreignkey.columnid;
+					var namedColumnids = typeof fkcolumnid === 'undefined' ? null : [fkcolumnid];
 					var fkdb = internal.bind.table(fk, databaseid).db;
-					var fktable = fkdb.tables[fk.tableid];
+					var fktable = fkdb && fkdb.tables ? fkdb.tables[fk.tableid] : undefined;
 					var hasColumn =
 						typeof fkcolumnid !== 'undefined' &&
+						!!fktable &&
 						!!fktable.xcolumns &&
 						Object.prototype.hasOwnProperty.call(fktable.xcolumns, fkcolumnid);
-					if (!hasColumn && fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+					if (
+						!hasColumn &&
+						fktable &&
+						fktable.pk &&
+						fktable.pk.columns &&
+						fktable.pk.columns.length > 0
+					) {
 						fkcolumnid = fktable.pk.columns[0];
 					} else if (typeof fkcolumnid === 'undefined') {
 						throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
 					}
+					var rule = registerForeignKey(
+						[col.columnid],
+						fk,
+						namedColumnids,
+						[fkcolumnid],
+						undefined
+					);
 					// Store foreignkey property in column for later access
 					newcol.foreignkey = {
 						tableid: fk.tableid,
 						columnid: fkcolumnid,
 					};
 					var fkfn = function (r) {
-						var rr = {};
-						var val = r[col.columnid];
-						// Only check foreign key if value is not null, undefined, or NaN
-						if (val != null && !(typeof val === 'number' && isNaN(val))) {
-							rr[fkcolumnid] = val;
-							// Get the table when checking, as storage engines can replace the table object
-							var fkdb = internal.bind.table(fk, databaseid).db;
-							var fktable = fkdb.tables[fk.tableid];
-							if (!foreignKeyExists(fktable, rr)) {
-								throw new Error(
-									'Foreign key "' + val + '" not found in table "' + fk.tableid + '"'
-								);
-							}
-						}
-						return true;
+						return checkForeignKey(rule, r);
 					};
 					table.checks.push({fn: fkfn, fk: true});
 				}
@@ -370,67 +500,41 @@ export default function install(alasql, internal) {
 				db.indices[con.indexid] = tableid;
 			} else if (con.type === 'FOREIGN KEY') {
 				var fk = con.fktable;
-				if (con.fkcolumns && con.fkcolumns.length > 0) {
-					//Composite foreign keys
-					fk.fkcolumns = con.fkcolumns;
-				}
+				var namedColumnids = con.fkcolumns && con.fkcolumns.length > 0 ? con.fkcolumns : null;
 				var fkdb = internal.bind.table(fk, databaseid).db;
-				var fktable = fkdb.tables[fk.tableid];
-				if (typeof fk.fkcolumns === 'undefined') {
-					if (!fktable.pk) {
-						throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
-					}
-					//Composite foreign keys
-					fk.fkcolumns = fktable.pk.columns;
+				var fktable = fkdb && fkdb.tables ? fkdb.tables[fk.tableid] : undefined;
+				if (!namedColumnids && (!fktable || !fktable.pk)) {
+					throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
 				}
-				fk.columns = con.columns;
+				//Composite foreign keys
+				var referencedColumnids = namedColumnids || fktable.pk.columns;
+				var childColumnids = con.columns;
 
-				if (fk.fkcolumns.length > fk.columns.length) {
+				if (referencedColumnids.length > childColumnids.length) {
 					throw new Error('Invalid foreign key on table ' + tableid);
 				}
 
+				var rule = registerForeignKey(
+					childColumnids,
+					fk,
+					namedColumnids,
+					referencedColumnids,
+					con.constraintid
+				);
+
 				// Mark columns with foreignkey property
-				fk.columns.forEach(function (columnid, i) {
+				childColumnids.forEach(function (columnid, i) {
 					if (table.xcolumns[columnid]) {
 						table.xcolumns[columnid].foreignkey = {
 							tableid: fk.tableid,
-							columnid: fk.fkcolumns[i],
+							columnid: referencedColumnids[i],
 							constraintid: con.constraintid,
 						};
 					}
 				});
 
 				checkfn = function (r) {
-					var rr = {};
-
-					//Composite foreign keys
-					fk.fkcolumns.forEach(function (colFk, i) {
-						var val = r[fk.columns[i]];
-						// Only include non-null, non-undefined, non-NaN values
-						if (val != null && !(typeof val === 'number' && isNaN(val))) {
-							rr[colFk] = val;
-						}
-					});
-
-					if (Object.keys(rr).length === 0) {
-						//all values of foreign key was null
-						return true;
-					}
-					if (Object.keys(rr).length !== fk.columns.length) {
-						throw new Error('Invalid foreign key on table ' + tableid);
-					}
-					//reset fkTable as we need an up to date uniqs
-					var fkdb = internal.bind.table(fk, databaseid).db;
-					var fktable = fkdb.tables[fk.tableid];
-					if (!foreignKeyExists(fktable, rr)) {
-						var keyValues = fk.columns.map(function (col) {
-							return r[col];
-						});
-						throw new Error(
-							'Foreign key "' + keyValues.join(', ') + '" not found in table "' + fk.tableid + '"'
-						);
-					}
-					return true;
+					return checkForeignKey(rule, r);
 				};
 			}
 			if (checkfn) {
@@ -440,6 +544,10 @@ export default function install(alasql, internal) {
 					fk: con.type === 'FOREIGN KEY',
 				});
 			}
+		});
+
+		foreignKeyRules.forEach(function (rule) {
+			if (rule.fktable) resolveForeignKey(rule);
 		});
 
 		if (this.view && this.viewcolumns) {
@@ -459,26 +567,6 @@ export default function install(alasql, internal) {
 
 		if (db.engineid) {
 			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
-		}
-
-		// Rebuild one key index from the current rows. If they hold duplicate keys, the last one wins.
-		function rebuildKeyIndex(table, key) {
-			var index = (table.uniqs[key.hh] = {});
-			table.data.forEach(function (row) {
-				index[key.onrightfn(row)] = row;
-			});
-		}
-
-		// table.data can be replaced from outside (alasql.tables.t.data = rows), which leaves
-		// the key indexes describing the old rows, so check before a statement relies on them.
-		var keyedData = table.data;
-		function syncKeyIndexes(table) {
-			if (table.data === keyedData) return;
-			keyedData = table.data;
-			if (table.pk) rebuildKeyIndex(table, table.pk);
-			(table.uk || []).forEach(function (uk) {
-				rebuildKeyIndex(table, uk);
-			});
 		}
 
 		table.insert = function (r, orreplace, ignore) {
@@ -654,6 +742,7 @@ export default function install(alasql, internal) {
 						}
 					}
 				}
+				rememberKeyIndexes(table);
 			}
 
 			// Trigger prevent functionality
@@ -725,6 +814,7 @@ export default function install(alasql, internal) {
 					table.uniqs[uk.hh] = {};
 				});
 			}
+			rememberKeyIndexes(this);
 		};
 
 		table.update = function (assignfn, i, params) {

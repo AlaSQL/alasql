@@ -1,0 +1,155 @@
+if (typeof exports === 'object') {
+	var assert = require('assert');
+	var alasql = require('..');
+}
+
+let testId = '2662'; // Foreign keys use the referenced key
+
+describe(`Test ${testId} - foreign keys use the referenced key`, function () {
+	before(function () {
+		alasql('create database test' + testId);
+		alasql('use test' + testId);
+	});
+
+	after(function () {
+		alasql('drop database test' + testId);
+	});
+
+	function tables(tableid) {
+		return alasql.databases['test' + testId].tables[tableid];
+	}
+
+	it('A) A table FOREIGN KEY to a UNIQUE column, as in #2661', function () {
+		alasql('CREATE TABLE p (a INT, b INT, u INT, PRIMARY KEY (a, b), UNIQUE (u))');
+		alasql('INSERT INTO p VALUES (1, 1, 7)');
+		alasql('CREATE TABLE d (v INT, FOREIGN KEY (v) REFERENCES p (u))');
+		assert.strictEqual(alasql('INSERT INTO d VALUES (7)'), 1);
+		assert.throws(
+			() => alasql('INSERT INTO d VALUES (1)'),
+			/Foreign key "1" not found in table "p"/
+		);
+		assert.deepStrictEqual(alasql('SELECT * FROM d'), [{v: 7}]);
+	});
+
+	it('B) A column REFERENCES a UNIQUE column, as in #3153', function () {
+		alasql('CREATE TABLE p3153 (id INT PRIMARY KEY, code INT UNIQUE)');
+		alasql('INSERT INTO p3153 VALUES (1, 70)');
+		alasql('CREATE TABLE d3153 (v INT REFERENCES p3153(code))');
+		assert.strictEqual(alasql('INSERT INTO d3153 VALUES (70)'), 1);
+		assert.throws(
+			() => alasql('INSERT INTO d3153 VALUES (1)'),
+			/Foreign key "1" not found in table "p3153"/
+		);
+		assert.deepStrictEqual(alasql('SELECT * FROM d3153'), [{v: 70}]);
+	});
+
+	it('C) A composite foreign key uses a composite UNIQUE key', function () {
+		alasql('CREATE TABLE pc (x INT, a INT, b INT, UNIQUE (b, a))');
+		alasql('INSERT INTO pc VALUES (0, 1, 2)');
+		alasql('CREATE TABLE dc (x INT, y INT, FOREIGN KEY (x, y) REFERENCES pc (a, b))');
+		let searches = 0;
+		let data = tables('pc').data;
+		data.some = function (fn) {
+			searches++;
+			return Array.prototype.some.call(this, fn);
+		};
+		assert.strictEqual(alasql('INSERT INTO dc VALUES (1, 2)'), 1);
+		assert.strictEqual(searches, 0);
+		assert.throws(
+			() => alasql('INSERT INTO dc VALUES (2, 1)'),
+			/Foreign key "2, 1" not found in table "pc"/
+		);
+		assert.deepStrictEqual(alasql('SELECT * FROM dc'), [{x: 1, y: 2}]);
+	});
+
+	it('D) A foreign key to the primary key works in both forms', function () {
+		alasql('CREATE TABLE pp (id INT PRIMARY KEY, other INT)');
+		alasql('INSERT INTO pp VALUES (1, 10)');
+		alasql('CREATE TABLE dp1 (v INT REFERENCES pp(id))');
+		alasql('CREATE TABLE dp2 (v INT, FOREIGN KEY (v) REFERENCES pp(id))');
+		alasql('CREATE TABLE dp3 (v INT REFERENCES pp)');
+		alasql('CREATE TABLE dp4 (v INT, FOREIGN KEY (v) REFERENCES pp)');
+		assert.strictEqual(alasql('INSERT INTO dp1 VALUES (1)'), 1);
+		assert.strictEqual(alasql('INSERT INTO dp2 VALUES (1)'), 1);
+		assert.strictEqual(alasql('INSERT INTO dp3 VALUES (1)'), 1);
+		assert.strictEqual(alasql('INSERT INTO dp4 VALUES (1)'), 1);
+		assert.deepStrictEqual(tables('dp3').schema.foreignKeys[0].refColumns, null);
+		assert.deepStrictEqual(tables('dp4').schema.foreignKeys[0].refColumns, null);
+		assert.throws(() => alasql('INSERT INTO dp1 VALUES (2)'), /Foreign key "2" not found/);
+		assert.throws(() => alasql('INSERT INTO dp2 VALUES (2)'), /Foreign key "2" not found/);
+	});
+
+	it('E) A foreign key to columns without a key still searches rows', function () {
+		alasql('CREATE TABLE pn (x INT)');
+		alasql('INSERT INTO pn VALUES (5)');
+		alasql('CREATE TABLE dn (v INT REFERENCES pn(x))');
+		let searches = 0;
+		let data = tables('pn').data;
+		data.some = function (fn) {
+			searches++;
+			return Array.prototype.some.call(this, fn);
+		};
+		assert.strictEqual(alasql('INSERT INTO dn VALUES (5)'), 1);
+		assert.strictEqual(searches, 1);
+		assert.throws(() => alasql('INSERT INTO dn VALUES (6)'), /Foreign key "6" not found/);
+	});
+
+	it('F) A UNIQUE key is indexed even when the parent has no primary key', function () {
+		alasql('CREATE TABLE pu (u INT UNIQUE)');
+		alasql('INSERT INTO pu VALUES (7)');
+		alasql('CREATE TABLE du (v INT REFERENCES pu(u))');
+		let searches = 0;
+		let data = tables('pu').data;
+		data.some = function (fn) {
+			searches++;
+			return Array.prototype.some.call(this, fn);
+		};
+		assert.strictEqual(alasql('INSERT INTO du VALUES (7)'), 1);
+		assert.strictEqual(searches, 0);
+		assert.strictEqual(tables('du').schema.foreignKeys[0].key, tables('pu').uk[0]);
+	});
+
+	it('G) Replaced parent data is reindexed before the foreign key check', function () {
+		alasql('CREATE TABLE pr (id INT PRIMARY KEY, code INT UNIQUE)');
+		alasql('CREATE TABLE dr (v INT REFERENCES pr(code))');
+		tables('pr').data = [{id: 1, code: 70}];
+		assert.strictEqual(alasql('INSERT INTO dr VALUES (70)'), 1);
+		tables('pr').data = [];
+		assert.throws(
+			() => alasql('INSERT INTO dr VALUES (70)'),
+			/Foreign key "70" not found in table "pr"/
+		);
+	});
+
+	it('H) Foreign key error texts stay unchanged', function () {
+		alasql('CREATE TABLE pe (a INT, b INT, PRIMARY KEY (a, b))');
+		alasql('CREATE TABLE de (x INT, y INT, FOREIGN KEY (x, y) REFERENCES pe (a, b))');
+		assert.throws(
+			() => alasql('INSERT INTO de VALUES (1, NULL)'),
+			/Invalid foreign key on table de$/
+		);
+		assert.throws(
+			() => alasql('INSERT INTO de VALUES (1, 2)'),
+			/Foreign key "1, 2" not found in table "pe"/
+		);
+		alasql('CREATE TABLE pnopk (x INT)');
+		assert.throws(
+			() => alasql('CREATE TABLE dnopk (x INT, FOREIGN KEY (x) REFERENCES pnopk)'),
+			/FOREIGN KEY allowed only to tables with PRIMARY KEYs/
+		);
+		assert.throws(
+			() => alasql('CREATE TABLE de2 (x INT, FOREIGN KEY (x) REFERENCES pe (a, b))'),
+			/Invalid foreign key on table de2/
+		);
+	});
+
+	it('I) The foreign key schema names the child, parent and referenced columns', function () {
+		alasql('CREATE TABLE ps (id INT PRIMARY KEY, code INT UNIQUE)');
+		alasql('CREATE TABLE ds (v INT, FOREIGN KEY (v) REFERENCES ps(code))');
+		let fk = tables('ds').schema.foreignKeys[0];
+		assert.deepStrictEqual(fk.columns, ['v']);
+		assert.deepStrictEqual(fk.table, {databaseid: 'test' + testId, tableid: 'ps'});
+		assert.deepStrictEqual(fk.refColumns, ['code']);
+		assert.strictEqual(fk.key, tables('ps').uk[0]);
+	});
+});
