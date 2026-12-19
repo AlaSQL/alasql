@@ -924,7 +924,8 @@ export default function install(alasql, internal) {
 
 		class GroupExpression extends Node {
 			toString() {
-				return this.type + '(' + this.group.toString() + ')';
+				const groups = this.group.map(g => (Array.isArray(g) ? '(' + g + ')' : g));
+				return this.type + '(' + groups.join(',') + ')';
 			}
 		}
 
