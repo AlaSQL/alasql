@@ -48,7 +48,26 @@ describe('Test 3244 - uncorrelated volatile subqueries run once per statement', 
 		}
 	});
 
-	it('2. EXISTS, ALL, ANY and SOME subqueries that call RANDOM run once', function () {
+	it('2. An EXISTS subquery that calls RANDOM gives either every row or none', function () {
+		const original = Math.random;
+		const values = [0.1, 0.9];
+		let calls = 0;
+		Math.random = function () {
+			return values[calls++ % values.length];
+		};
+		try {
+			const statement = alasql.compile(
+				'SELECT COLUMN a FROM t WHERE EXISTS (SELECT 1 WHERE RANDOM() < 0.5)'
+			);
+			assert.deepStrictEqual(statement(), [1, 2, 3]);
+			assert.deepStrictEqual(statement(), []);
+			assert.strictEqual(calls, 2);
+		} finally {
+			Math.random = original;
+		}
+	});
+
+	it('3. EXISTS, ALL, ANY and SOME subqueries that call RANDOM run once', function () {
 		const cases = [
 			'SELECT COLUMN a FROM t WHERE EXISTS (SELECT 1 WHERE RANDOM() < 2)',
 			'SELECT COLUMN a FROM t WHERE a < ALL (SELECT RANDOM() + 10)',
@@ -62,18 +81,16 @@ describe('Test 3244 - uncorrelated volatile subqueries run once per statement', 
 		}
 	});
 
-	it('3. NEWID, UUID and GEN_RANDOM_UUID subqueries run once', function () {
+	it('4. NEWID, UUID and GEN_RANDOM_UUID subqueries run once', function () {
 		for (const funcid of ['NEWID', 'UUID', 'GEN_RANDOM_UUID']) {
-			const [res, calls] = countRandom(() =>
-				alasql(`SELECT COLUMN (SELECT ${funcid}()) FROM t`)
-			);
+			const [res, calls] = countRandom(() => alasql(`SELECT COLUMN (SELECT ${funcid}()) FROM t`));
 			assert.strictEqual(res[0], res[1], funcid);
 			assert.strictEqual(res[0], res[2], funcid);
 			assert.strictEqual(calls, 4, funcid);
 		}
 	});
 
-	it('4. NOW, GETDATE and CURRENT_TIMESTAMP subqueries run once', function () {
+	it('5. NOW, GETDATE and CURRENT_TIMESTAMP subqueries run once', function () {
 		alasql.options.dateAsString = false;
 		try {
 			for (const funcid of ['NOW()', 'GETDATE()', 'CURRENT_TIMESTAMP']) {
@@ -86,10 +103,8 @@ describe('Test 3244 - uncorrelated volatile subqueries run once per statement', 
 		}
 	});
 
-	it('5. A correlated subquery that calls RANDOM still runs once per outer row', function () {
-		const [res, calls] = countRandom(() =>
-			alasql('SELECT COLUMN (SELECT RANDOM() + t.a) FROM t')
-		);
+	it('6. A correlated subquery that calls RANDOM still runs once per outer row', function () {
+		const [res, calls] = countRandom(() => alasql('SELECT COLUMN (SELECT RANDOM() + t.a) FROM t'));
 		assert.strictEqual(res.length, 3);
 		assert.strictEqual(calls, 3);
 	});
