@@ -328,8 +328,6 @@ export default function install(alasql, internal) {
 			// 8. Compile ORDER BY clause
 			if (this.order) {
 				query.orderfn = this.compileOrder(query, params);
-				// Copy orderColumns to query for union handling
-				query.orderColumns = this.orderColumns;
 			}
 
 			if (this.group || query.selectGroup.length > 0) {
@@ -761,7 +759,8 @@ export default function install(alasql, internal) {
 			orderkeysfn: q.orderkeysfn,
 			distinctonfn: q.distinctonfn,
 			percent: q.percent,
-			orderColumns: q.orderColumns,
+			setorderkeysfn: q.setorderkeysfn,
+			ordernames: q.ordernames,
 			selectgfn: q.selectgfn,
 			corresponding: q.corresponding,
 			limit: q.limit,

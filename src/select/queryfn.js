@@ -381,11 +381,11 @@ export default function install(alasql, internal) {
 		// Ordering
 		if (query.orderfn) {
 			if (query.explain) var ms = Date.now();
-			if (
-				query.orderColumns.length &&
-				(query.unionallfn || query.unionfn || query.exceptfn || query.intersectfn)
-			) {
-				query.orderkeys = setOrderKeys(query);
+			// The rows of a set operation get their keys here, after the operation
+			if (query.setorderkeysfn) {
+				query.orderkeys = query.data.map(row =>
+					query.setorderkeysfn(undefined, row, query.params, alasql)
+				);
 			}
 			if (query.distinctonkeys) {
 				var sorted = sortRowsWith(query.data, query.orderkeys, query.orderfn, query.distinctonkeys);
@@ -491,17 +491,6 @@ export default function install(alasql, internal) {
 		res = query.data;
 		if (query.cb) res = query.cb(query.data, query.A, query.B);
 		return res;
-	}
-
-	// A set operation sorts by output column names. Other expressions still read undefined.
-	function setOrderKeys(query) {
-		return query.data.map(row => {
-			const keys = query.orderColumns.map(v =>
-				v instanceof yy.Column ? row[v.columnid] : undefined
-			);
-			keys.push(row);
-			return keys;
-		});
 	}
 
 	// Limiting
