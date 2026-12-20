@@ -17,6 +17,13 @@ export function sortRows(rows, keys, compare) {
 	return keys.sort(compare).map(entry => entry[entry.length - 1]);
 }
 
+// Sorts the rows as sortRows does and moves a second array, with one item per row, the same way.
+export function sortRowsWith(rows, keys, compare, beside) {
+	const entries = keys || rows;
+	const at = rows.map((row, i) => i).sort((a, b) => compare(entries[a], entries[b]));
+	return {rows: at.map(i => rows[i]), beside: at.map(i => beside[i])};
+}
+
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	yy.Select.prototype.compileOrder = function (query, params) {
