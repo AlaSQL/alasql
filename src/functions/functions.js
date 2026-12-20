@@ -302,76 +302,68 @@ export default function install(alasql, internal) {
 	// TRIM
 
 	// Aggregator for joining strings
-	// Can be called with options: alasql.aggr.GROUP_CONCAT(v, s, stage, separator, orderDirection)
+	// A query calls it with the ORDER BY items as order, [{direction, nullsOrder, nocase}], and
+	// with the sort keys of each row. A direct call can pass 'ASC' or 'DESC' as order instead,
+	// which sorts by the value itself: alasql.aggr.GROUP_CONCAT(v, s, stage, separator, 'DESC')
 	alasql.aggr.group_concat = alasql.aggr.GROUP_CONCAT = function (
 		v,
 		s,
 		stage,
 		separator,
-		orderDirection
+		order,
+		keys
 	) {
-		// Default separator is comma
-		if (separator === undefined) {
-			separator = ',';
-		}
-
 		if (stage === 1) {
-			// Initialize: create array to collect values
-			// Store as object with values array and metadata
-			if (v === null || v === undefined) {
-				return {values: [], separator: separator, orderDirection: orderDirection};
-			}
-			return {values: [v], separator: separator, orderDirection: orderDirection};
-		} else if (stage === 2) {
-			// Accumulate: add to values array, skip null values
-			if (v === null || v === undefined) {
-				return s;
-			}
-			// If accumulator is null/undefined, initialize it
-			if (s === null || s === undefined) {
-				return {values: [v], separator: separator, orderDirection: orderDirection};
-			}
-			// Handle both old string format (for backwards compatibility) and new object format
-			if (typeof s === 'string') {
-				// Old format - convert to new format
-				s = {values: s.split(','), separator: ',', orderDirection: undefined};
-			}
-			s.values.push(v);
-			return s;
-		} else {
-			// Stage 3 (or final): sort if needed and join
-			if (s === null || s === undefined) {
-				return undefined;
-			}
-			// Handle both old string format and new object format
-			if (typeof s === 'string') {
-				return s; // Already formatted
-			}
-
-			let values = s.values;
-
-			// If no values were collected (all nulls), return undefined
-			if (values.length === 0) {
-				return undefined;
-			}
-
-			// Sort if orderDirection is provided (check for actual undefined, not the string 'undefined')
-			if (s.orderDirection && s.orderDirection !== undefined) {
-				let ascending = s.orderDirection === 'ASC';
-				values = values.slice().sort((a, b) => {
-					if (a === b) return 0;
-					if (a === null || a === undefined) return 1;
-					if (b === null || b === undefined) return -1;
-					if (typeof a === 'string' && typeof b === 'string') {
-						return ascending ? a.localeCompare(b) : b.localeCompare(a);
-					}
-					// For numbers and other types - add parentheses for clarity
-					return ascending ? (a < b ? -1 : 1) : b < a ? -1 : 1;
-				});
-			}
-
-			return values.join(s.separator);
+			s = groupConcat.start(separator, order);
+			return v === null || v === undefined ? s : groupConcat.add(s, v, keys);
 		}
+
+		if (stage === 2) {
+			if (v === null || v === undefined) return s;
+			if (s === null || s === undefined) s = groupConcat.start(separator, order);
+			if (typeof s === 'string') s = groupConcat.fromText(s);
+			return groupConcat.add(s, v, keys);
+		}
+
+		if (s === null || s === undefined) return undefined;
+		if (typeof s === 'string') return s;
+		return groupConcat.join(s);
+	};
+
+	// The accumulator of GROUP_CONCAT: the values of a group in row order, and beside them the
+	// sort keys of each row when there is an ORDER BY
+	const groupConcat = {
+		start(separator, order) {
+			const byValue = typeof order === 'string' && order !== '';
+			return {
+				values: [],
+				keys: [],
+				separator: separator === undefined ? ',' : separator,
+				order: byValue ? [{direction: order}] : order,
+				byValue,
+			};
+		},
+
+		// An accumulator can be the joined text of an older build
+		fromText(text) {
+			return {values: text.split(','), keys: [], separator: ',', order: undefined, byValue: false};
+		},
+
+		add(s, v, keys) {
+			s.values.push(v);
+			if (s.order && !s.byValue) s.keys.push(keys);
+			return s;
+		},
+
+		join(s) {
+			if (s.values.length === 0) return undefined;
+			if (!s.order) return s.values.join(s.separator);
+
+			const compare = internal.compare.v4.groupConcat;
+			const keys = s.byValue ? s.values.map(v => [v]) : s.keys;
+			const sorted = s.values.map((v, i) => i).sort((a, b) => compare(keys[a], keys[b], s.order));
+			return sorted.map(i => s.values[i]).join(s.separator);
+		},
 	};
 
 	alasql.aggr.median = alasql.aggr.MEDIAN = function (v, s, stage) {
