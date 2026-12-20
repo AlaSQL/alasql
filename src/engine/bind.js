@@ -19,7 +19,8 @@
 	The third part is ORDER BY (#2693). bind.outputs() lists the output columns of a SELECT, and
 	bind.order() says what one ORDER BY item refers to: an output column, a position in a *, or
 	an expression. Plain, grouped and set-operation queries ask the same function, and one
-	helper (src/select/orderby.js) writes the sort keys from its answer.
+	helper (src/select/orderby.js) writes the sort keys from its answer. The ORDER BY inside an
+	aggregate asks it too (#3166).
 
 	The rules of bind.column() are the rules of 4.x where 4.x made a choice:
 	  - a name found in the column definitions of exactly one source is that source's column
@@ -564,24 +565,45 @@ export default function install(alasql, internal) {
 		return {expression: node};
 	}
 
+	// The ORDER BY inside an aggregate, as in GROUP_CONCAT(x ORDER BY y). It is read from the source
+	// row, before there is an output row, so no name is an output column. A number is the argument
+	// of the aggregate at that position, and a quoted string is a name as in every ORDER BY.
+	function orderAggregate(node, args) {
+		const yy = alasql.yy;
+		if (node instanceof yy.NumValue) {
+			const n = node.value;
+			if (!Number.isInteger(n) || n < 1 || n > args.length) {
+				throw new Error(`ORDER BY ${n} inside an aggregate: there is no argument number ${n}.`);
+			}
+			return {expression: args[n - 1]};
+		}
+		if (node instanceof yy.StringValue) {
+			return {expression: new yy.Column({columnid: node.value})};
+		}
+		return {expression: node};
+	}
+
 	/**
 	 * What an ORDER BY item refers to. These are the rules of 4.x, in the order 4.x applies them.
 	 * @param {object} item The yy.OrderExpression
-	 * @param {object[]} outs The output columns, from outputs()
-	 * @param {string} place 'plain', 'grouped' or 'set' (UNION, EXCEPT, INTERSECT)
+	 * @param {object[]} outs The output columns, from outputs(). Inside an aggregate, its arguments
+	 * @param {string} place 'plain', 'grouped', 'set' (UNION, EXCEPT, INTERSECT) or 'aggregate'
 	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
-	 *   resolves a parameter. In the other two places it has no effect (#3260)
+	 *   resolves a parameter. In the other places it has no effect (#3260)
 	 * @returns {object} One of
 	 *   {output: name}      the output column of that name
 	 *   {star: position}    the key at that position of an output row, counted from 0, for a
 	 *     number that points into a *
-	 *   {expression: node}  an expression: over the source row in a plain query, over the group
-	 *     in a grouped query, over the output row in a set operation. With group: nick, it is a
-	 *     grouped column that the select list does not have, read from the group under that nick
+	 *   {expression: node}  an expression: over the source row in a plain query and inside an
+	 *     aggregate, over the group in a grouped query, over the output row in a set operation.
+	 *     With group: nick, it is a grouped column that the select list does not have, read from
+	 *     the group under that nick
 	 */
 	function order(item, outs, place, params) {
 		const yy = alasql.yy;
 		let node = item.expression;
+
+		if (place === 'aggregate') return orderAggregate(node, outs);
 
 		if (node instanceof yy.NumValue) {
 			const n = node.value;

@@ -12,21 +12,35 @@ export default function install(alasql, internal) {
 */
 
 	/**
-	 * Helper to get GROUP_CONCAT parameters for compilation
-	 * @param {Object} col - Column with aggregatorid and funcid
-	 * @returns {string} - Comma-separated parameter string for aggregator call
+	 * What GROUP_CONCAT gets after the value, the accumulator and the stage
+	 * @param {Object} col - The aggregate
+	 * @param {function} rowJS - Writes the read of an expression from the source row
+	 * @returns {{start: string, row: string}} - The text for the first row of a group, which says
+	 *   once what the group needs (separator, ORDER BY items), and the text for every later row.
+	 *   With an ORDER BY both end with the sort keys of the row. Empty for any other aggregate.
 	 */
-	function getGroupConcatParams(col) {
+	function getGroupConcatParams(col, rowJS) {
 		if (!col.funcid || col.funcid.toUpperCase() !== 'GROUP_CONCAT') {
-			return '';
+			return {start: '', row: ''};
 		}
 		const separator = col.separator !== undefined ? JSON.stringify(col.separator) : 'undefined';
-		// Extract direction from order expressions (MySQL GROUP_CONCAT orders by the value itself)
-		const orderDir =
-			col.order && col.order.length > 0 && col.order[0].direction
-				? JSON.stringify(col.order[0].direction)
-				: 'undefined';
-		return `,${separator},${orderDir}`;
+		if (!col.order) {
+			return {start: `,${separator}`, row: ''};
+		}
+
+		const args = col.args || [col.expression];
+		const keys = col.order.map(item =>
+			rowJS(internal.bind.order(item, args, 'aggregate').expression)
+		);
+		const items = col.order.map(item => ({
+			direction: item.direction,
+			nullsOrder: item.nullsOrder,
+			nocase: item.nocase,
+		}));
+		return {
+			start: `,${separator},${JSON.stringify(items)},[${keys.join(',')}]`,
+			row: `,undefined,undefined,[${keys.join(',')}]`,
+		};
 	}
 	// The key of a value for a DISTINCT aggregate. For COUNT(DISTINCT *) it is the row of all
 	// tables, and for COUNT(DISTINCT t.*) the row of t (#2758)
@@ -50,6 +64,7 @@ export default function install(alasql, internal) {
 			var tableid = '';
 		}
 		var defcols = query.columnScope;
+		var rowJS = node => node.toJS('p', tableid, defcols);
 		query.groupSources = new WeakMap();
 		// The grouped expressions with their key in the group object: {key, node}
 		query.groupKeys = [];
@@ -198,7 +213,7 @@ export default function install(alasql, internal) {
 							return '';
 						} else if (col.aggregatorid === 'REDUCE') {
 							query.aggrKeys.push(col);
-							const extraParams = getGroupConcatParams(col);
+							const extraParams = getGroupConcatParams(col, rowJS).start;
 							// Support multiple arguments for user-defined aggregates
 							if (col.args && col.args.length > 1) {
 								// Multiple arguments - pass all of them
@@ -485,7 +500,7 @@ export default function install(alasql, internal) {
 							g['${colas}']=${col.expression.toJS('g', -1)};
 							${post}`;
 						} else if (col.aggregatorid === 'REDUCE') {
-							const extraParams = getGroupConcatParams(col);
+							const extraParams = getGroupConcatParams(col, rowJS).row;
 							// Support multiple arguments for user-defined aggregates
 							if (col.args && col.args.length > 1) {
 								// Multiple arguments - pass all of them

@@ -3,8 +3,31 @@ import {arrayUnionDeep, arrayExceptDeep, arrayIntersectDeep, deepEqual} from '..
 /*
 	When two values are equal and which comes first, for ORDER BY, DISTINCT and the set
 	operations. v4 holds today's rules, which differ from each other: DISTINCT merges 1 and '1'
-	and UNION does not, UNION merges two different dates and DISTINCT does not.
+	and UNION does not, UNION merges two different dates and DISTINCT does not. The ORDER BY
+	inside GROUP_CONCAT has a rule of its own.
 */
+
+// One key of two rows of GROUP_CONCAT. Two values that are neither === nor in order by < do not
+// tie: the first goes after the second, as it did when this rule lived in the aggregate.
+function groupConcatKey(a, b, item) {
+	if (a === b) return 0;
+
+	const aNull = a === null || a === undefined;
+	const bNull = b === null || b === undefined;
+	if (aNull && bNull) return 0;
+	if (aNull) return item.nullsOrder === 'FIRST' ? -1 : 1;
+	if (bNull) return item.nullsOrder === 'FIRST' ? 1 : -1;
+
+	const ascending = item.direction === 'ASC';
+	if (typeof a === 'string' && typeof b === 'string') {
+		if (item.nocase) {
+			a = a.toUpperCase();
+			b = b.toUpperCase();
+		}
+		return ascending ? a.localeCompare(b) : b.localeCompare(a);
+	}
+	return ascending ? (a < b ? -1 : 1) : b < a ? -1 : 1;
+}
 
 export default function install(alasql, internal) {
 	internal.compare = {
@@ -50,6 +73,17 @@ export default function install(alasql, internal) {
 						return typeof val === 'object' ? JSON.stringify(val) : val;
 					})
 					.join('`');
+			},
+
+			// The ORDER BY comparator of GROUP_CONCAT, over the keys of two rows.
+			// items: [{direction, nullsOrder, nocase}], one per key. Text compares by locale and
+			// NULL is last in both directions, where ORDER BY of a SELECT uses > and has NULL first.
+			groupConcat(a, b, items) {
+				for (let i = 0; i < items.length; i++) {
+					const c = groupConcatKey(a[i], b[i], items[i]);
+					if (c) return c;
+				}
+				return 0;
 			},
 
 			sameRow: deepEqual,
