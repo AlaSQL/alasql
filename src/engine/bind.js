@@ -521,12 +521,56 @@ export default function install(alasql, internal) {
 		return (col.tableid || '') + '\t' + col.columnid;
 	}
 
+	// A plain query. A name of an output column is that column, also when it is written as
+	// source.column. So is a parameter, by the value the statement is compiled with (#3260).
+	function orderPlain(node, outs, params) {
+		const yy = alasql.yy;
+		if (node instanceof yy.Column && outs.names[node.columnid]) {
+			return {output: node.columnid};
+		}
+		if (node instanceof yy.ParamValue && params && outs.names[params[node.param]]) {
+			return {output: params[node.param]};
+		}
+		return {expression: node};
+	}
+
+	// A set operation. Its rows have no source, so every name is a key of the output row.
+	function orderSet(node) {
+		if (node instanceof alasql.yy.Column) {
+			return {output: node.columnid};
+		}
+		return {expression: node};
+	}
+
+	// A grouped query. A grouped column of the select list is read under the name it has there,
+	// the one without an alias first. Any other name of the select list is that output column.
+	// A grouped column that the select list does not have is read from the group.
+	function orderGrouped(node, outs) {
+		const yy = alasql.yy;
+		if (!(node instanceof yy.Column)) return {expression: node};
+
+		const key = groupKey(node);
+		const grouped = outs.group
+			.filter(gp => gp && gp.columnid !== undefined && groupKey(gp) === key)
+			.pop();
+		const listed = outs.filter(
+			entry => !entry.star && entry.node instanceof yy.Column && groupKey(entry.node) === key
+		);
+		const projected = grouped && (listed.find(entry => !entry.node.as) || listed[0]);
+
+		if (projected) return {output: projected.node.as || projected.node.columnid};
+		if (outs.names[node.columnid]) return {output: node.columnid};
+		if (grouped) return {expression: grouped, group: grouped.nick};
+		return {expression: node};
+	}
+
 	/**
 	 * What an ORDER BY item refers to. These are the rules of 4.x, in the order 4.x applies them.
 	 * @param {object} item The yy.OrderExpression
 	 * @param {object[]} outs The output columns, from outputs()
 	 * @param {string} place 'plain', 'grouped' or 'set' (UNION, EXCEPT, INTERSECT)
-	 * @param {object} [params] The parameters the statement is compiled with
+	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
+	 *   resolves a parameter. In the other two places it has no effect (#3260)
 	 * @returns {object} One of
 	 *   {output: name}      the output column of that name
 	 *   {star: position}    the key at that position of an output row, counted from 0, for a
@@ -538,6 +582,7 @@ export default function install(alasql, internal) {
 	function order(item, outs, place, params) {
 		const yy = alasql.yy;
 		let node = item.expression;
+
 		if (node instanceof yy.NumValue) {
 			const n = node.value;
 			if (n < 1) {
@@ -554,45 +599,16 @@ export default function install(alasql, internal) {
 			if (entry.star) return {star: n - 1};
 			if (place === 'set') return entry.name !== undefined ? {output: entry.name} : {star: n - 1};
 			// In a plain and in a grouped query a number is the expression at that position of
-			// the select list, resolved like an item that is written out
+			// the select list, resolved like an item that is written out (#3261)
 			node = entry.node;
 		} else if (node instanceof yy.StringValue) {
 			// A quoted string is a name
 			node = new yy.Column({columnid: node.value});
 		}
-		// A parameter whose value names an output column is that column. The value is the one
-		// the statement is compiled with
-		if (node instanceof yy.ParamValue) {
-			return params && outs.names[params[node.param]]
-				? {output: params[node.param]}
-				: {expression: node};
-		}
-		const isColumn = node instanceof yy.Column;
-		if (place === 'set') {
-			// The rows of a set operation have no source: a name is a key of the output row
-			return isColumn ? {output: node.columnid} : {expression: node};
-		}
-		if (place === 'grouped') {
-			if (!isColumn) return {expression: node};
-			const key = groupKey(node);
-			const grouped = outs.group
-				.filter(gp => gp && gp.columnid !== undefined && groupKey(gp) === key)
-				.pop();
-			if (grouped) {
-				// A grouped column of the select list is read under the name it has there, the
-				// one without an alias first
-				const same = outs.filter(
-					entry => !entry.star && entry.node instanceof yy.Column && groupKey(entry.node) === key
-				);
-				const projected = same.find(entry => !entry.node.as) || same[0];
-				if (projected) return {output: projected.node.as || projected.node.columnid};
-			}
-			if (outs.names[node.columnid]) return {output: node.columnid};
-			return grouped ? {expression: grouped, group: grouped.nick} : {expression: node};
-		}
-		// A name of an output column is that column, also when it is written as source.column
-		if (isColumn && outs.names[node.columnid]) return {output: node.columnid};
-		return {expression: node};
+
+		if (place === 'set') return orderSet(node);
+		if (place === 'grouped') return orderGrouped(node, outs);
+		return orderPlain(node, outs, params);
 	}
 
 	internal.bind = {

@@ -71,7 +71,6 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 				['k', [3, 1, 2]],
 				['2', [3, 1, 2]],
 				["'k'", [3, 1, 2]],
-				['?', [3, 1, 2], ['k']],
 				['SUM(b) * -1', [2, 1, 3]],
 			]
 		);
@@ -96,13 +95,36 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 				['k', [2, 5, 3, 0, 1]],
 				['2', [2, 5, 3, 0, 1]],
 				["'k'", [2, 5, 3, 0, 1]],
-				['?', [2, 5, 3, 0, 1], ['k']],
 				['k * -1', [1, 0, 3, 5, 2]],
 			]
 		);
 	});
 
-	it('E) Set operation: positions and expressions over output columns (#3147)', function () {
+	it('E) A parameter has no effect in a grouped query and in a set operation (#3260)', function () {
+		const grouped = 'SELECT a, SUM(b) AS k FROM G GROUP BY a ORDER BY ?';
+		const set = 'SELECT a, b AS k FROM T UNION ALL SELECT a, b FROM U ORDER BY ?';
+		const res = [
+			alasql(grouped, ['k']),
+			alasql(grouped, ['a']),
+			alasql(set, ['k']),
+			alasql(set, ['a']),
+		];
+		const groups = [
+			{a: 2, k: 50},
+			{a: 1, k: 30},
+			{a: 3, k: 6},
+		];
+		const rows = [
+			{a: 2, k: 10},
+			{a: 1, k: 30},
+			{a: 3, k: 20},
+			{a: 5, k: 15},
+			{a: 0, k: 25},
+		];
+		assert.deepStrictEqual(res, [groups, groups, rows, rows]);
+	});
+
+	it('F) Set operation: positions and expressions over output columns (#3147)', function () {
 		const expected = key => [3, 2, 1].map(v => ({[key]: v}));
 		alasql('CREATE TABLE A (a INT); INSERT INTO A VALUES (1),(3)');
 		alasql('CREATE TABLE B (a INT); INSERT INTO B VALUES (2)');
@@ -115,7 +137,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		assert.deepStrictEqual(res, [expected('k'), expected('a + 0'), expected('a'), expected('a')]);
 	});
 
-	it('F) Set operation: a position counts in the first SELECT, also behind parentheses', function () {
+	it('G) Set operation: a position counts in the first SELECT, also behind parentheses', function () {
 		const sql =
 			'(SELECT a AS k, b FROM T ORDER BY b LIMIT 2) UNION ALL (SELECT a, b FROM U) ORDER BY 1 DESC';
 		assert.deepStrictEqual(alasql(sql), [
@@ -126,14 +148,14 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		]);
 	});
 
-	it('G) Set operation: a name that is no output column has no effect', function () {
+	it('H) Set operation: a name that is no output column has no effect', function () {
 		const sql = 'SELECT a FROM T UNION ALL SELECT a FROM U ORDER BY ';
 		const unsorted = [{a: 2}, {a: 1}, {a: 3}, {a: 5}, {a: 0}];
 		const res = [alasql(sql + 'nosuch DESC'), alasql(sql + 'T.b'), alasql(sql + 'COUNT(*)')];
 		assert.deepStrictEqual(res, [unsorted, unsorted, unsorted]);
 	});
 
-	it('H) SELECT * over a table', function () {
+	it('I) SELECT * over a table', function () {
 		const b = {1: 30, 2: 10, 3: 20};
 		check(
 			'SELECT *, a + b AS k FROM T',
@@ -151,7 +173,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		);
 	});
 
-	it('I) SELECT * over rows with different key orders', function () {
+	it('J) SELECT * over rows with different key orders', function () {
 		const b = {1: 30, 2: 10, 3: 20};
 		check(
 			'SELECT * FROM ?',
@@ -176,7 +198,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		);
 	});
 
-	it('J) SELECT * with a position sorts every row by the same column', function () {
+	it('K) SELECT * with a position sorts every row by the same column', function () {
 		const rows = [
 			{a: 2, b: 1},
 			{b: 5, a: 1},
@@ -189,7 +211,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		]);
 	});
 
-	it('K) The keys of * are those of the first row of each run', function () {
+	it('L) The keys of * are those of the first row of each run', function () {
 		const statement = alasql.compile('SELECT * FROM ? ORDER BY 1');
 		const res = [
 			statement([
@@ -217,7 +239,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		]);
 	});
 
-	it('L) Set operation with SELECT * over rows with different key orders', function () {
+	it('M) Set operation with SELECT * over rows with different key orders', function () {
 		const sql = 'SELECT * FROM ? UNION ALL SELECT * FROM ? ORDER BY 2 DESC';
 		assert.deepStrictEqual(alasql(sql, [mixed(), [{b: 15, a: 5}]]), [
 			{a: 1, b: 30},
@@ -227,7 +249,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		]);
 	});
 
-	it('M) A number outside the select list keeps its error', function () {
+	it('N) A number outside the select list keeps its error', function () {
 		const message = sql => {
 			try {
 				alasql(sql);
@@ -250,7 +272,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		]);
 	});
 
-	it('N) A precompiled statement sorts SELECT * by a position', function () {
+	it('O) A precompiled statement sorts SELECT * by a position', function () {
 		const statement = eval(compileToJS('SELECT * FROM ? ORDER BY 2 DESC'));
 		assert.deepStrictEqual(statement.call(alasql, [mixed()]), [
 			{b: 30, a: 1},
