@@ -1,3 +1,5 @@
+import {escapeq} from '../utils/helpers.js';
+
 // Keep the first row of each DISTINCT value, and so its sort keys, as SQLite does.
 // A Map, unlike an object, keeps integer-like keys in input order for a stable sort.
 export function distinctIndexes(rows, keyOf) {
@@ -26,15 +28,63 @@ export function sortRowsWith(rows, keys, compare, beside) {
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
+
+	// Does the expression read what the row of a set operation does not have: a column written
+	// as source.column, or an aggregate?
+	function readsBeyondRow(node) {
+		var found = false;
+		node.walk(function (n) {
+			if ((n instanceof yy.Column && n.tableid) || n instanceof yy.AggrValue) found = true;
+		});
+		return found;
+	}
+
+	/*
+		The function that makes the sort keys of one row, from what bind.order says each ORDER BY
+		item refers to. It is the same for a plain query, a grouped query and a set operation.
+		The function sees the source row (p) or the group (g), and the output row (r). The rows
+		of a set operation have no source: there an expression reads the output row, with the
+		names of its columns as columns.
+
+		A number that points into a * is the key at that position of an output row. The keys are
+		known here when every source of the query declares its columns. Else they are the keys of
+		the first output row of the run, kept on the run (this) and used for every row.
+	*/
+	function compileOrderKeys(resolved, outs, place, query) {
+		var names = false;
+		var keys = resolved.map(function (to) {
+			if (to.output !== undefined) return "r['" + escapeq(to.output) + "']";
+			if (to.star !== undefined) {
+				if (outs.keys) {
+					return to.star < outs.keys.length
+						? "r['" + escapeq(outs.keys[to.star]) + "']"
+						: 'undefined';
+				}
+				names = true;
+				return 'r[n[' + to.star + ']]';
+			}
+			if (to.group !== undefined) return "g['" + to.group + "']";
+			if (place === 'grouped') return to.expression.toJS('g', '');
+			if (place === 'set') {
+				// The row of a set operation has no source and no group. An expression that reads
+				// one has no value, and the item no effect
+				return readsBeyondRow(to.expression) ? 'undefined' : to.expression.toJS('r', '');
+			}
+			return to.expression.toJS('p', query.defaultTableid, query.columnScope);
+		});
+		// Carry the row in the last slot to avoid a second allocation per sort entry.
+		keys.push('r');
+		return new Function(
+			(place === 'grouped' ? 'g' : 'p') + ',r,params,alasql',
+			'var y;' +
+				(names ? 'var n=this.ordernames||(this.ordernames=Object.keys(r));' : '') +
+				'return [' +
+				keys.join(',') +
+				']'
+		);
+	}
+
 	yy.Select.prototype.compileOrder = function (query, params) {
-		var self = this;
-		self.orderColumns = [];
-		// A position counts in the columns of the first SELECT, also when the head of
-		// (part) UNION ... reads that SELECT as its source
-		var columns = self.columns;
-		for (var select = self; select.parenthesised; select = select.from[0]) {
-			columns = select.from[0].columns;
-		}
 		if (this.order) {
 			//			console.log(990, this.order);
 			if (
@@ -61,48 +111,18 @@ export default function install(alasql, internal) {
 				};
 			}
 
+			// In a set operation ORDER BY reads the combined rows, after the operation
+			var place =
+				this.union || this.unionall || this.except || this.intersect
+					? 'set'
+					: this.group || query.selectGroup.length > 0
+						? 'grouped'
+						: 'plain';
+			var outs = internal.bind.outputs(this, query);
+			var resolved = [];
 			var items = [];
 			this.order.forEach(function (ord) {
-				// console.log(ord instanceof yy.Expression);
-				// console.log(ord.toJS('a',''));
-				// console.log(ord.expression instanceof yy.Column);
-
-				if (ord.expression instanceof yy.NumValue) {
-					// Validate that column number is at least 1
-					if (ord.expression.value < 1) {
-						throw new Error(
-							`Invalid column number ${ord.expression.value}. Column numbers must be at least 1.`
-						);
-					}
-
-					var v = columns[ord.expression.value - 1];
-					// Check if we're dealing with SELECT * case
-					var hasWildcard =
-						columns.length === 1 && columns[0] instanceof yy.Column && columns[0].columnid === '*';
-
-					if (hasWildcard) {
-						// With SELECT *, use positional ordering (resolved at runtime)
-						// Skip validation as we don't know the column count at compile time
-						v = {_useColumnIndex: true, columnIndex: ord.expression.value - 1};
-					} else {
-						// With explicit columns, validate the column number
-						if (ord.expression.value > columns.length) {
-							throw new Error(
-								`You are trying to order by column number ${ord.expression.value} but you have only selected ${columns.length} columns.`
-							);
-						}
-						// Also check if the resolved column is a wildcard (shouldn't happen but be safe)
-						if (v instanceof yy.Column && v.columnid === '*') {
-							v = {_useColumnIndex: true, columnIndex: ord.expression.value - 1};
-						}
-					}
-				} else if (ord.expression instanceof yy.StringValue) {
-					// Treat quoted strings in ORDER BY as column references
-					var v = new yy.Column({columnid: ord.expression.value});
-				} else {
-					var v = ord.expression;
-				}
-				self.orderColumns.push(v);
+				resolved.push(internal.bind.order(ord, outs, place, params));
 
 				// Date conversion - get columnid based on expression type
 				var valueOf = false;
@@ -141,7 +161,11 @@ export default function install(alasql, internal) {
 				return side + '[' + i + ']';
 			});
 			query.orderfns = s;
-			return new Function('a,b', 'var y;' + s);
+			var orderfn = new Function('a,b', 'var y;' + s);
+			var keysfn = compileOrderKeys(resolved, outs, place, query);
+			if (place === 'set') query.setorderkeysfn = keysfn;
+			else query.orderkeysfn = keysfn;
+			return orderfn;
 		}
 	};
 }

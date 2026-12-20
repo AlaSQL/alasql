@@ -261,35 +261,14 @@ export default function install(alasql, internal) {
 							query.sources[0].alias +
 							"'],p,params,alasql);";
 					} else if (col.tableid) {
-						//Copy all, of every source the query calls by that name: tables of one name from
-						// different databases are more than one (#2604)
-						var named = query.columnScope.sources
-							.filter(s => s.name === col.tableid)
-							.map(s => s.alias)
-							.filter((alias, i, list) => list.indexOf(alias) === i);
-						var ret = compileSelectStar(query, named.length ? named : [col.tableid], false);
+						//Copy all, of every source the query calls by that name
+						var ret = compileSelectStar(query, internal.bind.starSources(col, query), false);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
 						sp += ret.sp;
 					} else {
-						//					console.log('aliases', query.aliases);
-						var aliases = Object.keys(query.aliases);
-						// APPLY sources are not registered in query.aliases, but their columns belong to *.
-						// Each goes right after the source before it, so a later JOIN still wins a shared name.
-						query.sources.forEach(function (source, i) {
-							if (source.applyselect && source.alias && aliases.indexOf(source.alias) === -1) {
-								var at = 0;
-								for (var j = i - 1; j >= 0; j--) {
-									var k = aliases.indexOf(query.sources[j].alias);
-									if (k !== -1) {
-										at = k + 1;
-										break;
-									}
-								}
-								aliases.splice(at, 0, source.alias);
-							}
-						});
+						var aliases = internal.bind.starSources(col, query);
 						var ret = compileSelectStar(query, aliases, true); //query.aliases[alias].tableid);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
@@ -600,41 +579,8 @@ export default function install(alasql, internal) {
 		//console.log(42,753,query.xcolumns, query.selectColumns);
 	};
 
-	// In a set operation ORDER BY reads the combined rows, after the operation.
-	function hasOrderKeys(select) {
-		return (
-			select.orderColumns &&
-			select.orderColumns.length &&
-			!select.union &&
-			!select.unionall &&
-			!select.except &&
-			!select.intersect
-		);
-	}
-
-	// The key function sees the source row (p) or group (g) and the projected row (r).
-	function compileOrderKeys(source, columns, read) {
-		const keys = columns.map(v =>
-			v._useColumnIndex !== undefined ? 'r[Object.keys(r)[' + v.columnIndex + ']]' : read(v)
-		);
-		// Carry the row in the last slot to avoid a second allocation per sort entry.
-		keys.push('r');
-		return new Function(source + ',r,params,alasql', 'var y;return [' + keys.join(',') + ']');
-	}
-
 	yy.Select.prototype.compileSelect2 = function (query, params) {
 		var s = query.selectfns;
-		if (hasOrderKeys(this)) {
-			query.orderkeysfn = compileOrderKeys('p', this.orderColumns, function (v) {
-				if (v instanceof yy.Column && query.xcolumns[v.columnid]) {
-					return "r['" + escapeq(v.columnid) + "']";
-				}
-				if (v instanceof yy.ParamValue && query.xcolumns[params[v.param]]) {
-					return "r['" + escapeq(params[v.param]) + "']";
-				}
-				return v.toJS('p', query.defaultTableid, query.columnScope);
-			});
-		}
 		// Like ORDER BY, a name or number refers to an output column, anything else to the source row
 		if (this.distinctOn) {
 			var exprs = this.distinctOn.map(function (e) {
@@ -867,45 +813,12 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileSelectGroup2 = function (query) {
 		var self = this;
 		var s = query.selectgfns;
-		var hasOrderColumns = hasOrderKeys(this);
-		var needsOrderColumnMaps =
-			hasOrderColumns &&
-			this.orderColumns.some(function (col) {
-				return col instanceof yy.Column;
-			});
-
 		// Create a lookup map for GROUP BY columns to optimize performance
 		var groupColMap = {};
-		var groupProjectedColumnMap = {};
-		var projectedSelectColumnMap = {};
 		if (self.group) {
 			self.group.forEach(function (gp) {
 				var key = (gp.tableid || '') + '\t' + gp.columnid;
 				groupColMap[key] = gp;
-			});
-			if (needsOrderColumnMaps) {
-				self.columns.forEach(function (col) {
-					if (col instanceof yy.Column) {
-						var key = (col.tableid || '') + '\t' + col.columnid;
-						if (groupColMap[key]) {
-							if (!col.as) {
-								groupProjectedColumnMap[key] = col.columnid;
-							} else if (!groupProjectedColumnMap[key]) {
-								groupProjectedColumnMap[key] = col.as;
-							}
-						}
-					}
-				});
-			}
-		}
-		if (needsOrderColumnMaps) {
-			self.columns.forEach(function (col) {
-				if (!(col instanceof yy.Column && col.columnid === '*')) {
-					var projectedSelectKey = col.as || (col instanceof yy.Column ? col.columnid : col.nick);
-					if (projectedSelectKey) {
-						projectedSelectColumnMap[projectedSelectKey] = true;
-					}
-				}
 			});
 		}
 
@@ -941,21 +854,6 @@ export default function install(alasql, internal) {
 			}
 		});
 
-		if (hasOrderColumns) {
-			query.orderkeysfn = compileOrderKeys('g', this.orderColumns, function (v) {
-				var groupKey = (v.tableid || '') + '\t' + v.columnid;
-				if (v instanceof yy.Column && groupProjectedColumnMap[groupKey]) {
-					return "r['" + escapeq(groupProjectedColumnMap[groupKey]) + "']";
-				}
-				if (v instanceof yy.Column && projectedSelectColumnMap[v.columnid]) {
-					return "r['" + escapeq(v.columnid) + "']";
-				}
-				if (v instanceof yy.Column && groupColMap[groupKey]) {
-					return "g['" + groupColMap[groupKey].nick + "']";
-				}
-				return v.toJS('g', '');
-			});
-		}
 		//console.log(425,s);
 		//	console.log('selectg:',s);
 		return new Function('g,params,alasql', 'var y;' + s + 'return r');

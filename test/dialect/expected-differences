@@ -775,17 +775,17 @@ SELECT id, num FROM o UNION SELECT id, num FROM o2 ORDER BY 2 COLLATE NOCASE, id
   why: Not reviewed yet.
 
 SELECT id, num FROM o UNION SELECT id, num FROM o2 ORDER BY 0 - num, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined], [8, 7], [9, -2]]
+  alasql: [[1, 10], [8, 7], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2], [9, -2]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, num FROM o UNION SELECT id, num FROM o2 ORDER BY 0 - num DESC, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined], [8, 7], [9, -2]]
+  alasql: [[2, -2], [9, -2], [3, 0], [4, undefined], [7, undefined], [5, 3], [6, 3], [8, 7], [1, 10]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, num FROM o UNION SELECT id, num FROM o2 ORDER BY 0 - num COLLATE NOCASE, id
-  alasql: [[1, 10], [2, -2], [3, 0], [4, undefined], [5, 3], [6, 3], [7, undefined], [8, 7], [9, -2]]
+  alasql: [[1, 10], [8, 7], [5, 3], [6, 3], [3, 0], [4, undefined], [7, undefined], [2, -2], [9, -2]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
@@ -825,17 +825,17 @@ SELECT txt, COUNT(*) FROM o GROUP BY txt ORDER BY LOWER(txt) NULLS FIRST
   why: Not reviewed yet.
 
 SELECT id, txt FROM o UNION SELECT id, txt FROM o2 ORDER BY LOWER(txt), id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined], [8, "c"], [9, "b"]]
+  alasql: [[4, undefined], [7, undefined], [5, "10"], [3, "a"], [6, "A"], [1, "b"], [2, "B"], [9, "b"], [8, "c"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, txt FROM o UNION SELECT id, txt FROM o2 ORDER BY LOWER(txt) DESC, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined], [8, "c"], [9, "b"]]
+  alasql: [[8, "c"], [1, "b"], [2, "B"], [9, "b"], [3, "a"], [6, "A"], [5, "10"], [4, undefined], [7, undefined]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, txt FROM o UNION SELECT id, txt FROM o2 ORDER BY LOWER(txt) COLLATE NOCASE, id
-  alasql: [[1, "b"], [2, "B"], [3, "a"], [4, undefined], [5, "10"], [6, "A"], [7, undefined], [8, "c"], [9, "b"]]
+  alasql: [[4, undefined], [7, undefined], [5, "10"], [3, "a"], [6, "A"], [1, "b"], [2, "B"], [9, "b"], [8, "c"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
@@ -850,17 +850,17 @@ SELECT id, d FROM o ORDER BY ? DESC, id  params: ["d"]
   why: Not reviewed yet.
 
 SELECT id, d FROM o UNION SELECT id, d FROM o2 ORDER BY SUBSTR(d, 6), id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined], [8, "2025-01-01"], [9, "2023-12-31"]]
+  alasql: [[4, undefined], [7, undefined], [8, "2025-01-01"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"], [6, "2022-06-30"], [2, "2023-12-31"], [9, "2023-12-31"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, d FROM o UNION SELECT id, d FROM o2 ORDER BY SUBSTR(d, 6) DESC, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined], [8, "2025-01-01"], [9, "2023-12-31"]]
+  alasql: [[2, "2023-12-31"], [9, "2023-12-31"], [6, "2022-06-30"], [1, "2024-03-01"], [3, "2024-01-15"], [5, "2024-01-02"], [8, "2025-01-01"], [4, undefined], [7, undefined]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, d FROM o UNION SELECT id, d FROM o2 ORDER BY SUBSTR(d, 6) COLLATE NOCASE, id
-  alasql: [[1, "2024-03-01"], [2, "2023-12-31"], [3, "2024-01-15"], [4, undefined], [5, "2024-01-02"], [6, "2022-06-30"], [7, undefined], [8, "2025-01-01"], [9, "2023-12-31"]]
+  alasql: [[4, undefined], [7, undefined], [8, "2025-01-01"], [5, "2024-01-02"], [3, "2024-01-15"], [1, "2024-03-01"], [6, "2022-06-30"], [2, "2023-12-31"], [9, "2023-12-31"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
@@ -1190,17 +1190,17 @@ SELECT id, mix FROM o UNION SELECT id, mix FROM o2 ORDER BY 2 COLLATE NOCASE, id
   why: Not reviewed yet.
 
 SELECT id, mix FROM o UNION SELECT id, mix FROM o2 ORDER BY mix || '', id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined], [8, "c"], [9, 1]]
+  alasql: [[4, undefined], [7, undefined], [9, 1], [1, 10], [5, 2.5], [2, "9"], [6, "B"], [3, "a"], [8, "c"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, mix FROM o UNION SELECT id, mix FROM o2 ORDER BY mix || '' DESC, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined], [8, "c"], [9, 1]]
+  alasql: [[8, "c"], [3, "a"], [6, "B"], [2, "9"], [5, 2.5], [1, 10], [9, 1], [4, undefined], [7, undefined]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 
 SELECT id, mix FROM o UNION SELECT id, mix FROM o2 ORDER BY mix || '' COLLATE NOCASE, id
-  alasql: [[1, 10], [2, "9"], [3, "a"], [4, undefined], [5, 2.5], [6, "B"], [7, undefined], [8, "c"], [9, 1]]
+  alasql: [[4, undefined], [7, undefined], [9, 1], [1, 10], [5, 2.5], [2, "9"], [3, "a"], [6, "B"], [8, "c"]]
   sqlite: error: 1st ORDER BY term does not match any column in the result set
   why: Not reviewed yet.
 

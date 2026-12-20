@@ -42,6 +42,8 @@ export function compileToJS(sql, databaseid) {
 		const orderfn = ${orderfnStr};
 		const orderkeysfn = ${orderkeysfnStr};
 		const orderkeys = orderkeysfn ? [] : undefined;
+		// The key function keeps the keys of the first row of the run here, for ORDER BY 1 with *
+		const run = {};
 		const removeKeys = ${JSON.stringify(query.removeKeys || [])};
 		const distinct = ${JSON.stringify(query.distinct)};
 		const fixedLimit = ${JSON.stringify(query.limit)};
@@ -74,7 +76,7 @@ export function compileToJS(sql, databaseid) {
 			if (!wherefn || wherefn(p, params, alasql)) {
 				const row = selectfn ? selectfn(p, params, alasql) : data[i];
 				result.push(row);
-				if (orderkeysfn) orderkeys.push(orderkeysfn(p, row, params, alasql));
+				if (orderkeysfn) orderkeys.push(orderkeysfn.call(run, p, row, params, alasql));
 			}
 		}
 		
