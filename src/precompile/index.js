@@ -23,7 +23,11 @@ export function compileToJS(sql, databaseid) {
 	const selectfnStr = query.selectfn ? query.selectfn.toString() : 'null';
 	const wherefnStr = query.wherefn ? query.wherefn.toString() : 'null';
 	const orderfnStr = query.orderfn ? query.orderfn.toString() : 'null';
-	const orderkeysfnStr = query.orderkeysfn ? query.orderkeysfn.toString() : 'null';
+	// A grouped query is not grouped here: its rows are the source rows, and its key function
+	// reads the source row where it would read the group
+	const orderkeysfn =
+		query.group && query.group.orderkeysOfRow ? query.group.orderkeysOfRow() : query.orderkeysfn;
+	const orderkeysfnStr = orderkeysfn ? orderkeysfn.toString() : 'null';
 
 	// Extract source information for data fetching
 	const sources = query.sources || [];

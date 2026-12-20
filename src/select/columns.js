@@ -47,7 +47,7 @@ export default function install(alasql, internal) {
 	// In the select list of a grouped query. The 4.x rule of this place: a name two tables define
 	// is read from the first table of FROM (#2928), and the lookup is told to do the same.
 	function groupColumnJS(col, query) {
-		var context = '(this.groupSources.get(g) || g)';
+		var context = 'g.row';
 		var tableid = query.defaultTableid;
 		return columnJS(
 			col,
@@ -60,6 +60,8 @@ export default function install(alasql, internal) {
 			query.columnScope
 		);
 	}
+
+	internal.groupRowJS = groupColumnJS;
 
 	/*
 //
@@ -718,144 +720,67 @@ export default function install(alasql, internal) {
 		}
 	};
 
+	// The code that makes the output row of a group
 	yy.Select.prototype.compileSelectGroup1 = function (query) {
 		var self = this;
+		var group = internal.group;
+		var plan = (query.group = group.plan(self, query));
+		var isStar = function (col) {
+			return col instanceof yy.Column && col.columnid === '*';
+		};
 		var s = 'var r = {};';
+		// the names an output row can have, beside those of a *
+		plan.outputs = Object.create(null);
 
 		self.columns.forEach(function (col) {
-			//		console.log(col);
-			if (col instanceof yy.Column && col.columnid === '*') {
-				//			s += 'for(var k in g){r[k]=g[k]};';
-				//			s += 'for(var k in this.query.groupColumns){r[k]=g[this.query.groupColumns[k]]};';
-
-				s += 'for(var k in g) {' + setOwnJS('r', 'k', 'g[k]') + '};';
-				return '';
-
-				//			console.log(query);
-			} else {
-				// var colas = col.as;
-				var colas = col.as;
-				if (colas === undefined) {
-					if (col instanceof yy.Column) {
-						colas = escapeq(col.columnid);
-					} else {
-						colas = col.nick;
-					}
-				}
-				query.groupColumns[colas] = col.nick;
-
-				/*/*			if(typeof colas == 'undefined') {
-				if(col instanceof yy.Column) {
-					colas = col.columnid;
+			if (isStar(col)) {
+				s += group.rules4x.starJS(plan);
+				return;
+			}
+			var colas = col.as;
+			if (colas === undefined) {
+				if (col instanceof yy.Column) {
+					colas = escapeq(col.columnid);
 				} else {
-					colas = col.toString();
-					for(var i=0;i<idx;i++) {
-						if(colas == self.columns[i].as) {
-							colas = self.columns[i].as+':'+idx;
-							break;
-						}
-					}
-					col.as = colas;
+					colas = col.nick;
 				}
 			}
-*/
-				//			if(col.as) {
-				// an alias is escaped here, a nick and the name of a column already are
-				s += "r['" + (col.as !== undefined ? escapeq(colas) : colas) + "']=";
-				//			// } else {
-				//			// 	s += 'r[\''+escapeq()+'\']=';
-				//			// };
-				//			// s += ';';
-				//			console.log(col);//,col.toJS('g',''));
+			query.groupColumns[colas] = col.nick;
 
-				if (col instanceof yy.Column) {
-					s += n2u(groupColumnJS(col, query)) + ';';
-				} else {
-					s += n2u(col.toJS('g', '')) + ';';
-				}
-				/*/*
-			s += 'g[\''+col.nick+'\'];';
+			// an alias is escaped here, a nick and the name of a column already are
+			s += "r['" + (col.as !== undefined ? escapeq(colas) : colas) + "']=";
+			plan.outputs[col.as !== undefined ? colas : group.unescapeq(colas)] = true;
+			if (col instanceof yy.Column) {
+				s += n2u(groupColumnJS(col, query)) + ';';
+			} else {
+				s += n2u(group.rewrite(col, query, 'select').toJS('g', '')) + ';';
+			}
 
-* /
-			// if(col instanceof yy.Column) {
-			// 	s += 'g[\''+col.columnid+'\'];';
-			// } else {
-//				s += 'g[\''+col.toString()+'\'];';
-
-//				console.log(col);
-				// var kg = col.toJS('g','')+';';
-				// for(var i=0;i<query.removeKeys.length;i++) {
-				// 	// THis part should be intellectual
-				// 	if(query.removeKeys[i] == colas) {
-				// s += 'g[\''+colas+'\'];';
-				// 		break;
-				// 	}
-				// };
-				// s += kg;
-//				console.log(s);
-			// }
-//			s += col.toJS('g','')+';';
-*/
-				//console.log(colas,query.removeKeys);
-				for (var i = 0; i < query.removeKeys.length; i++) {
-					// THis part should be intellectual
-					if (query.removeKeys[i] === colas) {
-						query.removeKeys.splice(i, 1);
-						break;
-					}
+			for (var i = 0; i < query.removeKeys.length; i++) {
+				// THis part should be intellectual
+				if (query.removeKeys[i] === colas) {
+					query.removeKeys.splice(i, 1);
+					break;
 				}
 			}
 		});
-		// return new Function('g,params,alasql',s+'return r');
+
+		// 4.x: an item that is a GROUP BY item is written once more, from its key. The first
+		// write stays, as a function in the item can have an effect (rules4x.selectKey)
+		self.columns.forEach(function (col) {
+			if (isStar(col)) return;
+			var name = group.rules4x.selectKey(col, self, plan);
+			if (name === undefined) return;
+			s += "r['" + (col.as ? escapeq(col.as) : col.nick) + "']=" + group.nameJS(plan, name) + ';';
+			plan.outputs[col.as ? col.as : group.unescapeq(col.nick)] = true;
+		});
 		return s;
 	};
 
 	yy.Select.prototype.compileSelectGroup2 = function (query) {
-		var self = this;
-		var s = query.selectgfns;
-		// Create a lookup map for GROUP BY columns to optimize performance
-		var groupColMap = {};
-		if (self.group) {
-			self.group.forEach(function (gp) {
-				var key = (gp.tableid || '') + '\t' + gp.columnid;
-				groupColMap[key] = gp;
-			});
-		}
-
-		self.columns.forEach(function (col) {
-			//			 console.log(col);
-			// Skip SELECT * columns as they are handled differently
-			if (col instanceof yy.Column && col.columnid === '*') {
-				return;
-			}
-			// Check if this column is part of GROUP BY
-			// For columns with renamed nicks (e.g., 'x:1'), we need to check the original columnid
-			var groupCol = null;
-			if (col instanceof yy.Column && self.group) {
-				var key = (col.tableid || '') + '\t' + col.columnid;
-				groupCol = groupColMap[key];
-			}
-			// An expression is in GROUP BY when a grouped expression is the same expression, however
-			// either is written: (a+1) is a+1 (#2721)
-			var groupKey = null;
-			if (!groupCol && !(col instanceof yy.Column) && col instanceof yy.Node) {
-				groupKey = query.groupKeys.find(function (gk) {
-					return gk.node.equals(col);
-				});
-			}
-			var isInGroup =
-				(groupCol !== null && groupCol !== undefined) ||
-				!!groupKey ||
-				(col instanceof yy.Column && query.ingroup.indexOf(col.nick) > -1);
-			if (isInGroup) {
-				// For columns in GROUP BY, use the GROUP BY column's nick if available
-				var groupNick = (groupCol && groupCol.nick) || (groupKey && groupKey.key) || col.nick;
-				s += "r['" + (col.as ? escapeq(col.as) : col.nick) + "']=g['" + groupNick + "'];";
-			}
-		});
-
-		//console.log(425,s);
-		//	console.log('selectg:',s);
+		var plan = query.group;
+		plan.hide = internal.group.rules4x.hidesAliased(plan, query.groupColumns, plan.outputs);
+		var s = plan.prelude + query.selectgfns;
 		return new Function('g,params,alasql', 'var y;' + s + 'return r');
 	};
 

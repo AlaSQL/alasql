@@ -63,8 +63,10 @@ export default function install(alasql, internal) {
 				names = true;
 				return 'r[n[' + to.star + ']]';
 			}
-			if (to.group !== undefined) return "g['" + to.group + "']";
-			if (place === 'grouped') return to.expression.toJS('g', '');
+			if (to.group !== undefined) return internal.group.nameJS(query.group, to.group);
+			if (place === 'grouped') {
+				return internal.group.rewrite(to.expression, query, 'order').toJS('g', '');
+			}
 			if (place === 'set') {
 				// The row of a set operation has no source and no group. An expression that reads
 				// one has no value, and the item no effect
@@ -77,6 +79,7 @@ export default function install(alasql, internal) {
 		return new Function(
 			(place === 'grouped' ? 'g' : 'p') + ',r,params,alasql',
 			'var y;' +
+				(place === 'grouped' ? query.group.prelude : '') +
 				(names ? 'var n=this.ordernames||(this.ordernames=Object.keys(r));' : '') +
 				'return [' +
 				keys.join(',') +
@@ -165,6 +168,14 @@ export default function install(alasql, internal) {
 			var keysfn = compileOrderKeys(resolved, outs, place, query);
 			if (place === 'set') query.setorderkeysfn = keysfn;
 			else query.orderkeysfn = keysfn;
+			if (place === 'grouped') {
+				// for compileToJS, which sorts source rows with these keys (group.byName)
+				query.group.orderkeysOfRow = function () {
+					return internal.group.byName(query.group, function () {
+						return compileOrderKeys(resolved, outs, place, query);
+					});
+				};
+			}
 			return orderfn;
 		}
 	};

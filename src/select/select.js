@@ -165,7 +165,7 @@ export default function install(alasql, internal) {
 	 Select statement in expression
 	 */
 		toJS(context) {
-			let outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
+			let outerContext = context === 'g' ? 'g.row' : context;
 			return `this.queriesfn[${this.queriesidx}].get(this.ctx, ${outerContext})`;
 		}
 
@@ -257,7 +257,6 @@ export default function install(alasql, internal) {
 
 			// Array with columns to be removed
 			query.removeKeys = [];
-			query.aggrKeys = [];
 
 			query.explain = this.explain; // Explain
 			query.explaination = [];
@@ -719,7 +718,6 @@ export default function install(alasql, internal) {
 			selectGroup: q.selectGroup,
 			groupColumns: q.groupColumns,
 			removeKeys: q.removeKeys,
-			aggrKeys: q.aggrKeys,
 			explain: q.explain,
 			explaination: q.explaination,
 			explid: q.explid,
@@ -742,16 +740,13 @@ export default function install(alasql, internal) {
 			wherefn: q.wherefn,
 			intoObject: q.intoObject,
 			selectfns: q.selectfns,
-			groupSources: q.groupSources,
 			wherefns: q.wherefns,
 			joinsorted: q.joinsorted,
-			groupKeys: q.groupKeys,
+			group: q.group,
 			ixsources: q.ixsources,
 			selectfn: q.selectfn,
-			allgroups: q.allgroups,
 			removeLikeKeys: q.removeLikeKeys,
 			distinct: q.distinct,
-			ingroup: q.ingroup,
 			orderfns: q.orderfns,
 			distinctOn: q.distinctOn,
 			groupfn: q.groupfn,
@@ -831,8 +826,6 @@ export default function install(alasql, internal) {
 		run.removeKeys = compiled.removeKeys.slice();
 		run.columns = compiled.columns.slice();
 		run.explaination = compiled.explaination.slice();
-		// The outer row of each group, for a subquery in HAVING or in the select list
-		if (compiled.groupSources) run.groupSources = new WeakMap();
 		// By name, as Object.assign costs a correlated subquery, which runs per outer row (#3164)
 		if (state) {
 			if (state.modifier !== undefined) run.modifier = state.modifier;

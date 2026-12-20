@@ -201,77 +201,24 @@ export default function install(alasql, internal) {
 		// If grouping, then filter groups with HAVING function
 		if (query.groupfn) {
 			query.data = [];
-			if (query.groups.length === 0 && query.allgroups.length === 0) {
-				var g = {};
-				if (query.selectGroup.length > 0) {
-					query.selectGroup.forEach(function (sg) {
-						if (
-							sg.aggregatorid == 'COUNT' ||
-							sg.aggregatorid == 'SUM' ||
-							sg.aggregatorid == 'TOTAL'
-						) {
-							g[sg.nick] = 0;
-						} else {
-							g[sg.nick] = undefined;
-						}
-					});
-				}
-				query.groups = [g];
+			var plan = query.group;
+			if (query.groups.length === 0 && plan.items.length === 0) {
+				query.groups = [internal.group.empty(plan)];
 			}
-
-			if (query.aggrKeys.length > 0) {
-				var gfns = '';
-				query.aggrKeys.forEach(function (col) {
-					// For multi-column aggregates, pass undefined for each column parameter
-					var undefinedArgs = '';
-					if (col.args && col.args.length > 1) {
-						// Multi-column: pass undefined for each argument, then accumulator, then stage
-						undefinedArgs = Array(col.args.length).fill('undefined').join(',') + ',';
-					} else {
-						// Single column: pass undefined, accumulator, stage
-						undefinedArgs = 'undefined,';
-					}
-					gfns += `
-				g[${JSON.stringify(col.nick)}] = alasql.aggr[${JSON.stringify(
-					col.funcid
-				)}](${undefinedArgs}g[${JSON.stringify(col.nick)}],3); `;
-				});
-				var gfn = new Function('g,params,alasql', 'var y;' + gfns);
-			}
+			// 4.x: SELECT * shows an aggregate under its text beside its alias, and hides it again
+			var hide = plan.hide ? internal.group.rules4x.hideAliased : undefined;
 
 			for (var i = 0, ilen = query.groups.length; i < ilen; i++) {
 				var g = query.groups[i];
 
-				if (gfn) gfn(g, query.params, alasql);
+				if (plan.finishfn) plan.finishfn(g, query.params, alasql);
 
 				if (!query.havingfn || query.havingfn(g, query.params, alasql)) {
 					var d = query.selectgfn(g, query.params, alasql);
 					if (query.orderkeysfn) {
 						query.orderkeys.push(query.orderkeysfn(g, d, query.params, alasql));
 					}
-
-					for (const key in query.groupColumns) {
-						// only remove columns where the alias is also not a column in the result
-						// and no other alias in the result also points to the same nick
-						if (
-							query.groupColumns[key] !== key &&
-							d[query.groupColumns[key]] &&
-							!query.groupColumns[query.groupColumns[key]]
-						) {
-							// Check if any other key in the result also maps to this nick
-							var nick = query.groupColumns[key];
-							var otherAliasExists = false;
-							for (const otherKey in query.groupColumns) {
-								if (otherKey !== key && query.groupColumns[otherKey] === nick && d[otherKey]) {
-									otherAliasExists = true;
-									break;
-								}
-							}
-							if (!otherAliasExists) {
-								delete d[query.groupColumns[key]];
-							}
-						}
-					}
+					if (hide) hide(d, query.groupColumns);
 					query.data.push(d);
 				}
 			}
