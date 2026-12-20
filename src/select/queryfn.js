@@ -1,4 +1,4 @@
-import {distinctIndexes, sortRows} from './orderby.js';
+import {distinctIndexes, sortRows, sortRowsWith} from './orderby.js';
 import {cloneDeep, hash} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -118,6 +118,7 @@ export default function install(alasql, internal) {
 		// Prepare variables
 		query.data = [];
 		if (query.orderkeysfn) query.orderkeys = [];
+		if (query.distinctonfn) query.distinctonkeys = [];
 		query.xgroups = Object.create(null);
 		query.groups = [];
 
@@ -183,6 +184,9 @@ export default function install(alasql, internal) {
 				} else {
 					const result = query.selectfn(row.scope, query.params, alasql);
 					query.data.push(result);
+					if (query.distinctonfn) {
+						query.distinctonkeys.push(query.distinctonfn(row.scope, result, query.params, alasql));
+					}
 					if (query.orderkeysfn) {
 						query.orderkeys.push(query.orderkeysfn(row.scope, result, query.params, alasql));
 					}
@@ -383,7 +387,13 @@ export default function install(alasql, internal) {
 			) {
 				query.orderkeys = setOrderKeys(query);
 			}
-			query.data = sortRows(query.data, query.orderkeys, query.orderfn);
+			if (query.distinctonkeys) {
+				var sorted = sortRowsWith(query.data, query.orderkeys, query.orderfn, query.distinctonkeys);
+				query.data = sorted.rows;
+				query.distinctonkeys = sorted.beside;
+			} else {
+				query.data = sortRows(query.data, query.orderkeys, query.orderfn);
+			}
 			if (query.explain) {
 				query.explaination.push({
 					explid: query.explid++,
@@ -394,13 +404,8 @@ export default function install(alasql, internal) {
 		}
 
 		// DISTINCT ON: after ordering, keep the first row of each key
-		if (query.distinctOn) {
-			var seen = new Set();
-			query.data = query.data.filter(function (r) {
-				if (seen.has(r['$$distinctOn'])) return false;
-				seen.add(r['$$distinctOn']);
-				return true;
-			});
+		if (query.distinctonkeys) {
+			query.data = distinctIndexes(query.distinctonkeys, key => key).map(i => query.data[i]);
 		}
 
 		// Reduce to limit and offset

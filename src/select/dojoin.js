@@ -22,6 +22,9 @@ export default function install(alasql, internal) {
 				} else {
 					const row = query.selectfn(scope, query.params, alasql);
 					query.data.push(row);
+					if (query.distinctonfn) {
+						query.distinctonkeys.push(query.distinctonfn(scope, row, query.params, alasql));
+					}
 					if (query.orderkeysfn) {
 						query.orderkeys.push(query.orderkeysfn(scope, row, query.params, alasql));
 					}

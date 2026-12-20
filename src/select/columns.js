@@ -638,12 +638,17 @@ export default function install(alasql, internal) {
 		// Like ORDER BY, a name or number refers to an output column, anything else to the source row
 		if (this.distinctOn) {
 			var exprs = this.distinctOn.map(function (e) {
-				if (e instanceof yy.Column && query.xcolumns[e.columnid]) return "r['" + e.columnid + "']";
+				if (e instanceof yy.Column && query.xcolumns[e.columnid]) {
+					return "r['" + escapeq(e.columnid) + "']";
+				}
 				if (e instanceof yy.NumValue) return 'r[Object.keys(r)[' + (e.value - 1) + ']]';
 				return e.toJS('p', query.defaultTableid, query.columnScope);
 			});
-			s += "r['$$distinctOn']=JSON.stringify([" + exprs.join(',') + ']);';
-			query.removeKeys.push('$$distinctOn');
+			// The key of a row is kept beside the rows, as the sort keys are (#3162)
+			query.distinctonfn = new Function(
+				'p,r,params,alasql',
+				'var y;return JSON.stringify([' + exprs.join(',') + '])'
+			);
 		}
 		return new Function('p,params,alasql', 'var y;' + s + 'return r');
 	};

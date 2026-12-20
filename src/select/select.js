@@ -759,6 +759,7 @@ export default function install(alasql, internal) {
 			groupfn: q.groupfn,
 			orderfn: q.orderfn,
 			orderkeysfn: q.orderkeysfn,
+			distinctonfn: q.distinctonfn,
 			percent: q.percent,
 			orderColumns: q.orderColumns,
 			selectgfn: q.selectgfn,
