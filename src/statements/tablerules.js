@@ -6,23 +6,28 @@
 	in the index of the key, table.uniqs[key.hh].
 */
 
-// What the key indexes of a table describe: the array of rows and how long it was
+// The array of rows that the key indexes of a table were built from
 const indexed = new WeakMap();
 
 const noKeys = [];
 
-// Rows can arrive behind the rules: table.data is replaced, or rows are pushed into it
-// (SELECT INTO a table does that, #1005). So check before a statement relies on the indexes.
+// CREATE TABLE: the indexes are empty, and they describe the array the table has now
+export function startKeyIndexes(table) {
+	indexed.set(table, table.data);
+}
+
+// table.data can be replaced behind the rules (alasql.tables.t.data = rows), so check before
+// a statement relies on the indexes.
+// 4.x: rows pushed into the same array are not seen, as SELECT INTO a table does (#3285)
 export function syncKeyIndexes(table) {
-	const seen = indexed.get(table);
-	if (seen && seen.data === table.data && seen.length === table.data.length) return;
+	if (indexed.get(table) === table.data) return;
 	rebuildKeyIndexes(table);
+	indexed.set(table, table.data);
 }
 
 export function rebuildKeyIndexes(table) {
 	if (table.pk) rebuildKeyIndex(table, table.pk);
 	for (const uk of table.uk || noKeys) rebuildKeyIndex(table, uk);
-	indexed.set(table, {data: table.data, length: table.data.length});
 }
 
 // If the rows hold duplicate keys, the last one wins
@@ -79,9 +84,6 @@ export function rowToReplace(table, r) {
 export function indexRow(table, r) {
 	if (table.pk) table.uniqs[table.pk.hh][table.pk.onrightfn(r)] = r;
 	for (const uk of table.uk || noKeys) table.uniqs[uk.hh][uk.onrightfn(r)] = r;
-
-	const seen = indexed.get(table);
-	if (seen) seen.length = table.data.length;
 }
 
 // DELETE: a key that does not hold r stops it, and the keys before it have let go of r
@@ -121,7 +123,8 @@ export function keysBeforeUpdate(table, r, params) {
 }
 
 // 4.x: when a key does not hold the row that UPDATE is about to change, the index of that
-// key is built again from the rows. That takes in a row changed behind the rules (#3283)
+// key is built again from the rows. That takes in a row that was pushed or changed behind
+// the rules, which no other statement does (#3283, #3285)
 function heldAddress(table, key, addr) {
 	if (typeof table.uniqs[key.hh][addr] === 'undefined') rebuildKeyIndex(table, key);
 	return addr;

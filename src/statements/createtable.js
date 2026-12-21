@@ -1,5 +1,6 @@
 import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
 import {
+	startKeyIndexes,
 	syncKeyIndexes,
 	rebuildKeyIndexes,
 	checkRow,
@@ -477,6 +478,8 @@ export default function install(alasql, internal) {
 		if (db.engineid) {
 			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
 		}
+
+		startKeyIndexes(table);
 
 		table.insert = function (r, orreplace, ignore) {
 			var oldinserted = alasql.inserted;
