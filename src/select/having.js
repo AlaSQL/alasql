@@ -4,6 +4,8 @@ export default function install(alasql, internal) {
 
 	// A name in HAVING that is not a column of a source table reads the SELECT alias
 	// of that name, as in SQLite (#887). Aggregates and subqueries keep their own names.
+	// 4.x: the alias reads what the group has under the name of its item (the nick), which is
+	// nothing for an item that is no aggregate and no GROUP BY item (#3150)
 	function resolveHavingAliases(node, query) {
 		if (!node || typeof node !== 'object') return;
 		if (node instanceof yy.Select || node instanceof yy.AggrValue) return;
@@ -31,10 +33,9 @@ export default function install(alasql, internal) {
 	yy.Select.prototype.compileHaving = function (query) {
 		if (this.having) {
 			resolveHavingAliases(this.having, query);
-			var s = this.having.toJS('g', -1);
+			var s = internal.group.rewrite(this.having, query, 'having').toJS('g', -1);
 			query.havingfns = s;
-			//		console.log(s);
-			return new Function('g,params,alasql', 'var y;return ' + s);
+			return new Function('g,params,alasql', 'var y;' + query.group.prelude + 'return ' + s);
 		}
 
 		return function () {

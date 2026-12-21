@@ -11,17 +11,19 @@ export default function install(alasql, internal) {
 //
 */
 
-	// The key of a grouped expression in the group object is its text. The expression is kept
-	// with the key, so that a SELECT item is matched to it by what it is, not by how it is written
-	function expressionKey(node, query) {
-		const key = escapeq(node.toString());
-		query.groupColumns[key] = key;
-		rememberKey(key, node, query);
-		return key;
+	// One GROUP BY item in one grouping set: {node, name, expression}. name is the name the item
+	// has in 4.x, as the text it is in generated code: the nick of a column, the text of
+	// any other expression. made lists every item in the order GROUP BY is read.
+	function columnItem(col, made) {
+		const item = {node: col, name: col.nick, expression: false};
+		made.push(item);
+		return item;
 	}
 
-	function rememberKey(key, node, query) {
-		if (!query.groupKeys.some(gk => gk.key === key)) query.groupKeys.push({key, node});
+	function expressionItem(node, made) {
+		const item = {node, name: escapeq(node.toString()), expression: true};
+		made.push(item);
+		return item;
 	}
 
 	// A grouped expression in parentheses is the same expression: (a) groups by the column a
@@ -31,7 +33,7 @@ export default function install(alasql, internal) {
  Calculate ROLLUP() combination
  */
 
-	const rollup = (a, query) => {
+	const rollup = (a, made) => {
 		a = a.map(bare);
 		const rr = [];
 		let mask = 0;
@@ -43,10 +45,9 @@ export default function install(alasql, internal) {
 				let aaa;
 				if (a[i] instanceof yy.Column) {
 					a[i].nick = escapeq(a[i].columnid);
-					query.groupColumns[escapeq(a[i].columnid)] = a[i].nick;
-					aaa = `${a[i].nick}\t${a[i].toJS('p', query.sources[0].alias, query.columnScope)}`;
+					aaa = columnItem(a[i], made);
 				} else {
-					aaa = `${expressionKey(a[i], query)}\t${a[i].toJS('p', query.sources[0].alias, query.columnScope)}`;
+					aaa = expressionItem(a[i], made);
 				}
 
 				if (mask & (1 << i)) ss.push(aaa);
@@ -60,7 +61,7 @@ export default function install(alasql, internal) {
 	/**
  Calculate CUBE()
  */
-	const cube = (a, query) => {
+	const cube = (a, made) => {
 		const rr = [];
 		const glen = a.length;
 		const glenCube = 1 << glen;
@@ -69,7 +70,7 @@ export default function install(alasql, internal) {
 			let ss = [];
 			for (let i = 0; i < glen; i++) {
 				if (g & (1 << i)) {
-					ss = ss.concat(decartes(a[i], query));
+					ss = ss.concat(decartes(a[i], made));
 				}
 			}
 			rr.push(ss);
@@ -80,10 +81,10 @@ export default function install(alasql, internal) {
 	/**
 	 * GROUPING SETS()
 	 */
-	const groupingsets = (a, query) =>
+	const groupingsets = (a, made) =>
 		a.reduce((acc, d) => {
 			// A nested CUBE, ROLLUP or GROUPING SETS adds all of its sets
-			acc = acc.concat(decartes(d instanceof yy.GroupExpression ? [d] : d, query));
+			acc = acc.concat(decartes(d instanceof yy.GroupExpression ? [d] : d, made));
 			return acc;
 		}, []);
 
@@ -101,35 +102,24 @@ export default function install(alasql, internal) {
 	};
 
 	/**
- Prepare groups function
- */ function decartes(gv, query) {
+ The grouping sets of a GROUP BY list: one list of items per set
+ */ function decartes(gv, made) {
 		if (Array.isArray(gv)) {
 			let res = [[]];
 			for (let t = 0; t < gv.length; t++) {
 				if (gv[t] instanceof yy.Column) {
 					gv[t].nick = gv[t].nick ? escapeq(gv[t].nick) : escapeq(gv[t].columnid);
-					query.groupColumns[gv[t].nick] = gv[t].nick;
-					res = res.map(r =>
-						r.concat(`${gv[t].nick}\t${gv[t].toJS('p', query.sources[0].alias, query.columnScope)}`)
-					);
-				} else if (gv[t] instanceof yy.FuncValue) {
-					const key = expressionKey(gv[t], query);
-					res = res.map(r =>
-						r.concat(`${key}\t${gv[t].toJS('p', query.sources[0].alias, query.columnScope)}`)
-					);
+					const item = columnItem(gv[t], made);
+					res = res.map(r => r.concat(item));
 				} else if (gv[t] instanceof yy.GroupExpression) {
-					if (gv[t].type == 'ROLLUP') res = cartes(res, rollup(gv[t].group, query));
-					else if (gv[t].type == 'CUBE') res = cartes(res, cube(gv[t].group, query));
+					if (gv[t].type == 'ROLLUP') res = cartes(res, rollup(gv[t].group, made));
+					else if (gv[t].type == 'CUBE') res = cartes(res, cube(gv[t].group, made));
 					else if (gv[t].type == 'GROUPING SETS')
-						res = cartes(res, groupingsets(gv[t].group, query));
+						res = cartes(res, groupingsets(gv[t].group, made));
 					else throw new Error('Unknown grouping function');
-				} else if (gv[t] === '') {
-					res = [['1\t1']];
 				} else {
-					const key = expressionKey(gv[t], query);
-					res = res.map(r =>
-						r.concat(`${key}\t${gv[t].toJS('p', query.sources[0].alias, query.columnScope)}`)
-					);
+					const item = expressionItem(gv[t], made);
+					res = res.map(r => r.concat(item));
 				}
 			}
 			return res;
@@ -138,14 +128,11 @@ export default function install(alasql, internal) {
 		gv = bare(gv);
 		if (gv instanceof yy.Column) {
 			gv.nick = escapeq(gv.columnid);
-			query.groupColumns[gv.nick] = gv.nick;
-			return [`${gv.nick}\t${gv.toJS('p', query.sources[0].alias, query.columnScope)}`];
+			return [columnItem(gv, made)];
 		}
 
-		return [
-			`${expressionKey(gv, query)}\t${gv.toJS('p', query.sources[0].alias, query.columnScope)}`,
-		];
+		return [expressionItem(gv, made)];
 	}
 
-	internal.decartes = decartes;
+	internal.groupingSets = decartes;
 }
