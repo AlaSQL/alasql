@@ -71,10 +71,6 @@ export default function install(alasql, internal) {
 			// With the query as this, so a subquery in an argument of a table function finds this.queriesfn
 			var rs = source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
 			if (typeof rs !== 'undefined') {
-				// TODO - this is a hack: check if result is array - check all cases and make it more logical
-				if ((query.intofn || query.intoallfn) && Array.isArray(rs) && !query.preserveArrayResult) {
-					rs = rs.length;
-				}
 				result = rs;
 			}
 		});
@@ -419,20 +415,12 @@ export default function install(alasql, internal) {
 
 		if (query.unpivotfn) query.unpivotfn();
 
-		if (query.intoallfn) {
-			var res = query.intoallfn(query.columns, query.cb, query.params, query.alasql);
-			return res;
-		}
-
+		// INTO: the target reads the finished result and gives what the statement returns
 		if (query.intofn) {
-			ilen = query.data.length;
-			for (i = 0; i < ilen; i++) {
-				query.intofn(query.data[i], i, query.params, query.alasql);
-			}
-			if (query.cb) query.cb(query.data.length, query.A, query.B);
-			return query.data.length;
+			var result = {rows: query.data, columns: query.columns};
+			return query.intofn(result, query.params, query.cb);
 		}
-		res = query.data;
+		var res = query.data;
 		if (query.cb) res = query.cb(query.data, query.A, query.B);
 		return res;
 	}
