@@ -1,6 +1,7 @@
 if (typeof exports === 'object') {
 	var assert = require('assert');
 	var alasql = require('..');
+	var {compileToJS} = require('../dist/precompile');
 }
 
 let testId = '3261';
@@ -76,5 +77,16 @@ describe('Test ' + testId + ' - ORDER BY position with overlapping aliases', fun
 	it('G) A trailing star with unrelated columns does not affect the position', function () {
 		const sql = 'SELECT a AS x, b AS a, U.* FROM T CROSS JOIN (SELECT 5 AS z) AS U';
 		assert.deepStrictEqual(alasql(sql + ' ORDER BY 1 LIMIT 1'), [{x: 1, a: 30, z: 5}]);
+	});
+
+	it('H) compileToJS still sorts source rows for a grouped query', function () {
+		const sql = 'SELECT a AS x, MAX(b) AS a FROM ? AS T GROUP BY T.a ORDER BY 1';
+		const run = new Function('return ' + compileToJS(sql))().bind(alasql);
+		const rows = [
+			{a: 1, b: 30},
+			{a: 3, b: 10},
+			{a: 2, b: 20},
+		];
+		assert.deepStrictEqual(run([rows]), [rows[0], rows[2], rows[1]]);
 	});
 });

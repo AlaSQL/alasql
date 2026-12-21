@@ -172,7 +172,8 @@ export default function install(alasql, internal) {
 				// for compileToJS, which sorts source rows with these keys (group.byName)
 				query.group.orderkeysOfRow = function () {
 					return internal.group.byName(query.group, function () {
-						return compileOrderKeys(resolved, outs, place, query);
+						const rowKeys = resolved.map(to => to.forRow || to);
+						return compileOrderKeys(rowKeys, outs, place, query);
 					});
 				};
 			}

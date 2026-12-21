@@ -572,7 +572,8 @@ export default function install(alasql, internal) {
 	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
 	 *   resolves a parameter. In the other two places it has no effect (#3260)
 	 * @returns {object} One of
-	 *   {output: name}      the output column of that name
+	 *   {output: name}      the output column of that name. An optional forRow keeps the
+	 *     binding for compileToJS, which sorts source rows instead of groups
 	 *   {star: position}    the key at that position of an output row, counted from 0, for a
 	 *     number that points into a *
 	 *   {expression: node}  an expression: over the source row in a plain query, over the group
@@ -607,7 +608,11 @@ export default function install(alasql, internal) {
 					if (col.star) return i < n - 1 || !outs.keys || col.names.includes(entry.name);
 					return col !== entry && col.name === entry.name;
 				});
-				if (!ambiguous) return {output: entry.name};
+				if (!ambiguous) {
+					const target = {output: entry.name};
+					if (place === 'grouped') target.forRow = orderGrouped(node, outs);
+					return target;
+				}
 			}
 		} else if (node instanceof yy.StringValue) {
 			// A quoted string is a name
