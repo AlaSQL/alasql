@@ -119,8 +119,7 @@ export default function install(alasql, internal) {
 		query.data = [];
 		if (query.orderkeysfn) query.orderkeys = [];
 		if (query.distinctonfn) query.distinctonkeys = [];
-		query.xgroups = Object.create(null);
-		query.groups = [];
+		if (query.groupfn) query.partition = internal.group.start();
 
 		// Level of Joins
 		var h = 0;
@@ -202,14 +201,12 @@ export default function install(alasql, internal) {
 		if (query.groupfn) {
 			query.data = [];
 			var plan = query.group;
-			if (query.groups.length === 0 && plan.items.length === 0) {
-				query.groups = [internal.group.empty(plan)];
-			}
+			var groups = internal.group.groupsOf(plan, query.partition);
 			// 4.x: SELECT * shows an aggregate under its text beside its alias, and hides it again
 			var hide = plan.hide ? internal.group.rules4x.hideAliased : undefined;
 
-			for (var i = 0, ilen = query.groups.length; i < ilen; i++) {
-				var g = query.groups[i];
+			for (var i = 0, ilen = groups.length; i < ilen; i++) {
+				var g = groups[i];
 
 				if (plan.finishfn) plan.finishfn(g, query.params, alasql);
 
@@ -461,27 +458,39 @@ export default function install(alasql, internal) {
 		}
 	}
 
-	// Distinct
+	/*
+		DISTINCT is a partition of the finished rows: one grouping set of all output columns,
+		and one row for each group. The columns are those of the first row.
+
+		With ORDER BY a group gives its first row with the sort keys of that row, in the order
+		the groups were first seen, as SQLite does. Without it 4.x gives the last row of each
+		group, in the order an object lists the keys.
+	*/
 	function doDistinct(query) {
-		if (query.distinct) {
-			// TODO: Speedup, because Object.keys is slow**
-			// TODO: Problem with DISTINCT on objects
-			var keys = Object.keys(query.data[0] || []);
-			if (query.orderkeys) {
-				const indexes = distinctIndexes(query.data, row => compare.distinctKey(row, keys));
-				query.data = indexes.map(i => query.data[i]);
-				query.orderkeys = indexes.map(i => query.orderkeys[i]);
-				return;
+		if (!query.distinct) return;
+		// TODO: Speedup, because Object.keys is slow**
+		// TODO: Problem with DISTINCT on objects
+		var keys = Object.keys(query.data[0] || []);
+		var data = query.data;
+		if (query.orderkeys) {
+			// a group is the number of its first row
+			var orderkeys = query.orderkeys;
+			var rows = internal.partition(true);
+			var at = 0;
+			var first = () => at;
+			for (var ilen = data.length; at < ilen; at++) {
+				rows.find(compare.distinctKey(data[at], keys), first);
 			}
-			var uniq = {};
-			for (var i = 0, ilen = query.data.length; i < ilen; i++) {
-				uniq[compare.distinctKey(query.data[i], keys)] = query.data[i];
-			}
-			query.data = [];
-			for (var key in uniq) {
-				query.data.push(uniq[key]);
-			}
+			query.data = rows.groups.map(i => data[i]);
+			query.orderkeys = rows.groups.map(i => orderkeys[i]);
+			return;
 		}
+		var rows = internal.partition();
+		var group = () => ({});
+		for (var i = 0, ilen = data.length; i < ilen; i++) {
+			rows.find(compare.distinctKey(data[i], keys), group).row = data[i];
+		}
+		query.data = rows.forInOrder().map(group => group.row);
 	}
 
 	// Optimization: preliminary indexation of joins

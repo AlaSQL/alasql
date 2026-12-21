@@ -113,6 +113,25 @@ export default function install(alasql, internal) {
 					.join('`');
 			},
 
+			/*
+				The key of a group: the rows of a grouping set with the same key are one group.
+				The values of the GROUP BY items are joined as text with a backtick between them,
+				so 1 and '1' share a group, and so do NULL and 'null'. One value alone is the key
+				as it is, and the partition reads it as text. With several grouping sets the same
+				values can be in two sets, (a=2) and (b=2), so the number of the set is in front.
+				set is undefined for a query with one grouping set.
+			*/
+			groupKey(set, values) {
+				let key = values.length > 0 ? values[0] : '';
+				for (let i = 1; i < values.length; i++) key = key + '`' + values[i];
+				return set === undefined ? key : set + '`' + key;
+			},
+			// The same key as code. values holds the code of each value
+			groupKeyJS(set, values) {
+				const key = values.length > 0 ? values.join('+"`"+') : "''";
+				return set === undefined ? key : `'${set}\`'+` + key;
+			},
+
 			sameRow: deepEqual,
 			rowKey,
 

@@ -14,6 +14,11 @@ import {Node} from '../expression/node.js';
 	           stays a list of numbers (compileGroup)
 	  row      the first row of the group, with one key per source
 
+	The groups of a run are its partition (Partition): one group for each key that a row of a
+	grouping set has, in the order the keys were first seen. GROUP BY has one grouping set,
+	CUBE, ROLLUP and GROUPING SETS have several, and a query with aggregates and no GROUP BY
+	has one set without values. DISTINCT is a partition of the finished rows (queryfn.js).
+
 	The plan (query.group) gives every GROUP BY item and every aggregate its number when the
 	query is compiled. rewriteForGroup() then writes each SELECT, HAVING and ORDER BY item so
 	that it reads its parts from these numbers.
@@ -42,6 +47,65 @@ export default function install(alasql, internal) {
 						? String.fromCharCode('0x' + c.slice(1))
 						: c
 		);
+
+	/*
+		The partition
+
+		The groups by key (compare.js has the rule that makes the key) and in the order they
+		were first seen. The keys are text, and they are kept as the names of an object: that
+		was measured against a Map, which takes 1.2 to 4 times as long to find the group of a
+		row on Node and Bun, most for a key that is one number.
+	*/
+	class Partition {
+		constructor() {
+			this.byKey = Object.create(null);
+			this.groups = [];
+		}
+
+		add(key, group) {
+			this.groups.push(group);
+			return (this.byKey[key] = group);
+		}
+
+		/**
+		 * The group of a key. make() gives the group when the key is new.
+		 * The function that runs for every row of a grouped query has this written out
+		 * (compileGroup), as the call takes up to 2.6 times as long as the lookup itself.
+		 */
+		find(key, make) {
+			const group = this.byKey[key];
+			return group === undefined ? this.add(key, make()) : group;
+		}
+
+		// The groups in the order an object lists its names: the keys that are a whole number
+		// first, by size, then the others as they were first seen. 4.x gives DISTINCT rows so
+		forInOrder() {
+			const groups = [];
+			for (const key in this.byKey) groups.push(this.byKey[key]);
+			return groups;
+		}
+	}
+
+	// A partition whose keys are always text can keep them in a Map: it gives the same groups
+	// as the object. DISTINCT with ORDER BY did so in 4.x, and with the object it takes 10 to
+	// 20 percent longer on Bun
+	class TextPartition extends Partition {
+		constructor() {
+			super();
+			this.byKey = new Map();
+		}
+
+		add(key, group) {
+			this.groups.push(group);
+			this.byKey.set(key, group);
+			return group;
+		}
+
+		find(key, make) {
+			const group = this.byKey.get(key);
+			return group === undefined ? this.add(key, make()) : group;
+		}
+	}
 
 	/*
 		The plan
@@ -756,16 +820,7 @@ export default function install(alasql, internal) {
 			var rg = set.map(function (item) {
 				return item.js;
 			});
-			if (rg.length === 0) {
-				rg = ["''"];
-			}
-
-			// With several grouping sets (CUBE, ROLLUP, GROUPING SETS) the same values can
-			// appear in different sets, e.g. (a=2) and (b=2), so the key must include the set
-			var groupKey = rg.join('+"`"+');
-			if (plan.sets.length > 1) {
-				groupKey = `'${setIdx}\`'+` + groupKey;
-			}
+			var groupKey = internal.compare.v4.groupKeyJS(plan.sets.length > 1 ? setIdx : undefined, rg);
 
 			// The keys of the group: a slot outside this set is null, and so is a 4.x name
 			// that has no value in this set (rules4x.names)
@@ -783,18 +838,18 @@ export default function install(alasql, internal) {
 			make += set.map(item => 'var $k' + item.slot + '=' + item.js + ';').join('');
 			make += aggs.concat(help).length ? 'var ' + aggs.concat(help).join(',') + ';' : '';
 			make += first;
-			make += 'var g=this.xgroups[$x]={';
+			make += 'var g=this.partition.add($x,{';
 			make += 'keys:[' + keys.join(',') + '],';
 			make += 'aggs:[' + aggs.join(',') + '],';
 			make += 'help:[' + help.join(',') + '],';
 			make += 'row:' + (rowLater ? '{}' : 'Object.assign({},p)');
 			make += plan.star === undefined ? '' : ',set:' + setIdx;
-			make += '};';
-			make += 'this.groups.push(g);';
+			make += '});';
 			make += after ? lists + after : '';
 			plan.newGroup.push(new Function('p,params,alasql', make));
 
-			s += 'var g=this.xgroups[' + groupKey + '];';
+			// Partition.find() written out: the group of the key, and a new one made from the row
+			s += 'var g=this.partition.byKey[' + groupKey + '];';
 			s += 'if(!g){';
 			s += 'this.group.newGroup[' + setIdx + '].call(this,p,params,alasql);';
 			s += '}else{';
@@ -818,10 +873,9 @@ export default function install(alasql, internal) {
 	};
 
 	/*
-		The one group of a query that has aggregates and no GROUP BY, when it has no rows.
-		Every aggregate has the result of the state that has read no row: 0 for COUNT, SUM and
-		TOTAL, undefined for the others. An aggregate with a last step has that state, and its
-		result is worked out as for any group (plan.finishfn).
+		The group that has read no row. Every aggregate has the result of the state that has
+		read no row: 0 for COUNT, SUM and TOTAL, undefined for the others. An aggregate with a
+		last step has that state, and its result is worked out as for any group (plan.finishfn).
 	*/
 	function emptyGroup(plan) {
 		var g = {keys: [], aggs: [], help: [], row: {}};
@@ -834,10 +888,25 @@ export default function install(alasql, internal) {
 		return g;
 	}
 
+	/*
+		The groups of a run when all rows are read. A query with aggregates and no GROUP BY is
+		one grouping set without values, so it has one group, also when it read no row.
+	*/
+	function groupsOf(plan, partition) {
+		if (plan.items.length === 0 && partition.groups.length === 0) {
+			partition.find(internal.compare.v4.groupKey(undefined, []), () => emptyGroup(plan));
+		}
+		return partition.groups;
+	}
+
+	// text: every key is text
+	internal.partition = text => (text ? new TextPartition() : new Partition());
+
 	internal.group = {
 		plan: planGroup,
 		rewrite: rewriteForGroup,
-		empty: emptyGroup,
+		start: () => new Partition(),
+		groupsOf,
 		// for the places that still read by a 4.x name: columns.js and orderby.js
 		rules4x,
 		byName,
