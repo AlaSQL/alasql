@@ -689,7 +689,7 @@ export default function install(alasql, internal) {
 			checkRow(table, r, params, alasql);
 
 			if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
-			reindexRow(table, r, keys);
+			reindexRow(table, r);
 
 			this.data[i] = r;
 

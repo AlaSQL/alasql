@@ -24,19 +24,33 @@ function check(steps) {
 /*
 	Every value was recorded on main before the rules moved to src/statements/tablerules.js, so
 	the tests pin what 4.x gives, also where that is not what one would expect: I (#3281),
-	K (#3282), N (#3283) and O to S (#3285).
+	K (#3282), N (#3283), O to S (#3285) and V to Y (#3287).
 */
 describe(`Test ${testId} - key and check rules of a memory table`, function () {
 	const keyCalls = [];
 
+	// A BEFORE UPDATE trigger that runs nested.sql once, and keeps its error
+	const nested = {sql: '', depth: 0, errors: []};
+
 	before(function () {
 		alasql('create database test' + testId);
 		alasql('use test' + testId);
+		alasql.fn.NEST2716 = function () {
+			if (nested.depth++ === 0) {
+				try {
+					alasql(nested.sql);
+				} catch (e) {
+					nested.errors.push(e.message);
+				}
+			}
+			nested.depth--;
+		};
 	});
 
 	after(function () {
 		alasql('drop database test' + testId);
 		delete alasql.fn.KEY2716;
+		delete alasql.fn.NEST2716;
 	});
 
 	it('A) PRIMARY KEY for INSERT, UPDATE and DELETE', function () {
@@ -530,6 +544,124 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 			['INSERT INTO psh4 VALUES (5)', 1],
 			['DELETE FROM psh4 WHERE id = 5', 'ERR Something wrong with primary key index on table'],
 			['SELECT * FROM psh4', [{id: 5}, {id: 5}]],
+		]);
+	});
+
+	it('V) An UPDATE from a BEFORE UPDATE trigger, primary key, the inner UPDATE succeeds', function () {
+		check([
+			['CREATE TABLE nst1 (id INT PRIMARY KEY, v INT)', 1],
+			['INSERT INTO nst1 VALUES (1, 0), (2, 0)', 2],
+			['CREATE TRIGGER nst1tr BEFORE UPDATE ON nst1 CALL NEST2716()', 1],
+			[
+				() => {
+					nested.sql = 'UPDATE nst1 SET id = 20 WHERE id = 2';
+				},
+				undefined,
+			],
+			['UPDATE nst1 SET id = 10 WHERE id = 1', 1],
+			[() => nested.errors.splice(0), []],
+			[
+				'INSERT INTO nst1 VALUES (1, 9)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			['INSERT INTO nst1 VALUES (2, 9)', 1],
+			[
+				'SELECT * FROM nst1 ORDER BY id',
+				[
+					{id: 2, v: 9},
+					{id: 10, v: 0},
+					{id: 20, v: 0},
+				],
+			],
+		]);
+	});
+
+	it('W) An UPDATE from a BEFORE UPDATE trigger, primary key, the inner UPDATE throws', function () {
+		check([
+			['CREATE TABLE nst2 (id INT PRIMARY KEY, v INT)', 1],
+			['INSERT INTO nst2 VALUES (1, 0), (2, 0), (3, 0)', 3],
+			['CREATE TRIGGER nst2tr BEFORE UPDATE ON nst2 CALL NEST2716()', 1],
+			[
+				() => {
+					nested.sql = 'UPDATE nst2 SET id = 3 WHERE id = 2';
+				},
+				undefined,
+			],
+			['UPDATE nst2 SET id = 10 WHERE id = 1', 1],
+			[() => nested.errors.splice(0), ['Record already exists']],
+			[
+				'INSERT INTO nst2 VALUES (1, 9)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			['UPDATE nst2 SET v = 5 WHERE id = 3', 'ERR Record already exists'],
+			[() => nested.errors.splice(0), ['Record already exists']],
+			[
+				'SELECT * FROM nst2 ORDER BY id',
+				[
+					{id: 2, v: 0},
+					{id: 3, v: 0},
+					{id: 10, v: 0},
+				],
+			],
+		]);
+	});
+
+	it('X) An UPDATE from a BEFORE UPDATE trigger, unique key, the inner UPDATE succeeds', function () {
+		check([
+			['CREATE TABLE nst3 (id INT, u INT UNIQUE)', 1],
+			['INSERT INTO nst3 VALUES (1, 10), (2, 20)', 2],
+			['CREATE TRIGGER nst3tr BEFORE UPDATE ON nst3 CALL NEST2716()', 1],
+			[
+				() => {
+					nested.sql = 'UPDATE nst3 SET u = 200 WHERE id = 2';
+				},
+				undefined,
+			],
+			['UPDATE nst3 SET u = 100 WHERE id = 1', 1],
+			[() => nested.errors.splice(0), []],
+			[
+				'INSERT INTO nst3 VALUES (3, 10)',
+				'ERR Cannot insert record, because it already exists in unique index',
+			],
+			['INSERT INTO nst3 VALUES (3, 20)', 1],
+			[
+				'SELECT * FROM nst3 ORDER BY id, u',
+				[
+					{id: 1, u: 100},
+					{id: 2, u: 200},
+					{id: 3, u: 20},
+				],
+			],
+		]);
+	});
+
+	it('Y) An UPDATE from a BEFORE UPDATE trigger, unique key, the inner UPDATE throws', function () {
+		check([
+			['CREATE TABLE nst4 (id INT, u INT UNIQUE, v INT)', 1],
+			['INSERT INTO nst4 VALUES (1, 10, 0), (2, 20, 0), (3, 30, 0)', 3],
+			['CREATE TRIGGER nst4tr BEFORE UPDATE ON nst4 CALL NEST2716()', 1],
+			[
+				() => {
+					nested.sql = 'UPDATE nst4 SET u = 30 WHERE id = 2';
+				},
+				undefined,
+			],
+			['UPDATE nst4 SET v = 1 WHERE id = 1', 'ERR Record already exists'],
+			[() => nested.errors.splice(0), ['Record already exists']],
+			['UPDATE nst4 SET u = 11 WHERE id = 1', 1],
+			[() => nested.errors.splice(0), ['Record already exists']],
+			[
+				'INSERT INTO nst4 VALUES (4, 10, 0)',
+				'ERR Cannot insert record, because it already exists in unique index',
+			],
+			[
+				'SELECT * FROM nst4 ORDER BY id',
+				[
+					{id: 1, u: 11, v: 0},
+					{id: 2, u: 20, v: 0},
+					{id: 3, u: 30, v: 0},
+				],
+			],
 		]);
 	});
 });

@@ -112,13 +112,16 @@ export function unindexRow(table, r) {
 // the primary key first, then the new ones in the same order. A list for each of the two
 // made UPDATE 20 percent slower on Node.
 export function keysBeforeUpdate(table, r, params) {
-	const count = (table.pk ? 1 : 0) + (table.uk || noKeys).length;
+	const pk = table.pk;
+	const count = (pk ? 1 : 0) + (table.uk || noKeys).length;
 	if (count === 0) return noKeys;
 
 	const keys = new Array(2 * count);
 	let k = 0;
-	if (table.pk) keys[k++] = heldAddress(table, table.pk, table.pk.onrightfn(r, params));
-	for (const uk of table.uk || noKeys) keys[k++] = heldAddress(table, uk, uk.onrightfn(r));
+	if (pk) keys[k++] = heldAddress(table, pk, keepAddress(pk, 'before', pk.onrightfn(r, params)));
+	for (const uk of table.uk || noKeys) {
+		keys[k++] = heldAddress(table, uk, keepAddress(uk, 'before', uk.onrightfn(r)));
+	}
 	return keys;
 }
 
@@ -135,33 +138,49 @@ function heldAddress(table, key, addr) {
 // '1' is a move (#3282)
 export function keysAfterUpdate(table, r, keys) {
 	const pk = table.pk;
-	const count = keys.length / 2;
-	let k = count;
+	let k = keys.length / 2;
 	if (pk) {
-		const addr = (keys[k] = pk.onrightfn(r));
-		if (typeof table.uniqs[pk.hh][addr] !== 'undefined' && addr !== keys[k - count]) return false;
-		k++;
+		const addr = (keys[k++] = keepAddress(pk, 'after', pk.onrightfn(r)));
+		if (typeof table.uniqs[pk.hh][addr] !== 'undefined' && addr !== lastAddress(pk, 'before')) {
+			return false;
+		}
 	}
 	for (const uk of table.uk || noKeys) {
-		const addr = (keys[k] = uk.onrightfn(r));
-		if (typeof table.uniqs[uk.hh][addr] !== 'undefined' && addr !== keys[k - count]) return false;
-		k++;
+		const addr = (keys[k++] = keepAddress(uk, 'after', uk.onrightfn(r)));
+		if (typeof table.uniqs[uk.hh][addr] !== 'undefined' && addr !== lastAddress(uk, 'before')) {
+			return false;
+		}
 	}
 	return true;
 }
 
-export function reindexRow(table, r, keys) {
+export function reindexRow(table, r) {
 	const pk = table.pk;
-	const count = keys.length / 2;
-	let k = 0;
 	if (pk) {
-		table.uniqs[pk.hh][keys[k]] = undefined;
-		table.uniqs[pk.hh][keys[k + count]] = r;
-		k++;
+		table.uniqs[pk.hh][lastAddress(pk, 'before')] = undefined;
+		table.uniqs[pk.hh][lastAddress(pk, 'after')] = r;
 	}
 	for (const uk of table.uk || noKeys) {
-		table.uniqs[uk.hh][keys[k]] = undefined;
-		table.uniqs[uk.hh][keys[k + count]] = r;
-		k++;
+		table.uniqs[uk.hh][lastAddress(uk, 'before')] = undefined;
+		table.uniqs[uk.hh][lastAddress(uk, 'after')] = r;
 	}
+}
+
+// 4.x: the addresses of a key are read back from the key, where the last UPDATE that worked
+// them out left them, as main kept them on pk.pkaddr and uk.ukaddr. So an UPDATE that a
+// BEFORE UPDATE trigger runs inside another UPDATE of the table changes the addresses the
+// outer one then uses. Without this rule, keysAfterUpdate and reindexRow read keys (#3287)
+const lastAddresses = new WeakMap();
+
+function keepAddress(key, when, addr) {
+	let last = lastAddresses.get(key);
+	if (!last) lastAddresses.set(key, (last = {before: undefined, after: undefined}));
+	last[when] = addr;
+	return addr;
+}
+
+// A key that CREATE UNIQUE INDEX added during the UPDATE has no address yet, as on main
+function lastAddress(key, when) {
+	const last = lastAddresses.get(key);
+	return last && last[when];
 }
