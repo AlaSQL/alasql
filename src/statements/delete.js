@@ -1,4 +1,5 @@
 import {cloneDeep, setOwn} from '../utils/helpers.js';
+import {syncKeyIndexes} from './tablerules.js';
 import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
@@ -184,6 +185,10 @@ export default function install(alasql, internal) {
 				for (var ix in db.tables[tableid].uniqs) {
 					db.tables[tableid].uniqs[ix] = {};
 				}
+
+				// The rules must see the table empty, or the same number of rows pushed into the
+				// array afterwards would look like the rows they indexed
+				syncKeyIndexes(table);
 
 				for (var ix in db.tables[tableid].indices) {
 					db.tables[tableid].indices[ix] = {};
