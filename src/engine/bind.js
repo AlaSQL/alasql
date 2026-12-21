@@ -598,9 +598,12 @@ export default function install(alasql, internal) {
 			const entry = outs[n - 1];
 			if (entry.star) return {star: n - 1};
 			if (place === 'set') return entry.name !== undefined ? {output: entry.name} : {star: n - 1};
-			// In a plain and in a grouped query a number is the expression at that position of
-			// the select list, resolved like an item that is written out (#3261)
 			node = entry.node;
+			// If another output reuses the source name, looking it up again would
+			// sort by that other column. The position already identifies the alias (#3261).
+			if (node instanceof yy.Column && node.as && outs.names[node.columnid]) {
+				return {output: entry.name};
+			}
 		} else if (node instanceof yy.StringValue) {
 			// A quoted string is a name
 			node = new yy.Column({columnid: node.value});
