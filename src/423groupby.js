@@ -191,7 +191,7 @@ yy.Select.prototype.compileGroup = function (query) {
 						aft += `,g['${colas}']=${col.expression.toJS('g', -1)}`;
 						return '';
 					} else if (col.aggregatorid === 'REDUCE') {
-						query.aggrKeys.push(col);
+						if (setIdx === 0) query.aggrKeys.push(col);
 						const extraParams = getGroupConcatParams(col);
 						// Support multiple arguments for user-defined aggregates
 						if (col.args && col.args.length > 1) {
