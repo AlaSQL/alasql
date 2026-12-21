@@ -7,9 +7,11 @@ import {Node} from '../expression/node.js';
 	Each group of a run is {keys, aggs, help, row}:
 
 	  keys[i]  the value of GROUP BY item i, null in a grouping set that leaves the item out
-	  aggs[j]  the value of aggregate j, over the rows of the group read so far
-	  help[h]  what an aggregate keeps beside its value: the sum and the count of AVG, and
-	           the values a DISTINCT has seen
+	  aggs[j]  the state of aggregate j, over the rows of the group read so far (aggregates.js).
+	           For most aggregates the state is the value
+	  help[h]  what the code of an aggregate keeps beside that: the sum and the count of AVG,
+	           and the values a DISTINCT has seen. They are apart so that a list of numbers
+	           stays a list of numbers (compileGroup)
 	  row      the first row of the group, with one key per source
 
 	The plan (query.group) gives every GROUP BY item and every aggregate its number when the
@@ -69,8 +71,6 @@ export default function install(alasql, internal) {
 		return plan.slots.findIndex(slot => sameItem(slot, node, plan.scope));
 	}
 
-	const startsAtZero = {COUNT: true, SUM: true, TOTAL: true};
-
 	/**
 	 * The plan of a grouped query. It is made after the select list is read (compileSelectGroup0),
 	 * which knows every aggregate of SELECT and HAVING, and before any item is compiled.
@@ -81,7 +81,8 @@ export default function install(alasql, internal) {
 	 *   items   the distinct items of all sets: {name, key, node, slot}. Two items of one slot
 	 *     differ in the name 4.x gave them
 	 *   slots   the node of each distinct GROUP BY item. keys[i] of a group is the value of slots[i]
-	 *   aggs    the aggregates (query.selectGroup), and cells, where each keeps its values
+	 *   aggs    the aggregates (query.selectGroup), and cells: for each, its functions (fn), the
+	 *     options of the call, and where it keeps its values in a group
 	 *   names   what the group of 4.x had under each name: name -> {js, key}, in the order it was written
 	 *   star    the source whose columns SELECT * copies, or undefined without a * in the select list
 	 */
@@ -122,21 +123,28 @@ export default function install(alasql, internal) {
 			if (!numbers[kind].has(name)) numbers[kind].set(name, numbers[kind].size);
 			return numbers[kind].get(name);
 		};
-		plan.cells = plan.aggs.map(col => {
+		plan.cells = plan.aggs.map((col, j) => {
 			const name = unescapeq(col.nick);
-			const cell = {name, agg: numberOf('agg', name)};
-			if (col.aggregatorid === 'AVG') {
-				cell.sum = numberOf('help', '_SUM_' + name);
-				cell.count = numberOf('help', '_COUNT_' + name);
-			}
+			const cell = {j, name, agg: numberOf('agg', name)};
+			cell.fn = aggregateOf(col);
+			cell.options = optionsOf(col);
+			// Its step is a call, when it has no text for it
+			cell.called = !!cell.fn && !cell.fn.stepJS;
+			// Its result is a call, which then takes the place of the state
+			cell.finished = !!cell.fn && !!cell.fn.finish;
+			// what the text of a built-in keeps beside its value: sum and count for AVG
+			cell.parts = {};
+			((cell.fn && cell.fn.parts) || []).forEach(part => {
+				cell.parts[part] = numberOf('help', '_' + part.toUpperCase() + '_' + name);
+			});
 			if (col.distinct) cell.values = numberOf('help', '$$_VALUES_' + name);
 			return cell;
 		});
 
-		// The last step of a user-defined aggregate works on its value, and the one group of
-		// a query without rows starts every aggregate. 4.x does both under another name for an
-		// aggregate whose text escapeq() changes: there the two work on a value of their own
-		// (cell.last), and the value of the aggregate stays as the rows left it
+		// The result of some aggregates is worked out when all rows are read, and the one
+		// group of a query without rows starts every aggregate. 4.x does both under another
+		// name for an aggregate whose text escapeq() changes: there the two work on a value of
+		// their own (cell.last), and the state of the aggregate stays as the rows left it
 		plan.finish = [];
 		plan.late = [];
 		plan.aggs.forEach((col, j) => {
@@ -146,8 +154,8 @@ export default function install(alasql, internal) {
 					? {name: cell.name, list: 'aggs', at: cell.agg}
 					: {name: col.nick, list: 'help', at: numberOf('help', col.nick)};
 			cell.last.js = `g.${cell.last.list}[${cell.last.at}]`;
-			if (col.aggregatorid !== 'REDUCE') return;
-			plan.finish.push({col, js: cell.last.js});
+			if (!cell.finished) return;
+			plan.finish.push({j, js: cell.last.js});
 			if (col.nick !== cell.name) plan.late.push(cell.last);
 		});
 
@@ -229,9 +237,9 @@ export default function install(alasql, internal) {
 				const cell = plan.cells[j];
 				if (col.aggregatorid === 'AGGR' || !listed[col.aggregatorid]) return;
 				aggs.push([cell.name, {js: aggJS(cell.agg)}]);
-				if (cell.sum === undefined) return;
-				aggs.push(['_SUM_' + cell.name, {js: helpJS(cell.sum)}]);
-				aggs.push(['_COUNT_' + cell.name, {js: helpJS(cell.count)}]);
+				if (col.aggregatorid !== 'AVG') return;
+				aggs.push(['_SUM_' + cell.name, {js: helpJS(cell.parts.sum)}]);
+				aggs.push(['_COUNT_' + cell.name, {js: helpJS(cell.parts.count)}]);
 			});
 			plan.aggs.forEach((col, j) => {
 				const cell = plan.cells[j];
@@ -501,26 +509,70 @@ export default function install(alasql, internal) {
 	}
 
 	/*
-		The function that puts a row into its groups
+		The aggregate of a call, and what it reads from a row
 	*/
 
-	/**
-	 * Helper to get GROUP_CONCAT parameters for compilation
-	 * @param {Object} col - Column with aggregatorid and funcid
-	 * @returns {string} - Comma-separated parameter string for aggregator call
-	 */
-	function getGroupConcatParams(col) {
-		if (!col.funcid || col.funcid.toUpperCase() !== 'GROUP_CONCAT') {
-			return '';
-		}
-		const separator = col.separator !== undefined ? JSON.stringify(col.separator) : 'undefined';
-		// Extract direction from order expressions (MySQL GROUP_CONCAT orders by the value itself)
-		const orderDir =
-			col.order && col.order.length > 0 && col.order[0].direction
-				? JSON.stringify(col.order[0].direction)
-				: 'undefined';
-		return `,${separator},${orderDir}`;
+	const stockGroupConcat = alasql.aggr.GROUP_CONCAT;
+
+	// The clauses of the call, for init
+	function optionsOf(col) {
+		const first = col.order && col.order.length > 0 ? col.order[0] : undefined;
+		return {
+			separator: col.separator,
+			// GROUP_CONCAT sorts by the value itself, so only the direction is read
+			direction: (first && first.direction) || undefined,
+		};
 	}
+
+	const argCountOf = col => (col.args && col.args.length > 1 ? col.args.length : 1);
+
+	/**
+	 * The aggregate of a call (aggregates.js), without its DISTINCT.
+	 * @param {object} col The yy.AggrValue
+	 * @returns {object|undefined} {init, step, result}, with firstJS and stepJS when its step is
+	 *   written as text.
+	 *   undefined for AGGR, which is an expression over the aggregates of its group
+	 */
+	function aggregateOf(col) {
+		const {builtin, fromStages} = internal.aggregates;
+		if (col.aggregatorid !== 'REDUCE') return builtin.get(col.aggregatorid);
+
+		const funcid = col.funcid;
+		const count = argCountOf(col);
+		const isGroupConcat = !!funcid && funcid.toUpperCase() === 'GROUP_CONCAT';
+		// 4.x: alasql.aggr.GROUP_CONCAT gets the separator and the direction behind the stage
+		// with every row
+		const {separator, direction} = optionsOf(col);
+		const text = value => (value === undefined ? 'undefined' : JSON.stringify(value));
+		const clauses = isGroupConcat ? ',' + text(separator) + ',' + text(direction) : '';
+
+		// The function is looked up with every call, as a statement that is compiled once
+		// reads a function that is set later
+		const agg = fromStages((...args) => {
+			if (isGroupConcat && args[args.length - 1] !== 3) args.push(separator, direction);
+			return alasql.aggr[funcid](...args);
+		}, count);
+
+		// GROUP_CONCAT is the built-in for as long as alasql.aggr.GROUP_CONCAT is the function
+		// of AlaSQL. One that was replaced is called as before, and so is GROUP_CONCAT(a, b)
+		if (isGroupConcat && count === 1) {
+			const own = builtin.get('GROUP_CONCAT');
+			const now = () => (alasql.aggr[funcid] === stockGroupConcat ? own : agg);
+			return {
+				finish: true,
+				init: options => now().init(options),
+				step: (state, value) => now().step(state, value),
+				result: state => now().result(state),
+			};
+		}
+
+		// The steps are written as the calls themselves. A call through step costs a small
+		// function like STDDEV up to 85 percent per row on Node
+		agg.firstJS = (s, x) => `${s}=alasql.aggr['${funcid}'](${x.args},undefined,1${clauses});`;
+		agg.stepJS = (s, x) => `${s}=alasql.aggr.${funcid}(${x.args},${s},2${clauses});`;
+		return agg;
+	}
+
 	// The key of a value for a DISTINCT aggregate. For COUNT(DISTINCT *) it is the row of all
 	// tables, and for COUNT(DISTINCT t.*) the row of t (#2758)
 	function distinctKeyJS(col, colexp) {
@@ -531,370 +583,84 @@ export default function install(alasql, internal) {
 		);
 	}
 
-	// The code that starts an aggregate with the first row of a group. c names the variables
-	// for its values, which the group is then made of. What has to run after the group is made
-	// is added to after. There the values are in the group, where made names them
-	function firstJS(col, c, made, after, query, tableid, defcols) {
-		var colexp = col.expression.toJS('p', tableid, defcols);
-		let colExpIfFunIdExists = expression => {
-			let colexpression = expression.args[0];
-			return colexpression.toJS('p', tableid, defcols);
-		};
-		if (col instanceof yy.AggrValue) {
-			if (col.distinct) {
-				after.push(`${made.values}={};${made.values}[${distinctKeyJS(col, colexp)}]=true;`);
-			}
-			if (col.aggregatorid === 'SUM') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return `${c.agg}=(y = ${colexp}, (y instanceof Date) ? undefined : ((y || typeof y == 'number') ? y : undefined));`;
-				}
-				return `${c.agg}=(y = ${colexp}, (y instanceof Date) ? undefined : ((y || typeof y == 'number') ? y : undefined));`;
-			} else if (col.aggregatorid === 'TOTAL') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return `${c.agg}=(${colexp1}) || typeof ${colexp1} == 'number' ?
-				${colexp1} : ${colexp1} == 'string' && typeof Number(${colexp1}) == 'number' ? Number(${colexp1}) :
-				typeof ${colexp1} == 'boolean' ?  Number(${colexp1}) : 0;`;
-				}
-				return `${c.agg}=(${colexp})|| typeof ${colexp} == 'number' ?
-				${colexp} : ${colexp} == 'string' && typeof Number(${colexp}) == 'number' ? Number(${colexp}) :
-				typeof ${colexp} === 'boolean' ?  Number(${colexp}) : 0;`;
-			} else if (col.aggregatorid === 'FIRST' || col.aggregatorid === 'LAST') {
-				return c.agg + '=' + colexp + ';'; //f.field.arguments[0].toJS();
-			} else if (col.aggregatorid === 'MIN') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
+	// The aggregates that test the first argument of a function call (aggregates.js, #3271)
+	const testsCall = {SUM: true, TOTAL: true, MIN: true, MAX: true};
 
-					return `${c.agg}=(y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined);`;
-				}
-				return `${c.agg}=(y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined);`;
-			} else if (col.aggregatorid === 'MAX') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return `${c.agg}=(y = ${colexp}, y !== null && (typeof y == 'number' || typeof y == 'bigint' || (typeof y == 'object' && (typeof Number(y) == 'number' || y instanceof Date))) ? y : undefined);`;
-				}
-				return `${c.agg}=(${colexp} !== null && (typeof ${colexp} == 'number' || typeof ${colexp} == 'bigint') ? ${colexp} : ${colexp} !== null && typeof ${colexp} == 'object' ?
-				typeof Number(${colexp}) == 'number' ? ${colexp} : undefined : undefined);`;
-			} else if (col.aggregatorid === 'ARRAY') {
-				return `${c.agg}=[${colexp}];`;
-			} else if (col.aggregatorid === 'COUNT') {
-				if (col.expression.columnid === '*') {
-					return `${c.agg}=1;`;
-				} else {
-					return `${c.agg}=(typeof ${colexp} == "undefined" || ${colexp} === null) ? 0 : 1;`;
-				}
-			} else if (col.aggregatorid === 'AVG') {
-				query.removeKeys.push(`_SUM_${col.nick}`);
-				query.removeKeys.push(`_COUNT_${col.nick}`);
+	/**
+	 * What an aggregate reads from a row, as code.
+	 * @returns {object} {v, w, star, args, key}: the value, the first argument of the function
+	 *   call that the value is (or undefined), is it COUNT(*), the arguments of a called step,
+	 *   and the key of the value for DISTINCT
+	 */
+	function readsOf(col, at) {
+		var colexp = col.expression.toJS('p', at.tableid, at.defcols);
+		var x = {v: colexp, star: col.expression.columnid === '*'};
+		if (testsCall[col.aggregatorid] && 'funcid' in col.expression) {
+			let colexpression = col.expression.args[0];
+			x.w = colexpression.toJS('p', at.tableid, at.defcols);
+			// TOTAL adds the argument of the call
+			if (col.aggregatorid === 'TOTAL') x = {v: x.w, star: x.star};
+		}
+		if (col.aggregatorid === 'REDUCE') {
+			x.args =
+				col.args && col.args.length > 1
+					? col.args.map(arg => arg.toJS('p', at.tableid, at.defcols)).join(',')
+					: colexp;
+		}
+		if (col.distinct) x.key = distinctKeyJS(col, colexp);
+		return x;
+	}
 
-				return `${c.agg}=(function() { var t = ${colexp}; return (t instanceof Date) ? undefined : t; })();${c.sum}=(function() { var t = ${colexp}; return (t instanceof Date) ? undefined : (t || 0); })();${c.count}=(typeof ${colexp} == "undefined" || ${colexp} === null) ? 0 : 1;`;
-			} else if (col.aggregatorid === 'AGGR') {
-				after.push(`${made.agg}=${rewriteForGroup(col.expression, query, 'first').toJS('g', -1)};`);
-				return '';
-			} else if (col.aggregatorid === 'REDUCE') {
-				const extraParams = getGroupConcatParams(col);
-				// Support multiple arguments for user-defined aggregates
-				if (col.args && col.args.length > 1) {
-					// Multiple arguments - pass all of them
-					let argExpressions = col.args.map(arg => arg.toJS('p', tableid, defcols)).join(',');
-					return `${c.agg}=alasql.aggr['${col.funcid}'](${argExpressions},undefined,1${extraParams});`;
-				} else {
-					// Single argument - backward compatibility
-					return `${c.agg}=alasql.aggr['${col.funcid}'](${colexp},undefined,1${extraParams});`;
-				}
-			}
+	/*
+		The function that puts a row into its groups
+
+		The code of one aggregate (cell) is written from its text, or as a call. c names the
+		variables for its values: c.agg for its state, one for each part (c.sum, c.count) and
+		c.values for what DISTINCT has seen. at is {query, tableid, defcols}
+	*/
+
+	// The code that starts an aggregate with the first row of a group, from which the group
+	// is then made. What has to run after the group is made is added to after. There the
+	// values are in the group, where made names them
+	function firstJS(col, cell, c, made, after, at) {
+		var x = readsOf(col, at);
+		var j = cell.j;
+		if (col.distinct) after.push(`${made.values}={};${made.values}[${x.key}]=true;`);
+		if (col.aggregatorid === 'AVG') {
+			// 4.x names, see rules4x.names
+			at.query.removeKeys.push('_SUM_' + col.nick);
+			at.query.removeKeys.push('_COUNT_' + col.nick);
+		}
+		if (col.aggregatorid === 'AGGR') {
+			var value = rewriteForGroup(col.expression, at.query, 'first').toJS('g', -1);
+			after.push(`${made.agg}=${value};`);
 			return '';
 		}
-
-		return '';
+		if (!cell.fn) return '';
+		if (!cell.called) return cell.fn.firstJS(c.agg, x, c);
+		return `${c.agg}=$F[${j}].step($F[${j}].init($O[${j}]),${x.args});`;
 	}
 
 	// The code that takes one more row of a group into an aggregate
-	function nextJS(col, c, query, tableid, defcols) {
-		var colexp = col.expression.toJS('p', tableid, defcols);
-		let colExpIfFunIdExists = expression => {
-			let colexpression = expression.args[0];
-			return colexpression.toJS('p', tableid, defcols);
-		};
-		if (col instanceof yy.AggrValue) {
-			var pre = '',
-				post = '';
-			if (col.distinct) {
-				var key = distinctKeyJS(col, colexp);
-				if (key !== colexp) {
-					// Build the row key once per row, as it walks every column of the row
-					pre = `var dk=${key};if(typeof dk!="undefined" && (!${c.values}[dk])) {`;
-					post = `${c.values}[dk]=true;}`;
-				} else {
-					pre = `if(typeof ${key}!="undefined" && (!${c.values}[${key}])) {`;
-					post = `${c.values}[${key}]=true;}`;
-				}
-			}
-
-			if (col.aggregatorid === 'SUM') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return (
-						pre +
-						`
-					{
-						const __g_colas = ${c.agg};
-						const __typeof_colexp1 = typeof ${colexp1};
-						const __colexp1 = ${colexp1};
-
-						if (__g_colas == null && ${colexp1} == null) {
-							${c.agg} = undefined;
-						} else if (typeof __g_colas === 'bigint' || typeof __colexp1 === 'bigint') {
-            					    	${c.agg} = BigInt(__g_colas) + BigInt(__colexp);
-            						} else if ((typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp1 !== 'object' && __typeof_colexp1 !== 'number') ||
-							   (__g_colas == null || (typeof __g_colas !== 'number' && typeof __g_colas !== 'object')) && (${colexp1} == null || (__typeof_colexp1 !== 'number' && __typeof_colexp1 !== 'object'))) {
-							${c.agg} = undefined;
-						} else if ((typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp1 == 'number') ||
-								   (__g_colas == null && __typeof_colexp1 == 'number')) {
-							${c.agg} = ${colexp};
-						} else if (typeof __g_colas == 'number' && ${colexp1} == null) {
-							${c.agg} = __g_colas;
-						} else if (__g_colas instanceof Date || __colexp1 instanceof Date) {
-							// Date objects cause string concatenation with +=, return undefined instead
-							${c.agg} = undefined;
-						} else {
-							${c.agg} += ${colexp} || 0;
-						}
-					}
-					` +
-						post
-					);
-				}
-				return (
-					pre +
-					`
-				{
-					const __g_colas = ${c.agg};
-					const __typeof_colexp = typeof ${colexp};
-					const __colexp = ${colexp};
-
-					if (__g_colas == null && ${colexp} == null) {
-						${c.agg} = undefined;
-					} else if (typeof __g_colas === 'bigint' || typeof __colexp === 'bigint') {
-            					    ${c.agg} = BigInt(__g_colas) + BigInt(__colexp);
-            					} else if ((typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp !== 'object' && __typeof_colexp !== 'number') ||
-							   (__g_colas == null || (typeof __g_colas !== 'number' && typeof __g_colas !== 'object')) && (${colexp} == null || (__typeof_colexp !== 'number' && __typeof_colexp !== 'object'))) {
-					${c.agg} = undefined;
-				} else if (typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp == 'number') {
-					${c.agg} = ${colexp};
-				} else if (typeof __g_colas == 'number' && ${colexp} == null) {
-					${c.agg} = __g_colas;
-				} else if (__g_colas == null && __typeof_colexp == 'number') {
-					${c.agg} = ${colexp};
-				} else if (__g_colas instanceof Date || __colexp instanceof Date) {
-					// Date objects cause string concatenation with +=, return undefined instead
-					${c.agg} = undefined;
-				} else {
-					${c.agg} += ${colexp} || 0;
-				}
-			}
-			` +
-					post
-				);
-			} else if (col.aggregatorid === 'TOTAL') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return (
-						pre +
-						`{
-						const __g_colas = ${c.agg};
-						const __colexp1 = ${colexp1};
-						const __typeof_g_colas = typeof __g_colas;
-						const __typeof_colexp1 = typeof __colexp1;
-
-						if (__typeof_g_colas == 'string' && !isNaN(__g_colas) && typeof Number(__g_colas) == 'number' &&
-							__typeof_colexp1 == 'string' && !isNaN(__colexp1) && typeof Number(__colexp1) == 'number') {
-							${c.agg} = Number(__g_colas) + Number(__colexp1);
-						} else if (__typeof_g_colas === 'bigint' || __typeof_colexp1 === 'bigint') {
-       							    	${c.agg} = BigInt(__g_colas || 0) + BigInt(__colexp1 || 0);
-       								} else if (__typeof_g_colas == 'string' && __typeof_colexp1 == 'string') {
-							${c.agg} = 0;
-						} else if (__typeof_g_colas == 'string' && __typeof_colexp1 == 'number') {
-							${c.agg} = __colexp1;
-						} else if (__typeof_colexp1 == 'string' && __typeof_g_colas == 'number') {
-							${c.agg} = __g_colas;
-						} else {
-							${c.agg} += __colexp1 || 0;
-						}
-					}` +
-						post
-					);
-				}
-				return (
-					pre +
-					`{
-					const __g_colas = ${c.agg};
-					const __colexp = ${colexp};
-					const __typeof_g_colas = typeof __g_colas;
-					const __typeof_colexp = typeof __colexp;
-
-					if (__typeof_g_colas === 'string' && !isNaN(__g_colas) && typeof Number(__g_colas) === 'number' &&
-						__typeof_colexp === 'string' && !isNaN(__colexp) && typeof Number(__colexp) === 'number') {
-						${c.agg} = Number(__g_colas) + Number(__colexp);
-					} else if (__typeof_g_colas === 'bigint' || __typeof_colexp === 'bigint') {
-       							    ${c.agg} = BigInt(__g_colas || 0) + BigInt(__colexp || 0);
-       							} else if (__typeof_g_colas === 'string' && __typeof_colexp === 'string') {
-						${c.agg} = 0;
-					} else if (__typeof_g_colas === 'string' && __typeof_colexp === 'number') {
-						${c.agg} = __colexp;
-					} else if (__typeof_colexp === 'string' && __typeof_g_colas === 'number') {
-						${c.agg} = __g_colas;
-					} else {
-						${c.agg} += __colexp || 0;
-					}
-				}
-
-				` +
-					post
-				);
-			} else if (col.aggregatorid === 'COUNT') {
-				if (col.expression.columnid === '*') {
-					return `${pre}
-					${c.agg}++;
-					${post}`;
-				} else {
-					return `${pre}
-				if(typeof ${colexp}!="undefined" && ${colexp} !== null) ${c.agg}++;
-				${post}`;
-				}
-			} else if (col.aggregatorid === 'ARRAY') {
-				return pre + c.agg + '.push(' + colexp + ');' + post;
-			} else if (col.aggregatorid === 'MIN') {
-				// The first value of a group must be taken even when it is 0 or 0n, which are falsy (#2967)
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return (
-						pre +
-						`if ((${c.agg} == null && ${colexp1} !== null) ? (y = ${colexp}) || y === 0 || typeof y == 'bigint' : 
-						(${c.agg} !== null && ${colexp1} == null) ? y = ${c.agg} : 
-						((y = ${colexp}) < ${c.agg})) {
-						if (typeof y == 'number' || typeof y == 'bigint') {
-						  ${c.agg} = y;
-						} else if (typeof y == 'object' && y instanceof Date) {
-						  ${c.agg} = y;
-						} else if (typeof y == 'object' && typeof Number(y) == 'number') {
-						  ${c.agg} = Number(y);
-						}
-					} else if (${c.agg} !== null && typeof ${c.agg} == 'object' && y instanceof Date) {
-						${c.agg} = ${c.agg};
-					} else if (${c.agg} !== null && typeof ${c.agg} == 'object') {
-						${c.agg} = Number(${c.agg});
-					}` +
-						post
-					);
-				}
-				return (
-					pre +
-					`if((${c.agg} == null && ${colexp}!== null) ? (y = ${colexp}) || y === 0 || typeof y == 'bigint' : 
-					(${c.agg}!== null && ${colexp} == null) ? y = ${c.agg} : 
-					((y=${colexp}) < ${c.agg})) { 
-					if(typeof y == 'number' || typeof y == 'bigint') {
-						${c.agg} = y;
-					} else if(typeof y == 'object' && y instanceof Date) {
-						${c.agg} = y;
-					} else if(typeof y == 'object' && typeof Number(y) == 'number') {
-						${c.agg} = Number(y);
-					}
-				} else if(${c.agg}!== null && typeof ${c.agg} == 'object' && y instanceof Date) {
-					${c.agg} = ${c.agg};
-				} else if(${c.agg}!== null && typeof ${c.agg} == 'object') {
-					${c.agg} = Number(${c.agg});
-				}` +
-					post
-				);
-			} else if (col.aggregatorid === 'MAX') {
-				if ('funcid' in col.expression) {
-					let colexp1 = colExpIfFunIdExists(col.expression);
-					return (
-						pre +
-						`if ((${c.agg} == null && ${colexp1} !== null) ? (y = ${colexp}) || y === 0 || typeof y == 'bigint' : 
-						(${c.agg} !== null && ${colexp1} == null) ? y = ${c.agg} : 
-						((y = ${colexp}) > ${c.agg})) {
-						if (typeof y == 'number' || typeof y == 'bigint') {
-						  ${c.agg} = y;
-						} else if (typeof y == 'object' && y instanceof Date) {
-						  ${c.agg} = y;
-						} else if (typeof y == 'object' && typeof Number(y) == 'number') {
-						  ${c.agg} = Number(y);
-						}
-					} else if (${c.agg} !== null && typeof ${c.agg} == 'object' && y instanceof Date) {
-						${c.agg} = ${c.agg};
-					} else if (${c.agg} !== null && typeof ${c.agg} == 'object') {
-						${c.agg} = Number(${c.agg});
-					}` +
-						post
-					);
-				}
-				return (
-					pre +
-					`if ((${c.agg} == null && ${colexp} !== null) ? (y = ${colexp}) || y === 0 || typeof y == 'bigint' : 
-					(${c.agg} !== null && ${colexp} == null) ? y = ${c.agg} : 
-					((y = ${colexp}) > ${c.agg})) {
-					if (typeof y == 'number' || typeof y == 'bigint') {
-					  ${c.agg} = y;
-					} else if (typeof y == 'object' && y instanceof Date) {
-					  ${c.agg} = y;
-					} else if (typeof y == 'object' && typeof Number(y) == 'number') {
-					  ${c.agg} = Number(y);
-					}
-				} else if (${c.agg} !== null && typeof ${c.agg} == 'object' && y instanceof Date) {
-					${c.agg} = ${c.agg};
-				} else if (${c.agg} !== null && typeof ${c.agg} == 'object') {
-					${c.agg} = Number(${c.agg});
-				}` +
-					post
-				);
-			} else if (col.aggregatorid === 'FIRST') {
-				return '';
-			} else if (col.aggregatorid === 'LAST') {
-				return `${pre}${c.agg}=${colexp};${post}`;
-			} else if (col.aggregatorid === 'AVG') {
-				return `${pre}
-				y= (${colexp});
-				${c.count} += (typeof y == "undefined" || y === null) ? 0 : 1;
-				if (y instanceof Date || (${c.sum} && ${c.sum} instanceof Date)) {
-				// AVG on Date objects doesn't make semantic sense - return undefined
-				${c.sum} = undefined;
-				${c.agg} = undefined;
-				} else if (typeof ${c.sum} === 'bigint' || typeof y === 'bigint') {
-					${c.sum} = BigInt(${c.sum});
-					${c.sum} += BigInt(y || 0);
-    							${c.agg} = BigInt(${c.sum}) / BigInt(${c.count}); 
-    						} else {
-					${c.sum} += (y || 0);
-    							${c.agg} = ${c.sum} / ${c.count}; 
-    						}
-				${post}`;
-			} else if (col.aggregatorid === 'AGGR') {
-				return `${pre}
-				${c.agg}=${rewriteForGroup(col.expression, query, 'aggregate').toJS('g', -1)};
-				${post}`;
-			} else if (col.aggregatorid === 'REDUCE') {
-				const extraParams = getGroupConcatParams(col);
-				// Support multiple arguments for user-defined aggregates
-				if (col.args && col.args.length > 1) {
-					// Multiple arguments - pass all of them
-					let argExpressions = col.args.map(arg => arg.toJS('p', tableid, defcols)).join(',');
-					return `${pre}
-					${c.agg} = alasql.aggr.${col.funcid}(${argExpressions},${c.agg},2${extraParams});
-					${post}`;
-				} else {
-					// Single argument - backward compatibility
-					return `${pre}
-					${c.agg} = alasql.aggr.${col.funcid}(${colexp},${c.agg},2${extraParams});
-					${post}`;
-				}
-			}
-			return '';
+	function nextJS(col, cell, c, at) {
+		var x = readsOf(col, at);
+		var step = '';
+		if (col.aggregatorid === 'AGGR') {
+			var value = rewriteForGroup(col.expression, at.query, 'aggregate').toJS('g', -1);
+			step = `${c.agg}=${value};`;
+		} else if (cell.called) {
+			step = `${c.agg}=$F[${cell.j}].step(${c.agg},${x.args});`;
+		} else if (cell.fn) {
+			step = cell.fn.stepJS(c.agg, x, c);
 		}
+		// FIRST has no step, and then DISTINCT reads no value either
+		if (step === '' || !col.distinct) return step;
 
-		return '';
+		// DISTINCT (aggregates.js): the step runs for a value the group has not seen. The key
+		// of a row walks every column, so it is built once
+		var key = x.star ? 'dk' : x.key;
+		var once = x.star ? `var dk=${x.key};` : '';
+		return `${once}if(typeof ${key}!="undefined"&&(!${c.values}[${key}])){${step}${c.values}[${key}]=true;}`;
 	}
 
 	/**
@@ -909,6 +675,7 @@ export default function install(alasql, internal) {
 			var tableid = '';
 		}
 		var defcols = query.columnScope;
+		var at = {query: query, tableid: tableid, defcols: defcols};
 
 		// The GROUP BY items, in the order they are written. 4.x reads an alias in HAVING and
 		// hides a name of SELECT * by these names (having.js, rules4x.hideAliased)
@@ -927,13 +694,21 @@ export default function install(alasql, internal) {
 			V8 and JavaScriptCore keep a list of numbers apart from a list of anything, and both
 			were measured: a list that starts with undefined is about 40 percent slower per row
 			on Node, and a step that reads and writes the list in several places makes the first
-			runs of a query slower on Bun.
+			runs of a query slower on Bun. With an object beside the numbers of $A (the state of
+			AVG as {avg, sum, count}) four aggregates are about 35 percent slower on Node.
+
+			An aggregate with text (firstJS, stepJS in aggregates.js) is written into the code.
+			Any other is called: $F[j] is the aggregate of call j and $O[j] its options.
 		*/
+		plan.fns = plan.cells.map(cell => cell.fn);
+		plan.options = plan.cells.map(cell => cell.options);
+		var called = plan.cells.some(cell => cell.called)
+			? 'var $F=this.group.fns,$O=this.group.options;'
+			: '';
 		var named = function (agg, help) {
 			return plan.cells.map(function (cell) {
 				var names = {agg: agg + cell.agg};
-				if (cell.sum !== undefined) names.sum = help + cell.sum;
-				if (cell.count !== undefined) names.count = help + cell.count;
+				for (var part in cell.parts) names[part] = help + cell.parts[part];
 				if (cell.values !== undefined) names.values = help + cell.values;
 				return names;
 			});
@@ -951,7 +726,7 @@ export default function install(alasql, internal) {
 		var later = [];
 		var first = plan.aggs
 			.map(function (col, j) {
-				return firstJS(col, whenMade[j], inGroup[j], later, query, tableid, defcols);
+				return firstJS(col, plan.cells[j], whenMade[j], inGroup[j], later, at);
 			})
 			.join('');
 		var next = plan.aggs
@@ -959,7 +734,7 @@ export default function install(alasql, internal) {
 				var kinds = Object.keys(inGroup[j]);
 				var take = kinds.map(kind => whenAdded[j][kind] + '=' + inGroup[j][kind]);
 				var putBack = kinds.map(kind => inGroup[j][kind] + '=' + whenAdded[j][kind] + ';');
-				var step = nextJS(col, whenAdded[j], query, tableid, defcols);
+				var step = nextJS(col, plan.cells[j], whenAdded[j], at);
 				return '{var ' + take.join(',') + ';' + step + putBack.join('') + '}';
 			})
 			.join('');
@@ -1003,7 +778,7 @@ export default function install(alasql, internal) {
 
 			var aggs = numbered('$a', plan.aggCount);
 			var help = numbered('$h', plan.helpCount);
-			var make = 'var y;' + plan.prelude;
+			var make = 'var y;' + plan.prelude + called;
 			make += 'var $x=' + groupKey + ';';
 			make += set.map(item => 'var $k' + item.slot + '=' + item.js + ';').join('');
 			make += aggs.concat(help).length ? 'var ' + aggs.concat(help).join(',') + ';' : '';
@@ -1027,31 +802,34 @@ export default function install(alasql, internal) {
 			s += '}';
 		});
 
-		// The last step of each user-defined aggregate, when all rows are read
-		var finish = '';
-		plan.finish.forEach(function (last) {
-			var col = last.col;
-			// For multi-column aggregates, pass undefined for each column parameter
-			var undefinedArgs =
-				col.args && col.args.length > 1
-					? Array(col.args.length).fill('undefined').join(',') + ','
-					: 'undefined,';
-			finish += `${last.js}=alasql.aggr[${JSON.stringify(col.funcid)}](${undefinedArgs}${last.js},3);`;
-		});
+		// The result of each aggregate that has a last step (finish in aggregates.js), when all
+		// rows are read. It takes the place of the state
+		var finish = plan.finish
+			.map(last => last.js + '=$F[' + last.j + '].result(' + last.js + ');')
+			.join('');
 		// 4.x runs the steps once for every grouping set (#3268)
 		finish = finish.repeat(plan.sets.length);
-		plan.finishfn = finish ? new Function('g,params,alasql', 'var y;' + finish) : undefined;
+		plan.finishfn = finish
+			? new Function('g,params,alasql', 'var y,$F=this.fns;' + finish)
+			: undefined;
 
+		return new Function('p,params,alasql', 'var y;' + plan.prelude + called + s);
 		return new Function('p,params,alasql', 'var y;' + plan.prelude + s);
 	};
 
-	// The one group of a query that has aggregates and no GROUP BY, when it has no rows
+	/*
+		The one group of a query that has aggregates and no GROUP BY, when it has no rows.
+		Every aggregate has the result of the state that has read no row: 0 for COUNT, SUM and
+		TOTAL, undefined for the others. An aggregate with a last step has that state, and its
+		result is worked out as for any group (plan.finishfn).
+	*/
 	function emptyGroup(plan) {
 		var g = {keys: [], aggs: [], help: [], row: {}};
 		if (plan.star !== undefined) g.set = -1;
-		plan.aggs.forEach(function (col, j) {
-			var last = plan.cells[j].last;
-			g[last.list][last.at] = startsAtZero[col.aggregatorid] ? 0 : undefined;
+		plan.cells.forEach(function (cell) {
+			var fn = cell.fn;
+			var none = fn ? fn.init(cell.options) : undefined;
+			g[cell.last.list][cell.last.at] = fn && !cell.finished ? fn.result(none) : none;
 		});
 		return g;
 	}
