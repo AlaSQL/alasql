@@ -599,10 +599,15 @@ export default function install(alasql, internal) {
 			if (entry.star) return {star: n - 1};
 			if (place === 'set') return entry.name !== undefined ? {output: entry.name} : {star: n - 1};
 			node = entry.node;
-			// If another output reuses the source name, looking it up again would
-			// sort by that other column. The position already identifies the alias (#3261).
-			if (node instanceof yy.Column && node.as && outs.names[node.columnid]) {
-				return {output: entry.name};
+			// Looking up the source name again can select a different output (#3261).
+			// Use the alias only if it identifies this item. A preceding * can shift
+			// the position, and a later * or another column can reuse the alias.
+			if (node instanceof yy.Column && node.as && outs.names[node.columnid] === true) {
+				const ambiguous = outs.some((col, i) => {
+					if (col.star) return i < n - 1 || !outs.keys || col.names.includes(entry.name);
+					return col !== entry && col.name === entry.name;
+				});
+				if (!ambiguous) return {output: entry.name};
 			}
 		} else if (node instanceof yy.StringValue) {
 			// A quoted string is a name

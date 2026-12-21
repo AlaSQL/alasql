@@ -32,7 +32,10 @@ describe('Test ' + testId + ' - ORDER BY position with overlapping aliases', fun
 			{b: 2, a: 20},
 			{b: 3, a: 10},
 		];
-		assert.deepStrictEqual([alasql(sql + '1'), alasql(sql + '2 DESC')], [rows, rows]);
+		assert.deepStrictEqual(
+			[alasql(sql + '1'), alasql(sql + '2'), alasql(sql + '2 DESC')],
+			[rows, rows.slice().reverse(), rows]
+		);
 	});
 
 	it('C) A position in a grouped query refers to the projected column', function () {
@@ -49,5 +52,29 @@ describe('Test ' + testId + ' - ORDER BY position with overlapping aliases', fun
 			{x: 2, a: 20},
 			{x: 1, a: 30},
 		]);
+	});
+
+	it('E) A later column can overwrite the selected alias in the output row', function () {
+		const sql = 'SELECT a AS x, a, b AS x FROM T';
+		const rows = [
+			{x: 30, a: 1},
+			{x: 20, a: 2},
+			{x: 10, a: 3},
+		];
+		assert.deepStrictEqual(alasql(sql + ' ORDER BY 1'), rows);
+		assert.deepStrictEqual(alasql(sql + ' GROUP BY T.a, T.b ORDER BY 1'), rows);
+	});
+
+	it('F) A star can overwrite the selected alias in the output row', function () {
+		assert.deepStrictEqual(alasql('SELECT a AS b, * FROM T ORDER BY 1'), [
+			{b: 30, a: 1},
+			{b: 20, a: 2},
+			{b: 10, a: 3},
+		]);
+	});
+
+	it('G) A trailing star with unrelated columns does not affect the position', function () {
+		const sql = 'SELECT a AS x, b AS a, U.* FROM T CROSS JOIN (SELECT 5 AS z) AS U';
+		assert.deepStrictEqual(alasql(sql + ' ORDER BY 1 LIMIT 1'), [{x: 1, a: 30, z: 5}]);
 	});
 });
