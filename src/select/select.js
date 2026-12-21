@@ -835,7 +835,14 @@ export default function install(alasql, internal) {
 		gives, to the global variable res (#3278). The rule is code, as it is the write to a
 		name that is not declared that reaches the global scope.
 	*/
-	const countedToGlobal = new Function('count,cb', 'res=count;if(cb) res = cb(res);return res;');
+	let countedToGlobalfn;
+	function countedToGlobal(count, cb) {
+		// Made when it is first needed, so that AlaSQL loads where code from text is not allowed
+		if (!countedToGlobalfn) {
+			countedToGlobalfn = new Function('count,cb', 'res=count;if(cb) res = cb(res);return res;');
+		}
+		return countedToGlobalfn(count, cb);
+	}
 
 	// A target that takes the rows one at a time. It gives the number of rows, also when the
 	// callback gives something else
