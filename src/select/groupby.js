@@ -17,7 +17,8 @@ import {Node} from '../expression/node.js';
 	The groups of a run are its partition (Partition): one group for each key that a row of a
 	grouping set has, in the order the keys were first seen. GROUP BY has one grouping set,
 	CUBE, ROLLUP and GROUPING SETS have several, and a query with aggregates and no GROUP BY
-	has one set without values. DISTINCT is a partition of the finished rows (queryfn.js).
+	has one set without values. DISTINCT with ORDER BY is a partition of the finished rows
+	(queryfn.js).
 
 	The plan (query.group) gives every GROUP BY item and every aggregate its number when the
 	query is compiled. rewriteForGroup() then writes each SELECT, HAVING and ORDER BY item so
@@ -75,14 +76,6 @@ export default function install(alasql, internal) {
 		find(key, make) {
 			const group = this.byKey[key];
 			return group === undefined ? this.add(key, make()) : group;
-		}
-
-		// The groups in the order an object lists its names: the keys that are a whole number
-		// first, by size, then the others as they were first seen. 4.x gives DISTINCT rows so
-		forInOrder() {
-			const groups = [];
-			for (const key in this.byKey) groups.push(this.byKey[key]);
-			return groups;
 		}
 	}
 

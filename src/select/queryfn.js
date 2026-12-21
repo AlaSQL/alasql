@@ -459,12 +459,14 @@ export default function install(alasql, internal) {
 	}
 
 	/*
-		DISTINCT is a partition of the finished rows: one grouping set of all output columns,
-		and one row for each group. The columns are those of the first row.
+		DISTINCT gives one row for each key of the finished rows. The key is made from all
+		output columns (compare.js), and the columns are those of the first row.
 
-		With ORDER BY a group gives its first row with the sort keys of that row, in the order
-		the groups were first seen, as SQLite does. Without it 4.x gives the last row of each
-		group, in the order an object lists the keys.
+		With ORDER BY the rows are a partition: each group gives its first row with the sort
+		keys of that row, in the order the groups were first seen, as SQLite does.
+
+		Without ORDER BY 4.x keeps the keys in a plain object, and gives the last row of each
+		key in the order the object lists them. #3265 moves it to the store of the groups.
 	*/
 	function doDistinct(query) {
 		if (!query.distinct) return;
@@ -485,12 +487,14 @@ export default function install(alasql, internal) {
 			query.orderkeys = rows.groups.map(i => orderkeys[i]);
 			return;
 		}
-		var rows = internal.partition();
-		var group = () => ({});
+		var uniq = {};
 		for (var i = 0, ilen = data.length; i < ilen; i++) {
-			rows.find(compare.distinctKey(data[i], keys), group).row = data[i];
+			uniq[compare.distinctKey(data[i], keys)] = data[i];
 		}
-		query.data = rows.forInOrder().map(group => group.row);
+		query.data = [];
+		for (var key in uniq) {
+			query.data.push(uniq[key]);
+		}
 	}
 
 	// Optimization: preliminary indexation of joins
