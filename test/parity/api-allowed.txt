@@ -7,5 +7,8 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
-alasql.yy.Node.prototype.rewrite          # a copy of an expression with some parts replaced, for the items of a grouped query (#2647)
-alasql.yy.Column.prototype.outerOrJS       # a column of HAVING that can be one of a SELECT around this one (#2647)
+alasql.private.aggregates                 # the reference functions of the aggregates, for their tests (#2660)
+alasql.private.aggregates.builtin         # the built-in aggregates by name (#2660)
+alasql.private.aggregates.fromStages      # a user-defined aggregate as init, step and result (#2660)
+alasql.private.aggregates.distinct        # DISTINCT around an aggregate (#2660)
+alasql.private.aggregates.NONE            # the state of an aggregate that has read no row (#2660)
