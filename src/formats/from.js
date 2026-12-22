@@ -261,7 +261,7 @@ export default function install(alasql, internal) {
 		alasql.utils.extend(opt, opts);
 		var hs = [];
 		// Determine once whether to auto-convert: not raw mode, not SELECT INTO, and csvStringToNumber option is set
-		const shouldAutoConvert = !opt.raw && !query?.intofns && alasql.options.csvStringToNumber;
+		const shouldAutoConvert = !opt.raw && !query?.intoKeepsText && alasql.options.csvStringToNumber;
 
 		function potentialAutoConvert(val) {
 			if (shouldAutoConvert && val !== undefined && val.length !== 0 && val == +val) {
