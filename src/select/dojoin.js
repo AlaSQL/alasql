@@ -20,28 +20,42 @@ export default function install(alasql, internal) {
 					// If there is a GROUP BY then pipe to grouping function
 					query.groupfn(scope, query.params, alasql);
 				} else {
-					query.data.push(query.selectfn(scope, query.params, alasql));
+					const row = query.selectfn(scope, query.params, alasql);
+					query.data.push(row);
+					if (query.distinctonfn) {
+						query.distinctonkeys.push(query.distinctonfn(scope, row, query.params, alasql));
+					}
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(scope, row, query.params, alasql));
+					}
+					if (query.firstRow) query.stopped = true;
 				}
 			}
 		} else if (query.sources[h].applyselect) {
 			var source = query.sources[h];
+			var answered = false;
+			var wait;
 			source.applyselect(
 				query.params,
-				function (data) {
-					if (data.length > 0) {
-						for (var i = 0; i < data.length; i++) {
-							scope[source.alias] = data[i];
-							doJoin(query, scope, h + 1);
-						}
+				function (data, err) {
+					answered = true;
+					// A SELECT that reads a file answers after the join has walked on: its rows join
+					// the outer row it was run for once every such answer is in (#3238)
+					if (wait) {
+						wait.data = data;
+						wait.err = err;
+						query.applyanswered();
 					} else {
-						if (source.applymode == 'OUTER') {
-							scope[source.alias] = {};
-							doJoin(query, scope, h + 1);
-						}
+						if (err) throw err;
+						applyRows(query, scope, h, data);
 					}
 				},
 				scope
 			);
+			if (!answered) {
+				wait = {scope: Object.assign({}, scope), h: h};
+				query.applywaits.push(wait);
+			}
 		} else {
 			// STEP 1
 
@@ -73,8 +87,14 @@ export default function install(alasql, internal) {
 			}
 			let ilen = data.length;
 			let dataw;
+			// EXISTS stops at its first row (src/select/subquery.js). A local, so that the loop of
+			// any other query does not read query.stopped per row.
+			const firstRow = query.firstRow;
 			//			console.log(h,opt,source.data,i,source.dontcache);
-			while ((dataw = data[i]) || (!opt && source.getfn && (dataw = source.getfn(i))) || i < ilen) {
+			while (
+				!(firstRow && query.stopped) &&
+				((dataw = data[i]) || (!opt && source.getfn && (dataw = source.getfn(i))) || i < ilen)
+			) {
 				if (!opt && source.getfn && !source.dontcache) data[i] = dataw;
 				scope[tableid] = dataw;
 				if (query.joinrows) query.joinat[h] = opt ? source.rowat.get(dataw) : i;
@@ -192,5 +212,20 @@ export default function install(alasql, internal) {
 		query.sources[h + 1] = source;
 	}
 
+	// The rows of an APPLY source joined to one outer row
+	function applyRows(query, scope, h, data) {
+		var source = query.sources[h];
+		if (data.length > 0) {
+			for (var i = 0; i < data.length; i++) {
+				scope[source.alias] = data[i];
+				doJoin(query, scope, h + 1);
+			}
+		} else if (source.applymode == 'OUTER') {
+			scope[source.alias] = {};
+			doJoin(query, scope, h + 1);
+		}
+	}
+
 	internal.doJoin = doJoin;
+	internal.applyRows = applyRows;
 }

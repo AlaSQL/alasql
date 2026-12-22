@@ -1,14 +1,22 @@
+import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
 import {
+	rememberKeyIndexes,
 	syncKeyIndexes,
-	rememberRows,
-	updateKeys,
-	rebuildKeyIndex,
+	rebuildKeyIndexes,
 	checkRow,
 	keyConflict,
+	rowToReplace,
 	indexRow,
 	unindexRow,
+	keysBeforeUpdate,
+	keysAfterUpdate,
+	reindexRow,
 } from './tablerules.js';
-import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
+
+const alreadyExists = {
+	pk: 'Cannot insert record, because it already exists in primary key index',
+	uk: 'Cannot insert record, because it already exists in unique index',
+};
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -471,6 +479,8 @@ export default function install(alasql, internal) {
 			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
 		}
 
+		rememberKeyIndexes(table);
+
 		table.insert = function (r, orreplace, ignore) {
 			var oldinserted = alasql.inserted;
 			alasql.inserted = [r];
@@ -528,26 +538,27 @@ export default function install(alasql, internal) {
 
 			checkRow(table, r, {}, alasql);
 			syncKeyIndexes(table);
-			const conflict = keyConflict(table, r, undefined, orreplace);
-			if (conflict && !orreplace) {
-				if (ignore) {
+
+			var toreplace;
+			if (orreplace) {
+				toreplace = rowToReplace(table, r);
+			} else {
+				var conflict = keyConflict(table, r);
+				if (conflict && ignore) {
 					alasql.inserted = oldinserted;
-					return false;
+					return false; // Silently skip insertion and indicate it was skipped
 				}
-				if (conflict.kind === 'pk') {
-					throw new Error('Cannot insert record, because it already exists in primary key index');
-				}
-				throw new Error('Cannot insert record, because it already exists in unique index');
+				if (conflict) throw new Error(alreadyExists[conflict.kind]);
 			}
 
-			if (conflict) {
+			if (toreplace) {
 				// Do UPDATE!!!
 				//			console.log();
 				table.update(
 					function (t) {
 						for (var f in r) setOwn(t, f, r[f]);
 					},
-					table.data.indexOf(conflict.row),
+					table.data.indexOf(toreplace),
 					params
 				);
 			} else {
@@ -639,17 +650,16 @@ export default function install(alasql, internal) {
 
 		table.deleteall = function () {
 			this.data.length = 0;
-			if (this.pk) rebuildKeyIndex(this, this.pk);
-			for (const key of this.uk || []) rebuildKeyIndex(this, key);
-			rememberRows(this);
+			rebuildKeyIndexes(this);
 		};
 
 		table.update = function (assignfn, i, params) {
+			var table = this;
 			// TODO: Analyze the speed
-			const previous = this.data[i];
-			var r = cloneDeep(previous);
-			syncKeyIndexes(this);
-			const changes = updateKeys(this, r, params);
+			var r = cloneDeep(this.data[i]);
+
+			syncKeyIndexes(table);
+			var keys = keysBeforeUpdate(table, r, params);
 
 			assignfn(r, params, alasql);
 
@@ -676,13 +686,11 @@ export default function install(alasql, internal) {
 			}
 			if (escape) return;
 
-			// PART 2 - POST CHECK
-			checkRow(this, r, params, alasql);
-			if (keyConflict(this, r, changes)) {
-				throw new Error('Record already exists');
-			}
-			unindexRow(this, previous, changes);
-			indexRow(this, r, changes);
+			checkRow(table, r, params, alasql);
+
+			if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
+			reindexRow(table, r);
+
 			this.data[i] = r;
 
 			// Trigger prevent functionality

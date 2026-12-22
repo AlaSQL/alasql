@@ -1,4 +1,4 @@
-import {forgetRows, rememberRows} from './tablerules.js';
+import {forgetKeyIndexes, rememberKeyIndexes} from './tablerules.js';
 import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
 
@@ -49,11 +49,7 @@ export default function install(alasql, internal) {
 
 		if (this.where) {
 			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			var wherefn = new Function(
@@ -106,7 +102,7 @@ export default function install(alasql, internal) {
 					}
 				}
 				table.data = newtable;
-				if (!db.engineid) forgetRows(table);
+				if (!db.engineid) forgetKeyIndexes(table);
 
 				// AFTER DELETE triggers - call for each deleted row
 				// Note: Triggers are called once per row per trigger (row-level triggers)
@@ -191,7 +187,7 @@ export default function install(alasql, internal) {
 					db.tables[tableid].uniqs[ix] = {};
 				}
 
-				if (!db.engineid) rememberRows(table);
+				if (!db.engineid) rememberKeyIndexes(table);
 
 				for (var ix in db.tables[tableid].indices) {
 					db.tables[tableid].indices[ix] = {};

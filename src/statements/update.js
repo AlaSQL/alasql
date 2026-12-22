@@ -56,11 +56,7 @@ export default function install(alasql, internal) {
 
 		// A subquery can be in SET as well as in WHERE (#3140)
 		if (this.queries) {
-			this.queriesfn = this.queries.map(function (q) {
-				var nq = q.compile(databaseid);
-				nq.query.modifier = 'RECORDSET';
-				return nq;
-			});
+			this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 		}
 
 		if (this.where) {
@@ -93,10 +89,8 @@ export default function install(alasql, internal) {
 				if (!setrun) {
 					setrun = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
 					setqueries.forEach(function (idx) {
-						var queryfn = self.queriesfn[idx];
-						if (queryfn.query.isCorrelated) return;
-						var res = queryfn(params, null, r);
-						setrun.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+						var value = self.queriesfn[idx].get(run.ctx, r);
+						setrun.queriesfn[idx] = {get: () => value};
 					});
 				}
 				return setfn.call(setrun, r, params, alasql);
