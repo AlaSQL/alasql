@@ -754,7 +754,7 @@ export default function install(alasql, internal) {
 			if (alasql.options.autocommit && ref.db.engineid) {
 				// A table of an external database, when AUTOCOMMIT is on
 				const engineid = ref.db.engineid;
-				query.intofn = listAsLength(function (result, params, cb) {
+				query.intofn = function (result, params, cb) {
 					return alasql.engines[engineid].intoTable(
 						ref.databaseid,
 						tableid,
@@ -762,7 +762,7 @@ export default function install(alasql, internal) {
 						result.columns,
 						cb
 					);
-				});
+				};
 			} else {
 				// A table of AlaSQL: each value is converted to the type of its column
 				const dbid = ref.databaseid;
@@ -806,11 +806,9 @@ export default function install(alasql, internal) {
 				'columns,cb,params,alasql',
 				'var y;' + qs + 'this.data,columns,cb)'
 			);
-			const call = function (result, params, cb) {
+			query.intofn = function (result, params, cb) {
 				return callfn.call(this, result.columns, cb, params, alasql);
 			};
-			// OBJECT gives its rows
-			query.intofn = funcid === 'OBJECT' ? call : listAsLength(call);
 		} else if (into instanceof yy.ParamValue) {
 			// alasql('SELECT * INTO ? FROM ?', [outdata, srcdata]) adds the rows to the list,
 			// and SELECT * INTO $name FROM ? puts the list of rows under the name
@@ -853,18 +851,6 @@ export default function install(alasql, internal) {
 			for (var i = 0; i < count; i++) put(rows[i], params);
 			if (cb) cb(rows.length);
 			return rows.length;
-		};
-	}
-
-	/*
-		4.x: when an INTO function or the table of an external database gives a list, a
-		statement with a FROM returns the length of the list, and a statement without one
-		returns the list. The callback gets the list in both (#3279).
-	*/
-	function listAsLength(target) {
-		return function (result, params, cb) {
-			var res = target.call(this, result, params, cb);
-			return Array.isArray(res) && this.sources.length > 0 ? res.length : res;
 		};
 	}
 

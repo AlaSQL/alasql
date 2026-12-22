@@ -262,17 +262,17 @@ describe(`Test ${testId} - modifiers and INTO targets read the finished result`,
 		]);
 	});
 
-	it('E) An INTO function of the user: a list is returned as its length with a FROM', function () {
+	it('E) An INTO function of the user: a list is returned as it is, with and without a FROM', function () {
 		check([
 			[
 				'SELECT id INTO T2699() FROM ?',
-				'3 | no callback | ["kept"] | U | U | [] | []',
-				'3 | [{"id":2},{"id":1},{"id":3}] | ["kept"] | U | U | [] | []',
+				'[{"id":2},{"id":1},{"id":3}] | no callback | ["kept"] | U | U | [] | []',
+				'[{"id":2},{"id":1},{"id":3}] | [{"id":2},{"id":1},{"id":3}] | ["kept"] | U | U | [] | []',
 			],
 			[
 				"SELECT id INTO T2699('f', {k:1}) FROM src",
-				'3 | no callback | ["kept"] | U | U | [] | []',
-				'3 | [{"id":2},{"id":1},{"id":3}] | ["kept"] | U | U | [] | []',
+				'[{"id":2},{"id":1},{"id":3}] | no callback | ["kept"] | U | U | [] | []',
+				'[{"id":2},{"id":1},{"id":3}] | [{"id":2},{"id":1},{"id":3}] | ["kept"] | U | U | [] | []',
 			],
 			[
 				'SELECT 1 AS a INTO T2699()',
