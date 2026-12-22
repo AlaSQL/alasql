@@ -1,12 +1,17 @@
-var alasql = require('../dist/alasql.js');
-alasql.options.errorlog = true;
-var assert = require('assert');
+if (typeof exports === 'object') {
+	var assert = require('assert');
+	var alasql = require('..');
+}
 
 describe('Test 2147 - Aggregate functions on DATETIME', function () {
 	before(function () {
 		alasql.fn.DATETIME = function (date) {
 			return new Date(date);
 		};
+	});
+
+	after(function () {
+		delete alasql.fn.DATETIME;
 	});
 
 	var data = [

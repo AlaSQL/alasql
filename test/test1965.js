@@ -219,7 +219,7 @@ ORDER BY val ASC
 		var res = alasql(sql);
 
 		// ORDER BY val ASC should apply to the combined result
-		var expected = [{val: 10}, {val: 20}, {val: 30}, {val: 130}, {val: 120}];
+		var expected = [{val: 10}, {val: 20}, {val: 30}, {val: 120}, {val: 130}];
 		assert.deepStrictEqual(res, expected, 'ORDER BY after UNION applies to entire result');
 
 		alasql('DROP TABLE test8');
