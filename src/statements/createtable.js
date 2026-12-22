@@ -653,13 +653,24 @@ export default function install(alasql, internal) {
 			rebuildKeyIndexes(this);
 		};
 
+		// Track the row of each active UPDATE, including replacements by nested
+		// UPDATEs. A DELETE can shift an unrelated row into the same slot (#3287).
+		const updating = [];
 		table.update = function (assignfn, i, params) {
-			var table = this;
-			// TODO: Analyze the speed
-			var r = cloneDeep(this.data[i]);
+			const current = {row: this.data[i], replacement: null};
+			updating.push(current);
+			try {
+				return updateRow(this, assignfn, i, params, current);
+			} finally {
+				updating.pop();
+			}
+		};
+
+		function updateRow(table, assignfn, i, params, current) {
+			var r = cloneDeep(current.row);
 
 			syncKeyIndexes(table);
-			var keys = keysBeforeUpdate(table, r, params);
+			var keys = keysBeforeUpdate(table, r, params, current);
 
 			assignfn(r, params, alasql);
 
@@ -668,7 +679,7 @@ export default function install(alasql, internal) {
 			for (var tr in table.beforeupdate) {
 				var trigger = table.beforeupdate[tr];
 				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, this.data[i], r) === false) {
+					if (alasql.executeTrigger(trigger, databaseid, table.data[i], r) === false) {
 						prevent = prevent || true;
 					}
 				}
@@ -681,26 +692,38 @@ export default function install(alasql, internal) {
 				escape = true;
 				var trigger = table.insteadofupdate[tr];
 				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
+					alasql.executeTrigger(trigger, databaseid, table.data[i], r);
 				}
 			}
 			if (escape) return;
 
 			checkRow(table, r, params, alasql);
 
-			if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
-			reindexRow(table, r);
+			if (table.data[i] !== current.row && (table.pk || (table.uk && table.uk.length))) {
+				throw new Error('Row moved or removed during UPDATE');
+			}
+			if (!keysAfterUpdate(table, r, keys, current)) throw new Error('Record already exists');
+			if (keys.length && table.data[i] !== current.row)
+				throw new Error('Row moved or removed during UPDATE');
+			reindexRow(table, r, keys);
 
-			this.data[i] = r;
+			table.data[i] = r;
+			// Only an UPDATE of this same row changes what an outer UPDATE replaces.
+			for (let j = 0; j < updating.length - 1; j++) {
+				if (updating[j].row === current.row) {
+					updating[j].row = r;
+					updating[j].replacement = keys;
+				}
+			}
 
 			// Trigger prevent functionality
 			for (var tr in table.afterupdate) {
 				var trigger = table.afterupdate[tr];
 				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
+					alasql.executeTrigger(trigger, databaseid, table.data[i], r);
 				}
 			}
-		};
+		}
 
 		var res;
 

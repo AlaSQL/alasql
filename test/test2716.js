@@ -22,9 +22,9 @@ function check(steps) {
 }
 
 /*
-	Every value was recorded on main before the rules moved to src/statements/tablerules.js, so
+	The original values were recorded on main before the rules moved to src/statements/tablerules.js, so
 	the tests pin what 4.x gives, also where that is not what one would expect: I (#3281),
-	K (#3282), N (#3283), O to S (#3285) and V to Y (#3287).
+	K (#3282), N (#3283) and O to S (#3285). V to Y now expect the fix for #3287.
 */
 describe(`Test ${testId} - key and check rules of a memory table`, function () {
 	const keyCalls = [];
@@ -560,14 +560,12 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 			],
 			['UPDATE nst1 SET id = 10 WHERE id = 1', 1],
 			[() => nested.errors.splice(0), []],
-			[
-				'INSERT INTO nst1 VALUES (1, 9)',
-				'ERR Cannot insert record, because it already exists in primary key index',
-			],
+			['INSERT INTO nst1 VALUES (1, 9)', 1],
 			['INSERT INTO nst1 VALUES (2, 9)', 1],
 			[
 				'SELECT * FROM nst1 ORDER BY id',
 				[
+					{id: 1, v: 9},
 					{id: 2, v: 9},
 					{id: 10, v: 0},
 					{id: 20, v: 0},
@@ -589,17 +587,15 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 			],
 			['UPDATE nst2 SET id = 10 WHERE id = 1', 1],
 			[() => nested.errors.splice(0), ['Record already exists']],
-			[
-				'INSERT INTO nst2 VALUES (1, 9)',
-				'ERR Cannot insert record, because it already exists in primary key index',
-			],
-			['UPDATE nst2 SET v = 5 WHERE id = 3', 'ERR Record already exists'],
+			['INSERT INTO nst2 VALUES (1, 9)', 1],
+			['UPDATE nst2 SET v = 5 WHERE id = 3', 1],
 			[() => nested.errors.splice(0), ['Record already exists']],
 			[
 				'SELECT * FROM nst2 ORDER BY id',
 				[
+					{id: 1, v: 9},
 					{id: 2, v: 0},
-					{id: 3, v: 0},
+					{id: 3, v: 5},
 					{id: 10, v: 0},
 				],
 			],
@@ -619,16 +615,14 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 			],
 			['UPDATE nst3 SET u = 100 WHERE id = 1', 1],
 			[() => nested.errors.splice(0), []],
-			[
-				'INSERT INTO nst3 VALUES (3, 10)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
+			['INSERT INTO nst3 VALUES (3, 10)', 1],
 			['INSERT INTO nst3 VALUES (3, 20)', 1],
 			[
 				'SELECT * FROM nst3 ORDER BY id, u',
 				[
 					{id: 1, u: 100},
 					{id: 2, u: 200},
+					{id: 3, u: 10},
 					{id: 3, u: 20},
 				],
 			],
@@ -646,20 +640,18 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['UPDATE nst4 SET v = 1 WHERE id = 1', 'ERR Record already exists'],
+			['UPDATE nst4 SET v = 1 WHERE id = 1', 1],
 			[() => nested.errors.splice(0), ['Record already exists']],
 			['UPDATE nst4 SET u = 11 WHERE id = 1', 1],
 			[() => nested.errors.splice(0), ['Record already exists']],
-			[
-				'INSERT INTO nst4 VALUES (4, 10, 0)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
+			['INSERT INTO nst4 VALUES (4, 10, 0)', 1],
 			[
 				'SELECT * FROM nst4 ORDER BY id',
 				[
-					{id: 1, u: 11, v: 0},
+					{id: 1, u: 11, v: 1},
 					{id: 2, u: 20, v: 0},
 					{id: 3, u: 30, v: 0},
+					{id: 4, u: 10, v: 0},
 				],
 			],
 		]);

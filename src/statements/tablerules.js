@@ -107,20 +107,24 @@ export function unindexRow(table, r) {
 	}
 }
 
-// UPDATE works out each address once before the row changes and once after, as a key can
-// call a function of the user. One list per row holds both, first the old addresses with
-// the primary key first, then the new ones in the same order. A list for each of the two
-// made UPDATE 20 percent slower on Node.
-export function keysBeforeUpdate(table, r, params) {
+// An UPDATE from a BEFORE UPDATE trigger must leave the outer addresses alone
+// (#3287). Use one flat list of [key, old address, new address] triples per row,
+// so we can check and apply the changes without calling a key expression again.
+export function keysBeforeUpdate(table, r, params, current) {
 	const pk = table.pk;
 	const count = (pk ? 1 : 0) + (table.uk || noKeys).length;
-	if (count === 0) return noKeys;
-
-	const keys = new Array(2 * count);
-	let k = 0;
-	if (pk) keys[k++] = heldAddress(table, pk, keepAddress(pk, 'before', pk.onrightfn(r, params)));
+	const keys = new Array(3 * count);
+	if (pk) {
+		keys[0] = pk;
+		keys[1] = heldAddress(table, pk, pk.onrightfn(r, params));
+	}
+	let k = pk ? 3 : 0;
 	for (const uk of table.uk || noKeys) {
-		keys[k++] = heldAddress(table, uk, keepAddress(uk, 'before', uk.onrightfn(r)));
+		keys[k] = uk;
+		// A UNIQUE index created after a nested UPDATE holds the replacement row.
+		const row = current.replacement && !current.replacement[k] ? current.row : r;
+		keys[k + 1] = heldAddress(table, uk, uk.onrightfn(row));
+		k += 3;
 	}
 	return keys;
 }
@@ -133,54 +137,43 @@ function heldAddress(table, key, addr) {
 	return addr;
 }
 
-// Adds the new addresses to keys. Gives false when r moved to an address that is taken.
-// The addresses are compared as values, before they become property names, so from 1 to
-// '1' is a move (#3282)
-export function keysAfterUpdate(table, r, keys) {
-	const pk = table.pk;
-	let k = keys.length / 2;
-	if (pk) {
-		const addr = (keys[k++] = keepAddress(pk, 'after', pk.onrightfn(r)));
-		if (typeof table.uniqs[pk.hh][addr] !== 'undefined' && addr !== lastAddress(pk, 'before')) {
-			return false;
+// Compare addresses as values, before they become property names. A change from
+// 1 to '1' counts as a move (#3282).
+function available(table, keys, k, current) {
+	// If a nested UPDATE replaced this row, its new address is now our old
+	// address. It is already known, even when the key calls a user function.
+	const replacement = current.replacement;
+	if (replacement && replacement[k] === keys[k]) keys[k + 1] = replacement[k + 2];
+	const addr = keys[k + 2];
+	return typeof table.uniqs[keys[k].hh][addr] === 'undefined' || addr === keys[k + 1];
+}
+
+export function keysAfterUpdate(table, r, keys, current) {
+	// Stop at the first conflict, before calling any more user functions.
+	// CREATE UNIQUE INDEX in a trigger or key expression can append a key
+	// while this UPDATE is running. Work out its old address when we reach it.
+	const primary = table.pk ? 1 : 0;
+	const unique = table.uk || noKeys;
+	for (let i = 0; i < primary + unique.length; i++) {
+		const k = 3 * i;
+		if (k === keys.length) {
+			const uk = unique[i - primary];
+			keys.push(uk, uk.onrightfn(current.row), undefined);
 		}
+		keys[k + 2] = keys[k].onrightfn(r);
+		if (!available(table, keys, k, current)) return false;
 	}
-	for (const uk of table.uk || noKeys) {
-		const addr = (keys[k++] = keepAddress(uk, 'after', uk.onrightfn(r)));
-		if (typeof table.uniqs[uk.hh][addr] !== 'undefined' && addr !== lastAddress(uk, 'before')) {
-			return false;
-		}
+	// A later key expression could run an UPDATE that took an earlier address.
+	for (let k = 0; k < keys.length - 3; k += 3) {
+		if (!available(table, keys, k, current)) return false;
 	}
 	return true;
 }
 
-export function reindexRow(table, r) {
-	const pk = table.pk;
-	if (pk) {
-		table.uniqs[pk.hh][lastAddress(pk, 'before')] = undefined;
-		table.uniqs[pk.hh][lastAddress(pk, 'after')] = r;
+export function reindexRow(table, r, keys) {
+	for (let k = 0; k < keys.length; k += 3) {
+		const index = table.uniqs[keys[k].hh];
+		index[keys[k + 1]] = undefined;
+		index[keys[k + 2]] = r;
 	}
-	for (const uk of table.uk || noKeys) {
-		table.uniqs[uk.hh][lastAddress(uk, 'before')] = undefined;
-		table.uniqs[uk.hh][lastAddress(uk, 'after')] = r;
-	}
-}
-
-// 4.x: the addresses of a key are read back from the key, where the last UPDATE that worked
-// them out left them, as main kept them on pk.pkaddr and uk.ukaddr. So an UPDATE that a
-// BEFORE UPDATE trigger runs inside another UPDATE of the table changes the addresses the
-// outer one then uses. Without this rule, keysAfterUpdate and reindexRow read keys (#3287)
-const lastAddresses = new WeakMap();
-
-function keepAddress(key, when, addr) {
-	let last = lastAddresses.get(key);
-	if (!last) lastAddresses.set(key, (last = {before: undefined, after: undefined}));
-	last[when] = addr;
-	return addr;
-}
-
-// A key that CREATE UNIQUE INDEX added during the UPDATE has no address yet, as on main
-function lastAddress(key, when) {
-	const last = lastAddresses.get(key);
-	return last && last[when];
 }
