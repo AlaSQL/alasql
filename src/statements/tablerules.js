@@ -65,20 +65,45 @@ export function keyConflict(table, r) {
 	}
 }
 
-// INSERT OR REPLACE: 4.x replaces one row, the row under the last key of r that is taken.
-// A row under an earlier key stays as it is (#3281)
-export function rowToReplace(table, r) {
-	const pk = table.pk;
-	let taken;
-	if (pk) {
-		const row = table.uniqs[pk.hh][pk.onrightfn(r)];
-		if (typeof row !== 'undefined') taken = row;
+// INSERT OR REPLACE: every row that holds a key of r, each row once.
+// 4.x: a NULL has an address too, so a NULL in r can find a row that shares no other key with r.
+// That row is replaced when it is the only one, and it is not removed together with others
+export function rowsToReplace(table, r) {
+	const keys = table.pk ? [table.pk].concat(table.uk || noKeys) : table.uk || noKeys;
+	const rows = [];
+	let nullRow;
+	for (const key of keys) {
+		const addr = key.onrightfn(r);
+		const row = table.uniqs[key.hh][addr];
+		if (typeof row === 'undefined') continue;
+		if (addr === undefined || addr === null || Number.isNaN(addr)) nullRow = row;
+		else if (!rows.includes(row)) rows.push(row);
 	}
-	for (const uk of table.uk || noKeys) {
-		const row = table.uniqs[uk.hh][uk.onrightfn(r)];
-		if (typeof row !== 'undefined') taken = row;
-	}
-	return taken;
+	if (!nullRow || rows.includes(nullRow)) return rows;
+	if (rows.length) throw new Error('Record already exists');
+	return [nullRow];
+}
+
+// INSERT OR REPLACE: takes a row out of the table and frees the keys it holds
+export function removeRow(table, row) {
+	const i = table.data.indexOf(row);
+	if (i > -1) table.data.splice(i, 1);
+	if (table.pk) freeKey(table, table.pk, row);
+	for (const uk of table.uk || noKeys) freeKey(table, uk, row);
+}
+
+// If the rows hold duplicate keys, the index can have another row under the address
+function freeKey(table, key, row) {
+	const index = table.uniqs[key.hh];
+	const addr = key.onrightfn(row);
+	if (index[addr] === row) index[addr] = undefined;
+}
+
+// An index that is not unique has a list of rows under each address
+export function removeFromIndex(index, addr, row) {
+	const rows = (index[addr] || noKeys).filter(other => other !== row);
+	if (rows.length) index[addr] = rows;
+	else delete index[addr];
 }
 
 export function indexRow(table, r) {
