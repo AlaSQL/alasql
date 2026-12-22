@@ -6,28 +6,32 @@
 	in the index of the key, table.uniqs[key.hh].
 */
 
-// The array of rows that the key indexes of a table were built from
+// The array and number of rows covered by the key indexes of each table
 const indexed = new WeakMap();
 
 const noKeys = [];
 
-// CREATE TABLE: the indexes are empty, and they describe the array the table has now
-export function startKeyIndexes(table) {
-	indexed.set(table, table.data);
+export function rememberKeyIndexes(table) {
+	indexed.set(table, {data: table.data, length: table.data.length});
 }
 
-// table.data can be replaced behind the rules (alasql.tables.t.data = rows), so check before
-// a statement relies on the indexes.
-// 4.x: rows pushed into the same array are not seen, as SELECT INTO a table does (#3285)
+// A filtered DELETE replaces the array even when no row matched. The old array
+// can be assigned back and the new one may contain rows we never indexed.
+export function forgetKeyIndexes(table) {
+	indexed.delete(table);
+}
+
+// A caller can replace table.data or append to it, as SELECT INTO does.
 export function syncKeyIndexes(table) {
-	if (indexed.get(table) === table.data) return;
+	const rows = indexed.get(table);
+	if (rows && rows.data === table.data && rows.length === table.data.length) return;
 	rebuildKeyIndexes(table);
-	indexed.set(table, table.data);
 }
 
 export function rebuildKeyIndexes(table) {
 	if (table.pk) rebuildKeyIndex(table, table.pk);
 	for (const uk of table.uk || noKeys) rebuildKeyIndex(table, uk);
+	rememberKeyIndexes(table);
 }
 
 // If the rows hold duplicate keys, the last one wins
@@ -82,6 +86,7 @@ export function rowToReplace(table, r) {
 }
 
 export function indexRow(table, r) {
+	indexed.get(table).length++;
 	if (table.pk) table.uniqs[table.pk.hh][table.pk.onrightfn(r)] = r;
 	for (const uk of table.uk || noKeys) table.uniqs[uk.hh][uk.onrightfn(r)] = r;
 }
@@ -118,19 +123,11 @@ export function keysBeforeUpdate(table, r, params) {
 
 	const keys = new Array(2 * count);
 	let k = 0;
-	if (pk) keys[k++] = heldAddress(table, pk, keepAddress(pk, 'before', pk.onrightfn(r, params)));
+	if (pk) keys[k++] = keepAddress(pk, 'before', pk.onrightfn(r, params));
 	for (const uk of table.uk || noKeys) {
-		keys[k++] = heldAddress(table, uk, keepAddress(uk, 'before', uk.onrightfn(r)));
+		keys[k++] = keepAddress(uk, 'before', uk.onrightfn(r));
 	}
 	return keys;
-}
-
-// 4.x: when a key does not hold the row that UPDATE is about to change, the index of that
-// key is built again from the rows. That takes in a row that was pushed or changed behind
-// the rules, which no other statement does (#3283, #3285)
-function heldAddress(table, key, addr) {
-	if (typeof table.uniqs[key.hh][addr] === 'undefined') rebuildKeyIndex(table, key);
-	return addr;
 }
 
 // Adds the new addresses to keys. Gives false when r moved to an address that is taken.

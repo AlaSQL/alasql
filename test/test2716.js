@@ -22,9 +22,8 @@ function check(steps) {
 }
 
 /*
-	Every value was recorded on main before the rules moved to src/statements/tablerules.js, so
-	the tests pin what 4.x gives, also where that is not what one would expect: I (#3281),
-	K (#3282), N (#3283), O to S (#3285) and V to Y (#3287).
+	The tests pin the key and check rules, including I (#3281), K (#3282), N (#3283),
+	O to S (#3285) and V to Y (#3287).
 */
 describe(`Test ${testId} - key and check rules of a memory table`, function () {
 	const keyCalls = [];
@@ -379,7 +378,7 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 		]);
 	});
 
-	it('N) A row changed behind the rules is taken in by the UPDATE of that row', function () {
+	it('N) An UPDATE does not rebuild the index for a key edited directly on a row', function () {
 		check([
 			['CREATE TABLE beh1 (id INT PRIMARY KEY, v INT)', 1],
 			['INSERT INTO beh1 VALUES (1, 0), (2, 0)', 2],
@@ -394,7 +393,10 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				'ERR Cannot insert record, because it already exists in primary key index',
 			],
 			['UPDATE beh1 SET v = 7 WHERE id = 5', 1],
-			['INSERT INTO beh1 VALUES (1, 1)', 1],
+			[
+				'INSERT INTO beh1 VALUES (1, 1)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
 			[
 				'INSERT INTO beh1 VALUES (5, 1)',
 				'ERR Cannot insert record, because it already exists in primary key index',
@@ -402,7 +404,6 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 			[
 				'SELECT * FROM beh1 ORDER BY id',
 				[
-					{id: 1, v: 1},
 					{id: 2, v: 0},
 					{id: 5, v: 7},
 				],
@@ -410,7 +411,7 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 		]);
 	});
 
-	it('O) Rows pushed into table.data are not seen by INSERT, which stores a second row with the key', function () {
+	it('O) Rows pushed into table.data are seen by INSERT, IGNORE and REPLACE', function () {
 		check([
 			['CREATE TABLE psh1 (id INT PRIMARY KEY, u INT UNIQUE)', 1],
 			['INSERT INTO psh1 VALUES (1, 10)', 1],
@@ -420,24 +421,28 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['INSERT INTO psh1 VALUES (2, 21)', 1],
-			['INSERT INTO psh1 VALUES (3, 20)', 1],
+			[
+				'INSERT INTO psh1 VALUES (2, 21)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			[
+				'INSERT INTO psh1 VALUES (3, 20)',
+				'ERR Cannot insert record, because it already exists in unique index',
+			],
 			['INSERT IGNORE INTO psh1 VALUES (2, 22), (4, 40)', 1],
 			['INSERT OR REPLACE INTO psh1 VALUES (2, 23)', 1],
 			[
 				'SELECT * FROM psh1 ORDER BY id',
 				[
 					{id: 1, u: 10},
-					{id: 2, u: 20},
 					{id: 2, u: 23},
-					{id: 3, u: 20},
 					{id: 4, u: 40},
 				],
 			],
 		]);
 	});
 
-	it('P) Rows pushed into table.data are not seen by UPDATE, until an UPDATE of a pushed row', function () {
+	it('P) Rows pushed into table.data are seen by UPDATE', function () {
 		check([
 			['CREATE TABLE psh2 (id INT PRIMARY KEY, u INT UNIQUE)', 1],
 			['INSERT INTO psh2 VALUES (1, 10)', 1],
@@ -447,24 +452,24 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['UPDATE psh2 SET id = 2 WHERE id = 1', 1],
-			['UPDATE psh2 SET u = 20 WHERE id = 1', 0],
-			['UPDATE psh2 SET u = 21 WHERE id = 2', 'ERR Record already exists'],
+			['UPDATE psh2 SET id = 2 WHERE id = 1', 'ERR Record already exists'],
+			['UPDATE psh2 SET u = 20 WHERE id = 1', 'ERR Record already exists'],
+			['UPDATE psh2 SET u = 21 WHERE id = 2', 1],
 			[
-				'INSERT INTO psh2 VALUES (3, 20)',
+				'INSERT INTO psh2 VALUES (3, 21)',
 				'ERR Cannot insert record, because it already exists in unique index',
 			],
 			[
 				'SELECT * FROM psh2 ORDER BY id',
 				[
+					{id: 1, u: 10},
 					{id: 2, u: 21},
-					{id: 2, u: 20},
 				],
 			],
 		]);
 	});
 
-	it('Q) DELETE of a row pushed into table.data throws', function () {
+	it('Q) DELETE releases the key of a pushed row', function () {
 		check([
 			['CREATE TABLE psh3 (id INT PRIMARY KEY, u INT UNIQUE)', 1],
 			['INSERT INTO psh3 VALUES (1, 10)', 1],
@@ -474,23 +479,24 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['DELETE FROM psh3 WHERE id = 2', 'ERR Something wrong with primary key index on table'],
+			['DELETE FROM psh3 WHERE id = 2', 1],
 			['INSERT INTO psh3 VALUES (2, 20)', 1],
-			['INSERT INTO psh3 VALUES (3, 31)', 1],
+			[
+				'INSERT INTO psh3 VALUES (3, 31)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
 			[
 				'SELECT * FROM psh3 ORDER BY id',
 				[
 					{id: 1, u: 10},
 					{id: 2, u: 20},
-					{id: 2, u: 20},
 					{id: 3, u: 30},
-					{id: 3, u: 31},
 				],
 			],
 		]);
 	});
 
-	it('R) DELETE after SELECT INTO a table with a primary key throws', function () {
+	it('R) DELETE after SELECT INTO releases only the deleted key', function () {
 		check([
 			['CREATE TABLE appliance (name STRING PRIMARY KEY, type STRING)', 1],
 			[
@@ -504,24 +510,22 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 					]),
 				3,
 			],
+			["DELETE FROM appliance WHERE name = 'A'", 1],
 			[
-				"DELETE FROM appliance WHERE name = 'A'",
-				'ERR Something wrong with primary key index on table',
+				"INSERT INTO appliance VALUES ('B', 'Fast')",
+				'ERR Cannot insert record, because it already exists in primary key index',
 			],
-			["INSERT INTO appliance VALUES ('B', 'Fast')", 1],
 			[
 				'SELECT * FROM appliance ORDER BY name',
 				[
-					{name: 'A', type: 'Fast'},
 					{name: 'B', type: 'Medium'},
-					{name: 'B', type: 'Fast'},
 					{name: 'C', type: 'Slow'},
 				],
 			],
 		]);
 	});
 
-	it('S) A table emptied by DELETE or deleteall and filled again by a push has no keys', function () {
+	it('S) A table emptied by DELETE or deleteall and filled again by a push sees the new keys', function () {
 		check([
 			['CREATE TABLE psh4 (id INT PRIMARY KEY)', 1],
 			['INSERT INTO psh4 VALUES (1), (2)', 2],
@@ -532,8 +536,11 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['INSERT INTO psh4 VALUES (3)', 1],
-			['DELETE FROM psh4 WHERE id = 4', 'ERR Something wrong with primary key index on table'],
+			[
+				'INSERT INTO psh4 VALUES (3)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			['DELETE FROM psh4 WHERE id = 4', 1],
 			[
 				t => {
 					t.psh4.deleteall();
@@ -541,9 +548,12 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 				},
 				undefined,
 			],
-			['INSERT INTO psh4 VALUES (5)', 1],
-			['DELETE FROM psh4 WHERE id = 5', 'ERR Something wrong with primary key index on table'],
-			['SELECT * FROM psh4', [{id: 5}, {id: 5}]],
+			[
+				'INSERT INTO psh4 VALUES (5)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			['DELETE FROM psh4 WHERE id = 5', 1],
+			['SELECT * FROM psh4', []],
 		]);
 	});
 
