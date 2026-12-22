@@ -134,24 +134,32 @@ function heldAddress(table, key, addr) {
 }
 
 // Adds the new addresses to keys. Gives false when r moved to an address that is taken.
-// The addresses are compared as values, before they become property names, so from 1 to
-// '1' is a move (#3282)
-export function keysAfterUpdate(table, r, keys) {
+export function keysAfterUpdate(table, r, keys, current) {
 	const pk = table.pk;
 	let k = keys.length / 2;
 	if (pk) {
 		const addr = (keys[k++] = keepAddress(pk, 'after', pk.onrightfn(r)));
-		if (typeof table.uniqs[pk.hh][addr] !== 'undefined' && addr !== lastAddress(pk, 'before')) {
+		if (takenByOtherRow(table, pk, addr, current)) {
 			return false;
 		}
 	}
 	for (const uk of table.uk || noKeys) {
 		const addr = (keys[k++] = keepAddress(uk, 'after', uk.onrightfn(r)));
-		if (typeof table.uniqs[uk.hh][addr] !== 'undefined' && addr !== lastAddress(uk, 'before')) {
+		if (takenByOtherRow(table, uk, addr, current)) {
 			return false;
 		}
 	}
 	return true;
+}
+
+// The index uses property names, so 1 and '1' can refer to the same row (#3282).
+// A trigger can update another row or replace this one, so check the current row too.
+function takenByOtherRow(table, key, addr, current) {
+	const index = table.uniqs[key.hh];
+	const row = index[addr];
+	return (
+		typeof row !== 'undefined' && (row !== current || row !== index[lastAddress(key, 'before')])
+	);
 }
 
 export function reindexRow(table, r) {
