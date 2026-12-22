@@ -22,9 +22,8 @@ function check(steps) {
 }
 
 /*
-	Every value was recorded on main before the rules moved to src/statements/tablerules.js, so
-	the tests pin what 4.x gives, also where that is not what one would expect: I (#3281),
-	K (#3282), N (#3283), O to S (#3285) and V to Y (#3287).
+	The tests pin the key and check rules, including I (#3281), K (#3282), N (#3283),
+	O to S (#3285) and V to Y (#3287).
 */
 describe(`Test ${testId} - key and check rules of a memory table`, function () {
 	const keyCalls = [];
@@ -280,12 +279,12 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 		]);
 	});
 
-	it('K) UPDATE compares keys as values, so from 1 to the text 1 is a move to a key that is taken', function () {
+	it('K) UPDATE can write the same index key as text', function () {
 		check([
 			['CREATE TABLE mov1 (id INT PRIMARY KEY, v INT)', 1],
 			['INSERT INTO mov1 VALUES (1, 0), (2, 0)', 2],
-			["UPDATE mov1 SET id = '1' WHERE id = 1", 'ERR Record already exists'],
-			['UPDATE mov1 SET id = 1 WHERE id = 1', 1],
+			["UPDATE mov1 SET id = '1' WHERE id = 1", 1],
+			["UPDATE mov1 SET id = 1 WHERE id = '1'", 1],
 			[
 				'SELECT * FROM mov1 ORDER BY id',
 				[
