@@ -5,7 +5,9 @@ import {
 	rebuildKeyIndexes,
 	checkRow,
 	keyConflict,
-	rowToReplace,
+	rowsToReplace,
+	removeRow,
+	removeFromIndex,
 	indexRow,
 	unindexRow,
 	keysBeforeUpdate,
@@ -541,7 +543,7 @@ export default function install(alasql, internal) {
 
 			var toreplace;
 			if (orreplace) {
-				toreplace = rowToReplace(table, r);
+				toreplace = rowsToReplace(table, r);
 			} else {
 				var conflict = keyConflict(table, r);
 				if (conflict && ignore) {
@@ -551,17 +553,20 @@ export default function install(alasql, internal) {
 				if (conflict) throw new Error(alreadyExists[conflict.kind]);
 			}
 
-			if (toreplace) {
+			if (toreplace && toreplace.length === 1) {
 				// Do UPDATE!!!
 				//			console.log();
 				table.update(
 					function (t) {
 						for (var f in r) setOwn(t, f, r[f]);
 					},
-					table.data.indexOf(toreplace),
+					table.data.indexOf(toreplace[0]),
 					params
 				);
 			} else {
+				// When several rows hold a key of r, r takes the place of them all
+				if (toreplace) toreplace.forEach(row => removeRow(table, row));
+
 				table.data.push(r);
 
 				// Final change before insert
@@ -593,11 +598,13 @@ export default function install(alasql, internal) {
 						var indexdef = table.inddefs[indexid];
 						var hh = indexdef.hh;
 						if (table.indices[hh]) {
-							var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
-								r,
-								params,
-								alasql
-							);
+							var addrfn = new Function('r,params,alasql', 'return ' + indexdef.rightfns);
+							if (toreplace) {
+								toreplace.forEach(row =>
+									removeFromIndex(table.indices[hh], addrfn(row, params, alasql), row)
+								);
+							}
+							var addr = addrfn(r, params, alasql);
 							if (!table.indices[hh][addr]) {
 								table.indices[hh][addr] = [];
 							}

@@ -23,8 +23,8 @@ function check(steps) {
 
 /*
 	Every value was recorded on main before the rules moved to src/statements/tablerules.js, so
-	the tests pin what 4.x gives, also where that is not what one would expect: I (#3281),
-	K (#3282), N (#3283), O to S (#3285) and V to Y (#3287).
+	the tests pin what 4.x gives, also where that is not what one would expect: K (#3282),
+	N (#3283), O to S (#3285) and V to Y (#3287). I has the results of #3281.
 */
 describe(`Test ${testId} - key and check rules of a memory table`, function () {
 	const keyCalls = [];
@@ -238,28 +238,16 @@ describe(`Test ${testId} - key and check rules of a memory table`, function () {
 		]);
 	});
 
-	it('I) INSERT OR REPLACE with two keys held by two rows changes only the row of the last key', function () {
+	it('I) INSERT OR REPLACE with two keys held by two rows replaces both rows', function () {
 		check([
 			['CREATE TABLE rep2 (id INT PRIMARY KEY, u INT UNIQUE, v INT)', 1],
 			['INSERT INTO rep2 VALUES (1, 10, 0), (2, 20, 0)', 2],
-			['INSERT OR REPLACE INTO rep2 VALUES (1, 20, 9)', 'ERR Record already exists'],
-			[
-				'SELECT * FROM rep2 ORDER BY id',
-				[
-					{id: 1, u: 10, v: 0},
-					{id: 2, u: 20, v: 0},
-				],
-			],
+			['INSERT OR REPLACE INTO rep2 VALUES (1, 20, 9)', 1],
+			['SELECT * FROM rep2 ORDER BY id', [{id: 1, u: 20, v: 9}]],
 			['CREATE TABLE rep3 (id INT, u INT UNIQUE, w INT UNIQUE, v INT)', 1],
 			['INSERT INTO rep3 VALUES (1, 10, 100, 0), (2, 20, 200, 0)', 2],
-			['INSERT OR REPLACE INTO rep3 VALUES (3, 10, 200, 9)', 'ERR Record already exists'],
-			[
-				'SELECT * FROM rep3 ORDER BY id',
-				[
-					{id: 1, u: 10, w: 100, v: 0},
-					{id: 2, u: 20, w: 200, v: 0},
-				],
-			],
+			['INSERT OR REPLACE INTO rep3 VALUES (3, 10, 200, 9)', 1],
+			['SELECT * FROM rep3 ORDER BY id', [{id: 3, u: 10, w: 200, v: 9}]],
 		]);
 	});
 
