@@ -16,7 +16,7 @@ import {hash} from '../utils/helpers.js';
 // The schema of a table that has no rules yet. It is not enumerable, so that BEGIN TRANSACTION,
 // which keeps the database as JSON, and the storage engines see the table as before.
 // tableid is the name at CREATE TABLE, which the errors of its foreign keys name (4.x, also
-// after RENAME TO)
+// after RENAME TO) (v5.0.0, #3298)
 export function startSchema(table, tableid) {
 	const schema = {
 		tableid,
@@ -76,7 +76,7 @@ export function addUniqueIndex(table, entry, alasql, internal) {
 /*
 	Builds every rule of the schema that is not built yet. CREATE TABLE adds the rules one by one
 	and builds each at once, so table.checks and table.uk are in the order of the definition, and
-	a CREATE TABLE that throws half way keeps the rules before the error (4.x). A rule that is
+	a CREATE TABLE that throws half way keeps the rules before the error (4.x) (v5.0.0, #3297). A rule that is
 	built is never built again, so its key, its index and its identity counter stay.
 */
 export function compileTableRules(table, alasql, internal) {
