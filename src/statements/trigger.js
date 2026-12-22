@@ -60,11 +60,38 @@ export default function install(alasql, internal) {
 			db.tables[tableid] = db.tables[tableid] || {};
 			db.tables[tableid][actionKey] = db.tables[tableid][actionKey] || {};
 			db.tables[tableid][actionKey][triggerid] = trigger;
+			addSchemaTrigger(db.tables[tableid], {
+				name: triggerid,
+				when: this.when,
+				action: this.action,
+				statement: this.statement || null,
+				funcid: this.funcid,
+			});
 		}
 
 		if (cb) res = cb(res);
 		return res;
 	};
+
+	// table.schema.triggers lists what the trigger hubs of the table hold. A trigger takes the
+	// place of one of the same name and event, as in its hub.
+	// 4.x: a name used again for another table or event keeps the first trigger where it was
+	// (v5.0.0, issue to come)
+	function addSchemaTrigger(table, trigger) {
+		if (!table.schema) return;
+		const event = (trigger.when + trigger.action).toLowerCase();
+		const triggers = table.schema.triggers;
+		const i = triggers.findIndex(
+			t => t.name === trigger.name && (t.when + t.action).toLowerCase() === event
+		);
+		if (i < 0) triggers.push(trigger);
+		else triggers[i] = trigger;
+	}
+
+	function dropSchemaTrigger(table, name) {
+		if (!table.schema) return;
+		table.schema.triggers = table.schema.triggers.filter(t => t.name !== name);
+	}
 
 	yy.DropTrigger = function (params) {
 		return Object.assign(this, params);
@@ -102,6 +129,7 @@ export default function install(alasql, internal) {
 				validTriggers.forEach(point => {
 					delete db.tables[tableid][point][triggerid];
 				});
+				dropSchemaTrigger(db.tables[tableid], triggerid);
 
 				// Finally, delete the trigger itself
 				delete db.triggers[triggerid];

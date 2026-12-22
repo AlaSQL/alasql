@@ -1,4 +1,5 @@
 import {hash} from '../utils/helpers.js';
+import {addUniqueIndex} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -48,20 +49,21 @@ export default function install(alasql, internal) {
 			})
 			.join("+'`'+");
 
-		var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
-
 		if (this.unique) {
-			// Create a unique constraint similar to table.uk
-			var uniqueConstraint = {};
-			table.uk = table.uk || [];
-			table.uk.push(uniqueConstraint);
-			uniqueConstraint.columns = this.columns;
-			uniqueConstraint.onrightfns = rightfns;
-			// Callers pass only the row, so pass alasql here for keys like ROUND(a) (#2876)
-			uniqueConstraint.onrightfn = function (r, params) {
-				return rightfn(r, params, alasql);
-			};
-			uniqueConstraint.hh = hash(rightfns);
+			addUniqueIndex(
+				table,
+				{
+					columns: this.columns.map(function (expr) {
+						return expr.expression instanceof yy.Column ? expr.expression.columnid : null;
+					}),
+					expressions: this.columns,
+					name: indexid,
+					index: true,
+				},
+				alasql,
+				internal
+			);
+			var uniqueConstraint = table.uk[table.uk.length - 1];
 
 			// Store in uniqdefs for reference
 			table.uniqdefs[indexid] = {
@@ -72,10 +74,11 @@ export default function install(alasql, internal) {
 			// Initialize the unique index
 			table.uniqs[uniqueConstraint.hh] = {};
 
-			// Populate existing data and check for duplicates
+			// Populate existing data and check for duplicates.
+			// 4.x: a duplicate stops it, and the key stays with the rows before it (v5.0.0, issue to come)
 			if (table.data.length > 0) {
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					var addr = rightfn(table.data[i], params, alasql);
+					var addr = uniqueConstraint.onrightfn(table.data[i], params);
 					if (typeof table.uniqs[uniqueConstraint.hh][addr] !== 'undefined') {
 						throw new Error('Cannot create unique index with duplicate values');
 					}
@@ -83,6 +86,7 @@ export default function install(alasql, internal) {
 				}
 			}
 		} else {
+			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
 			var hh = hash(rightfns);
 			table.inddefs[indexid] = {rightfns: rightfns, hh: hh};
 			table.indices[hh] = {};
