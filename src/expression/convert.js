@@ -168,17 +168,20 @@ export default function install(alasql) {
 				return `${s.fullYear}.${s.formattedMonth}.${s.formattedDate} ${s.formattedHour}:${s.formattedMinutes}:${s.formattedSeconds}.${s.formattedMilliseconds}`;
 			case 'MONEY':
 				var m = +val;
-				return (m | 0) + ((m * 100) % 100) / 100;
+				return Math.trunc(m) + ((m * 100) % 100) / 100;
 			case 'BOOLEAN':
 				return !!val;
 			case 'INT':
 			case 'INTEGER':
 			case 'SMALLINT':
-			case 'BIGINT':
 			case 'SERIAL':
 			case 'SMALLSERIAL':
-			case 'BIGSERIAL':
 				return val | 0;
+			case 'BIGINT':
+			case 'BIGSERIAL':
+				// `| 0` would wrap at 32 bits; non-finite input still gives 0
+				var n = Math.trunc(val);
+				return Number.isFinite(n) ? n + 0 : 0;
 			case 'STRING':
 			case 'VARCHAR':
 			case 'NVARCHAR':
