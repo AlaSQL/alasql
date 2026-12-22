@@ -76,7 +76,7 @@ export default function install(alasql, internal) {
 	// table.schema.triggers lists what the trigger hubs of the table hold. A trigger takes the
 	// place of one of the same name and event, as in its hub.
 	// 4.x: a name used again for another table or event keeps the first trigger where it was
-	// (v5.0.0, issue to come)
+	// (v5.0.0, #2755)
 	function addSchemaTrigger(table, trigger) {
 		if (!table.schema) return;
 		const event = (trigger.when + trigger.action).toLowerCase();

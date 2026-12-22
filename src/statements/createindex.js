@@ -75,7 +75,7 @@ export default function install(alasql, internal) {
 			table.uniqs[uniqueConstraint.hh] = {};
 
 			// Populate existing data and check for duplicates.
-			// 4.x: a duplicate stops it, and the key stays with the rows before it (v5.0.0, issue to come)
+			// 4.x: a duplicate stops it, and the key stays with the rows before it (v5.0.0, #3295)
 			if (table.data.length > 0) {
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
 					var addr = uniqueConstraint.onrightfn(table.data[i], params);

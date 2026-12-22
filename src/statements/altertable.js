@@ -88,7 +88,7 @@ export default function install(alasql, internal) {
 			table.columns.push(col);
 			table.xcolumns[columnid] = col;
 			// 4.x: the new column gets none of its rules: NOT NULL, DEFAULT, PRIMARY KEY, UNIQUE,
-			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, issues to come)
+			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, #3290)
 			if (table.schema) addSchemaColumn(table, col);
 
 			for (let i = 0, ilen = table.data.length; i < ilen; i++) {
@@ -112,7 +112,7 @@ export default function install(alasql, internal) {
 			col.dbsize = this.modifycolumn.dbsize;
 			col.dbprecision = this.modifycolumn.dbprecision;
 			col.dbenum = this.modifycolumn.dbenum;
-			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, issue to come)
+			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, #3291)
 			var entry = schemaColumn(col);
 			if (entry) {
 				entry.dbtypeid = col.dbtypeid;
@@ -148,7 +148,7 @@ export default function install(alasql, internal) {
 				table.xcolumns[tocolumnid] = table.xcolumns[columnid];
 				delete table.xcolumns[columnid];
 				// 4.x: the keys, checks, foreign keys, DEFAULT, ON UPDATE and IDENTITY of the table
-				// keep the old name, in the rules and in the schema (v5.0.0, issue to come)
+				// keep the old name, in the rules and in the schema (v5.0.0, #3292)
 
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
 					table.data[i][tocolumnid] = table.data[i][columnid];
@@ -181,7 +181,7 @@ export default function install(alasql, internal) {
 
 			delete table.xcolumns[columnid];
 			// 4.x: the rules of the table that read the column stay, in the rules and in the
-			// schema (v5.0.0, issue to come)
+			// schema (v5.0.0, #3293)
 
 			for (i = 0, ilen = table.data.length; i < ilen; i++) {
 				delete table.data[i][columnid];
