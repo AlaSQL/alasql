@@ -39,15 +39,29 @@ export default function install(alasql, internal) {
 		if (this.ifnotexists && db.indices[indexid]) {
 			return cb ? cb(0) : 0;
 		}
-		db.indices[indexid] = tableid;
-		// The schema changed, so statements in the statement cache must be compiled again
-		schemaChanged(db);
 
 		var rightfns = this.columns
 			.map(function (expr) {
 				return indexColumnToJS(expr.expression, table);
 			})
 			.join("+'`'+");
+		var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
+
+		// Index the rows first, so that a duplicate leaves the table as it was
+		var uniq = {};
+		if (this.unique) {
+			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
+				var addr = rightfn(table.data[i], params, alasql);
+				if (typeof uniq[addr] !== 'undefined') {
+					throw new Error('Cannot create unique index with duplicate values');
+				}
+				uniq[addr] = table.data[i];
+			}
+		}
+
+		db.indices[indexid] = tableid;
+		// The schema changed, so statements in the statement cache must be compiled again
+		schemaChanged(db);
 
 		if (this.unique) {
 			addUniqueIndex(
@@ -71,22 +85,8 @@ export default function install(alasql, internal) {
 				hh: uniqueConstraint.hh,
 			};
 
-			// Initialize the unique index
-			table.uniqs[uniqueConstraint.hh] = {};
-
-			// Populate existing data and check for duplicates.
-			// 4.x: a duplicate stops it, and the key stays with the rows before it (v5.0.0, #3295)
-			if (table.data.length > 0) {
-				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					var addr = uniqueConstraint.onrightfn(table.data[i], params);
-					if (typeof table.uniqs[uniqueConstraint.hh][addr] !== 'undefined') {
-						throw new Error('Cannot create unique index with duplicate values');
-					}
-					table.uniqs[uniqueConstraint.hh][addr] = table.data[i];
-				}
-			}
+			table.uniqs[uniqueConstraint.hh] = uniq;
 		} else {
-			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
 			var hh = hash(rightfns);
 			table.inddefs[indexid] = {rightfns: rightfns, hh: hh};
 			table.indices[hh] = {};
