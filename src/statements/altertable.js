@@ -1,4 +1,9 @@
-import {addSchemaColumn, schemaColumn} from './tablerules.js';
+import {
+	addSchemaColumn,
+	schemaColumn,
+	renameRuleColumn,
+	renameReferencedColumn,
+} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -55,6 +60,9 @@ export default function install(alasql, internal) {
 			engine.loadTableData(dbid, tableid);
 		}
 		var res = this.alterColumn(db.tables[tableid], tableid);
+		if (this.renamecolumn) {
+			renameReferencedColumn(alasql.databases, dbid, tableid, this.renamecolumn, this.to);
+		}
 		if (engine && engine.saveTableData) {
 			engine.saveTableData(dbid, tableid);
 		}
@@ -147,13 +155,13 @@ export default function install(alasql, internal) {
 
 				table.xcolumns[tocolumnid] = table.xcolumns[columnid];
 				delete table.xcolumns[columnid];
-				// 4.x: the keys, checks, foreign keys, DEFAULT, ON UPDATE and IDENTITY of the table
-				// keep the old name, in the rules and in the schema (v5.0.0, #3292)
 
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
 					table.data[i][tocolumnid] = table.data[i][columnid];
 					delete table.data[i][columnid];
 				}
+
+				renameRuleColumn(table, columnid, tocolumnid, alasql, internal);
 				return table.data.length;
 			}
 			return 0;
