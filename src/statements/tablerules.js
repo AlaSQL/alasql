@@ -73,6 +73,17 @@ export function addUniqueIndex(table, entry, alasql, internal) {
 	}
 }
 
+// The key of DROP INDEX. Another key on the same columns has the same hh, and it keeps the index
+export function removeUniqueIndex(table, indexid) {
+	const {hh} = table.uniqdefs[indexid];
+	delete table.uniqdefs[indexid];
+	if (table.schema) {
+		table.schema.uniques = table.schema.uniques.filter(u => !(u.index && u.name === indexid));
+	}
+	table.uk.splice(table.uk.map(uk => uk.hh).lastIndexOf(hh), 1);
+	if (![table.pk, ...table.uk].some(key => key && key.hh === hh)) delete table.uniqs[hh];
+}
+
 /*
 	Builds every rule of the schema that is not built yet. CREATE TABLE adds the rules one by one
 	and builds each at once, so table.checks and table.uk are in the order of the definition, and
