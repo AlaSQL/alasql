@@ -139,12 +139,6 @@ export default function install(alasql, internal) {
 			throw new Error('Table name is not defined');
 		}
 
-		var columns = this.columns;
-		var constraints = this.constraints || [];
-		var columnids = (columns || []).map(function (col) {
-			return col.columnid;
-		});
-
 		// IF NOT EXISTS
 		if (this.ifnotexists && db.tables[tableid]) {
 			return cb ? cb(0) : 0;
@@ -161,8 +155,45 @@ export default function install(alasql, internal) {
 		}
 
 		var table = (db.tables[tableid] = new alasql.Table()); // TODO Can use special object?
+		try {
+			defineTable.call(this, table, databaseid, ref.databaseid);
+		} catch (err) {
+			// A CREATE TABLE that fails leaves no table (#3297)
+			delete db.tables[tableid];
+			throw err;
+		}
+		for (var indexid in table.inddefs) {
+			db.indices[indexid] = tableid;
+		}
 		// The schema changed, so statements in the statement cache must be compiled again
 		schemaChanged(db);
+
+		if (db.engineid) {
+			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
+		}
+
+		addWriteMethods(table, databaseid, params);
+
+		var res;
+
+		if (!alasql.options.nocount) {
+			res = 1;
+		}
+
+		if (cb) res = cb(res);
+		return res;
+	};
+
+	// The columns and rules of CREATE TABLE. The table is in the database before this runs, as a
+	// foreign key can name its own table
+	function defineTable(table, databaseid, viewDatabaseid) {
+		var tableid = this.table.tableid;
+		var columns = this.columns;
+		var constraints = this.constraints || [];
+		var columnids = (columns || []).map(function (col) {
+			return col.columnid;
+		});
+
 		// If this is a class
 		if (this.class) {
 			table.isclass = true;
@@ -321,7 +352,6 @@ export default function install(alasql, internal) {
 				var hh = hash(rightfns);
 				table.inddefs[con.indexid] = {rightfns: rightfns, hh: hh};
 				table.indices[hh] = {};
-				db.indices[con.indexid] = tableid;
 			} else if (con.type === 'FOREIGN KEY') {
 				var fk = con.fktable;
 				if (con.fkcolumns && con.fkcolumns.length > 0) {
@@ -377,13 +407,12 @@ export default function install(alasql, internal) {
 			table.view = true;
 			// Store the uncompiled select statement and databaseid for lazy compilation
 			table.viewSelect = this.select;
-			table.viewDatabaseid = ref.databaseid;
+			table.viewDatabaseid = viewDatabaseid;
 		}
+	}
 
-		if (db.engineid) {
-			return alasql.engines[db.engineid].createTable(ref.databaseid, tableid, this.ifnotexists, cb);
-		}
-
+	// table.insert, table.update and table.delete of a memory table
+	function addWriteMethods(table, databaseid, params) {
 		startKeyIndexes(table);
 
 		table.insert = function (r, orreplace, ignore) {
@@ -606,16 +635,7 @@ export default function install(alasql, internal) {
 				}
 			}
 		};
-
-		var res;
-
-		if (!alasql.options.nocount) {
-			res = 1;
-		}
-
-		if (cb) res = cb(res);
-		return res;
-	};
+	}
 
 	internal.indexColumnToJS = indexColumnToJS;
 }
