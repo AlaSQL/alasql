@@ -82,6 +82,7 @@ export default function install(alasql, internal) {
 				var written = writeRows(table, 'delete', where, {
 					alasql: alasql,
 					databaseid: databaseid,
+					params: params,
 					output: !!self.output,
 				});
 				var res = self.output ? outputRows(self.output, written.output) : written.count;
@@ -112,8 +113,6 @@ export default function install(alasql, internal) {
 
 				var table = db.tables[tableid];
 				table.dirty = true;
-				// 4.x: a table without data throws here, as the error text quotes this line
-				void db.tables[tableid].data.length;
 				var written = writeRows(table, 'delete', null, {output: !!self.output});
 
 				if (alasql.options.autocommit && db.engineid) {

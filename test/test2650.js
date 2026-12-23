@@ -494,4 +494,101 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['SELECT * FROM n1', [{a: 2}, {a: 3}]],
 		]);
 	});
+
+	it('O) INSERT, UPDATE and DELETE call the insert, update and delete functions of the table', function () {
+		check([
+			['CREATE TABLE o1 (id INT PRIMARY KEY, v INT)', 1],
+			['INSERT INTO o1 VALUES (1, 1), (2, 2)', 2],
+			[
+				t =>
+					['insert', 'update', 'delete'].forEach(k => {
+						const f = t.o1[k];
+						t.o1[k] = function (...args) {
+							calls.push(
+								[k].concat(args.filter(a => typeof a !== 'function' && !(a && a.databases)))
+							);
+							return f.apply(this, args);
+						};
+					}),
+				undefined,
+			],
+			['INSERT INTO o1 VALUES (3, 3)', 1],
+			['INSERT INTO o1 SELECT 4 AS id, 4 AS v', 1],
+			['UPDATE o1 SET v = 0 WHERE id < 3', 2],
+			['DELETE FROM o1 WHERE id = 2', 1],
+			['INSERT OR REPLACE INTO o1 VALUES (1, 5)', 1],
+			[
+				() => took(),
+				[
+					['insert', {id: 3, v: 3}, false, false],
+					['insert', {id: 4, v: 4}, undefined, undefined],
+					['update', 0, []],
+					['update', 1, []],
+					['delete', 1, []],
+					['insert', {id: 1, v: 5}, true, false],
+					['update', 0, []],
+				],
+			],
+			[
+				'SELECT * FROM o1 ORDER BY id',
+				[
+					{id: 1, v: 5},
+					{id: 3, v: 3},
+					{id: 4, v: 4},
+				],
+			],
+		]);
+	});
+
+	it('P) A table without update and delete functions writes the rows without rules', function () {
+		check([
+			['CREATE TABLE p1 (id INT PRIMARY KEY, v INT)', 1],
+			['INSERT INTO p1 VALUES (1, 1), (2, 2)', 2],
+			["CREATE TRIGGER p1d BEFORE DELETE ON p1 CALL LOG2650('d')", 1],
+			[
+				t => {
+					delete t.p1.update;
+					delete t.p1.delete;
+				},
+				undefined,
+			],
+			['UPDATE p1 SET id = 1 WHERE id = 2', 1],
+			[
+				'SELECT * FROM p1',
+				[
+					{id: 1, v: 1},
+					{id: 1, v: 2},
+				],
+			],
+			['DELETE FROM p1 WHERE v = 1', 1],
+			[() => took(), []],
+			['SELECT * FROM p1', [{id: 1, v: 2}]],
+		]);
+	});
+
+	it('Q) A copy of a table, with its functions, keeps the rules', function () {
+		check([
+			['CREATE TABLE q1 (id INT PRIMARY KEY, v INT)', 1],
+			['INSERT INTO q1 VALUES (1, 1)', 1],
+			[
+				t => {
+					t.q2 = Object.assign({}, t.q1, {data: t.q1.data.slice()});
+				},
+				undefined,
+			],
+			[
+				'INSERT INTO q2 VALUES (1, 2)',
+				'ERR Cannot insert record, because it already exists in primary key index',
+			],
+			['INSERT INTO q2 VALUES (2, 2)', 1],
+			[
+				'SELECT * FROM q2',
+				[
+					{id: 1, v: 1},
+					{id: 2, v: 2},
+				],
+			],
+			['SELECT * FROM q1', [{id: 1, v: 1}]],
+		]);
+	});
 });

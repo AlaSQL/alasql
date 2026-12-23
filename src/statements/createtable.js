@@ -8,7 +8,7 @@ import {
 	startKeyIndexes,
 	rebuildKeyIndexes,
 } from './tablerules.js';
-import {startWrites, insertRow, updateRow, deleteRow} from './write.js';
+import {insertRow, updateRow, deleteRow} from './write.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -373,8 +373,10 @@ export default function install(alasql, internal) {
 
 		startKeyIndexes(table);
 
-		// The rows of one table, one at a time, through the steps of writeRows
-		const home = startWrites(table, alasql, databaseid, params);
+		// The rows of one table, one at a time, through the steps of writeRows.
+		// 4.x: the row triggers run in the database of CREATE TABLE, and the other indexes read
+		// the params of CREATE TABLE
+		const home = {alasql, databaseid, params};
 
 		table.insert = function (r, orreplace, ignore) {
 			return insertRow.call(this, r, orreplace, ignore, home);

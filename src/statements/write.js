@@ -1,4 +1,4 @@
-import {cloneDeep, setOwn, setOwnJS} from '../utils/helpers.js';
+import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {
 	syncKeyIndexes,
 	checkRow,
@@ -12,29 +12,20 @@ import {
 } from './tablerules.js';
 
 /*
-	The rows of INSERT, UPDATE and DELETE on a table in memory pass through writeRows. Per row and
-	in this order it runs the identity (insert), ON UPDATE and the SET list (update), the BEFORE
-	and INSTEAD OF triggers, the checks and keys of tablerules.js, the write to table.data, the
-	key and other indexes, and the AFTER triggers. The statements build the rows, with their
-	defaults, and storage engines write rows their own way, in the statements.
+	The rows of INSERT, UPDATE and DELETE on a table in memory pass through writeRows. A table that
+	CREATE TABLE made has insert, update and delete functions, and they take one row at a time
+	through insertRow, updateRow and deleteRow. Per row and in this order these run the identity
+	(insert), ON UPDATE and the SET list (update), the BEFORE and INSTEAD OF triggers, the checks
+	and keys of tablerules.js, the write to table.data, the key and other indexes, and the AFTER
+	triggers. writeRows calls the functions the table has, so a table without them, or with
+	functions of its own, gets what they do. The statements build the rows, with their defaults,
+	and storage engines write rows their own way, in the statements.
 */
 
 const alreadyExists = {
 	pk: 'Cannot insert record, because it already exists in primary key index',
 	uk: 'Cannot insert record, because it already exists in unique index',
 };
-
-// 4.x: the row triggers of a table run in the database that CREATE TABLE ran in, and its
-// other indexes read the params of CREATE TABLE. A table without a home (one that a storage
-// engine, Transaction.rollback or a ? parameter made) has no rules, and takes its rows as
-// they are
-const homes = new WeakMap();
-
-export function startWrites(table, alasql, databaseid, params) {
-	const home = {alasql, databaseid, params};
-	homes.set(table, home);
-	return home;
-}
 
 /**
 	Writes rows to a table in memory
@@ -53,24 +44,27 @@ export function writeRows(table, op, rows, ctx) {
 	return deleteEveryRow(table, ctx);
 }
 
+// Each row goes through ctx.insert when the statement found an insert function on the table.
+// INSERT VALUES looks when it compiles and INSERT SELECT when it runs. Without one, the rows are
+// added as they are, and INSERT DEFAULT VALUES always adds its row so
 function insertRows(table, rows, ctx) {
 	const output = ctx.output ? [] : undefined;
-	let count = 0;
 
-	// INSERT ... DEFAULT VALUES skips every rule, and a table without a home has none.
-	// 4.x: the statement adds the rows its own way, as its error texts quote that code
-	if (ctx.skipRules || !homes.has(table)) {
+	if (!ctx.insert) {
 		const added = Array.from(rows);
-		ctx.append(added);
+		// 4.x: INSERT DEFAULT VALUES pushes into table.data, VALUES and SELECT give it a new array
+		if (ctx.push) table.data.push(...added);
+		else table.data = table.data.concat(added);
 		return {count: added.length, output: output && added.map(r => ({inserted: r}))};
 	}
 
+	let count = 0;
 	for (let r of rows) {
 		if (ctx.fill) r = ctx.fill(r);
-		// 4.x: INSERT finds its table again for each row and calls its insert (ctx.insert), so a
-		// trigger that drops or replaces the table changes where the next rows go.
-		// 4.x: a row that a BEFORE or INSTEAD OF trigger stops is counted, and INSERT SELECT
-		// counts and outputs the rows that IGNORE skips too
+		// 4.x: ctx.insert finds the table again for each row, so a trigger that drops or replaces
+		// the table changes where the next rows go (#3307).
+		// 4.x: a row that a BEFORE or INSTEAD OF trigger stops is counted (#3309), and INSERT SELECT
+		// counts and outputs the rows that IGNORE skips too (#3308)
 		if (ctx.insert(r) === false && !ctx.countSkipped) continue;
 		count++;
 		if (output) output.push({inserted: r});
@@ -79,18 +73,17 @@ function insertRows(table, rows, ctx) {
 }
 
 function updateRows(table, where, ctx) {
-	const home = homes.get(table);
 	const output = ctx.output ? [] : undefined;
 	let count = 0;
 	for (let i = 0, ilen = table.data.length; i < ilen; i++) {
 		if (!where || where(table.data[i])) {
 			const deleted = output ? cloneDeep(table.data[i]) : null;
 
-			if (home) updateRow.call(table, ctx.assign, i, ctx.params, home);
+			if (table.update) table.update(ctx.assign, i, ctx.params);
 			else ctx.assign(table.data[i]);
 
 			if (output) output.push({inserted: cloneDeep(table.data[i]), deleted});
-			// 4.x: a row that a BEFORE or INSTEAD OF trigger kept as it was is counted too
+			// 4.x: a row that a BEFORE or INSTEAD OF trigger kept as it was is counted too (#3309)
 			count++;
 		}
 	}
@@ -98,10 +91,10 @@ function updateRows(table, where, ctx) {
 }
 
 // 4.x: a row that a BEFORE DELETE trigger keeps, or that an INSTEAD OF DELETE trigger takes,
-// leaves table.data all the same. The AFTER DELETE triggers run once every row is gone, with a
-// copy of each row, in the database of the statement, also on a table without a home
+// leaves table.data all the same (#3310). The AFTER DELETE triggers run once every row is gone,
+// with a copy of each row, in the database of the statement, also on a table without a delete
+// function (#3311)
 function deleteRows(table, where, ctx) {
-	const home = homes.get(table);
 	const before = table.data.length;
 	const kept = [];
 	const deleted = [];
@@ -109,7 +102,7 @@ function deleteRows(table, where, ctx) {
 	for (let i = 0, ilen = table.data.length; i < ilen; i++) {
 		if (where(table.data[i])) {
 			if (keepDeleted) deleted.push(cloneDeep(table.data[i]));
-			if (home) deleteRow.call(table, i, home);
+			if (table.delete) table.delete(i, ctx.params, ctx.alasql);
 		} else {
 			kept.push(table.data[i]);
 		}
@@ -129,7 +122,7 @@ function deleteRows(table, where, ctx) {
 	return {count, output: ctx.output ? deleted.map(r => ({deleted: r})) : undefined};
 }
 
-// 4.x: DELETE without WHERE empties the table and its indexes, with no trigger
+// 4.x: DELETE without WHERE empties the table and its indexes, with no trigger (#3312)
 function deleteEveryRow(table, ctx) {
 	const count = table.data.length;
 	const output = ctx.output ? table.data.map(r => ({deleted: cloneDeep(r)})) : undefined;
@@ -142,19 +135,18 @@ function deleteEveryRow(table, ctx) {
 }
 
 /*
-	4.x: insertRow, updateRow and deleteRow keep the code of the table closures of 4.x as Bun
-	bundled it, with the names table2 and params2 and the row read from this.data, as the error
-	texts quote that code. Each runs with the table as this, and the home of the table.
+	The steps of one row, as the insert, update and delete functions of a table that CREATE TABLE
+	made call them. Each runs with the table as this, and gets the home of the table.
 */
 
 // One row of INSERT. Gives false when IGNORE skips the row. 4.x: alasql.inserted keeps the
-// row when a trigger stops it
+// row when a BEFORE or INSTEAD OF trigger stops it (#3314)
 export function insertRow(r, orreplace, ignore, home) {
 	var {alasql, databaseid, params} = home;
 	var oldinserted = alasql.inserted;
 	alasql.inserted = [r];
 
-	var table2 = this;
+	var table = this;
 
 	// orreplace and ignore are mutually exclusive - orreplace takes precedence
 	if (orreplace && ignore) {
@@ -163,8 +155,8 @@ export function insertRow(r, orreplace, ignore, home) {
 
 	// Trigger prevent functionality
 	var prevent = false;
-	for (var tr in table2.beforeinsert) {
-		var trigger = table2.beforeinsert[tr];
+	for (var tr in table.beforeinsert) {
+		var trigger = table.beforeinsert[tr];
 		if (trigger) {
 			if (alasql.executeTrigger(trigger, databaseid, r) === false) {
 				prevent = prevent || true;
@@ -175,32 +167,32 @@ export function insertRow(r, orreplace, ignore, home) {
 
 	// Trigger prevent functionality
 	var escape = false;
-	for (tr in table2.insteadofinsert) {
+	for (tr in table.insteadofinsert) {
 		escape = true;
-		trigger = table2.insteadofinsert[tr];
+		trigger = table.insteadofinsert[tr];
 		if (trigger) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
 	}
 	if (escape) return;
 
-	for (var columnid in table2.identities) {
-		var ident = table2.identities[columnid];
+	for (var columnid in table.identities) {
+		var ident = table.identities[columnid];
 		// Only auto-assign identity value if not explicitly provided or if NULL
 		if (typeof r[columnid] === 'undefined' || r[columnid] === null) {
 			r[columnid] = ident.value;
 		}
 	}
 
-	// 4.x: the checks of INSERT get no params
-	checkRow(table2, r, {}, alasql);
-	syncKeyIndexes(table2);
+	// 4.x: the checks of INSERT get no params (#3313)
+	checkRow(table, r, {}, alasql);
+	syncKeyIndexes(table);
 
 	var toreplace;
 	if (orreplace) {
-		toreplace = rowToReplace(table2, r);
+		toreplace = rowToReplace(table, r);
 	} else {
-		var conflict = keyConflict(table2, r);
+		var conflict = keyConflict(table, r);
 		if (conflict && ignore) {
 			alasql.inserted = oldinserted;
 			return false; // Silently skip insertion and indicate it was skipped
@@ -210,18 +202,18 @@ export function insertRow(r, orreplace, ignore, home) {
 
 	if (toreplace) {
 		// Do UPDATE!!!
-		table2.update(
+		table.update(
 			function (t) {
 				for (var f in r) setOwn(t, f, r[f]);
 			},
-			table2.data.indexOf(toreplace),
+			table.data.indexOf(toreplace),
 			params
 		);
 	} else {
-		table2.data.push(r);
+		table.data.push(r);
 
-		for (var columnid in table2.identities) {
-			var ident = table2.identities[columnid];
+		for (var columnid in table.identities) {
+			var ident = table.identities[columnid];
 			// Only increment if we used the auto-generated value
 			// If user provided explicit value >= current counter, update counter
 			if (
@@ -235,31 +227,31 @@ export function insertRow(r, orreplace, ignore, home) {
 			}
 		}
 
-		indexRow(table2, r);
+		indexRow(table, r);
 
 		// Update regular indices (non-unique)
-		if (table2.inddefs) {
-			for (var indexid in table2.inddefs) {
-				var indexdef = table2.inddefs[indexid];
+		if (table.inddefs) {
+			for (var indexid in table.inddefs) {
+				var indexdef = table.inddefs[indexid];
 				var hh = indexdef.hh;
-				if (table2.indices[hh]) {
+				if (table.indices[hh]) {
 					var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
 						r,
 						params,
 						alasql
 					);
-					if (!table2.indices[hh][addr]) {
-						table2.indices[hh][addr] = [];
+					if (!table.indices[hh][addr]) {
+						table.indices[hh][addr] = [];
 					}
-					table2.indices[hh][addr].push(r);
+					table.indices[hh][addr].push(r);
 				}
 			}
 		}
 	}
 
 	// Trigger prevent functionality
-	for (var tr in table2.afterinsert) {
-		var trigger = table2.afterinsert[tr];
+	for (var tr in table.afterinsert) {
+		var trigger = table.afterinsert[tr];
 		if (trigger) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
@@ -269,23 +261,23 @@ export function insertRow(r, orreplace, ignore, home) {
 
 // One row of UPDATE: the row at index i becomes a changed copy. Gives false when a BEFORE
 // UPDATE trigger stops it
-export function updateRow(assignfn, i, params2, home) {
+export function updateRow(assignfn, i, params, home) {
 	var {alasql, databaseid} = home;
-	var table2 = this;
+	var table = this;
 	// TODO: Analyze the speed
-	var r = cloneDeep(this.data[i]);
+	var r = cloneDeep(table.data[i]);
 
-	syncKeyIndexes(table2);
-	var keys = keysBeforeUpdate(table2, r, params2);
+	syncKeyIndexes(table);
+	var keys = keysBeforeUpdate(table, r, params);
 
-	assignfn(r, params2, alasql);
+	assignfn(r, params, alasql);
 
 	// Prevent trigger
 	var prevent = false;
-	for (var tr in table2.beforeupdate) {
-		var trigger = table2.beforeupdate[tr];
+	for (var tr in table.beforeupdate) {
+		var trigger = table.beforeupdate[tr];
 		if (trigger) {
-			if (alasql.executeTrigger(trigger, databaseid, this.data[i], r) === false) {
+			if (alasql.executeTrigger(trigger, databaseid, table.data[i], r) === false) {
 				prevent = prevent || true;
 			}
 		}
@@ -294,27 +286,27 @@ export function updateRow(assignfn, i, params2, home) {
 
 	// Trigger prevent functionality
 	var escape = false;
-	for (var tr in table2.insteadofupdate) {
+	for (var tr in table.insteadofupdate) {
 		escape = true;
-		var trigger = table2.insteadofupdate[tr];
+		var trigger = table.insteadofupdate[tr];
 		if (trigger) {
-			alasql.executeTrigger(trigger, databaseid, this.data[i], r);
+			alasql.executeTrigger(trigger, databaseid, table.data[i], r);
 		}
 	}
 	if (escape) return;
 
-	checkRow(table2, r, params2, alasql);
+	checkRow(table, r, params, alasql);
 
-	if (!keysAfterUpdate(table2, r, keys)) throw new Error('Record already exists');
-	reindexRow(table2, r);
+	if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
+	reindexRow(table, r);
 
-	this.data[i] = r;
+	table.data[i] = r;
 
 	// Trigger prevent functionality
-	for (var tr in table2.afterupdate) {
-		var trigger = table2.afterupdate[tr];
+	for (var tr in table.afterupdate) {
+		var trigger = table.afterupdate[tr];
 		if (trigger) {
-			alasql.executeTrigger(trigger, databaseid, this.data[i], r);
+			alasql.executeTrigger(trigger, databaseid, table.data[i], r);
 		}
 	}
 }
@@ -323,13 +315,13 @@ export function updateRow(assignfn, i, params2, home) {
 // table.data. Gives false when a BEFORE DELETE trigger stops it
 export function deleteRow(index, home) {
 	var {alasql, databaseid} = home;
-	var table2 = this;
-	var r = table2.data[index];
+	var table = this;
+	var r = table.data[index];
 
 	// Prevent trigger
 	var prevent = false;
-	for (var tr in table2.beforedelete) {
-		var trigger = table2.beforedelete[tr];
+	for (var tr in table.beforedelete) {
+		var trigger = table.beforedelete[tr];
 		if (trigger) {
 			if (alasql.executeTrigger(trigger, databaseid, r) === false) {
 				prevent = prevent || true;
@@ -340,86 +332,38 @@ export function deleteRow(index, home) {
 
 	// Trigger prevent functionality
 	var escape = false;
-	for (var tr in table2.insteadofdelete) {
+	for (var tr in table.insteadofdelete) {
 		escape = true;
-		var trigger = table2.insteadofdelete[tr];
+		var trigger = table.insteadofdelete[tr];
 		if (trigger) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
 	}
 	if (escape) return;
 
-	syncKeyIndexes(table2);
-	unindexRow(table2, r);
+	syncKeyIndexes(table);
+	unindexRow(table, r);
 }
 
 /*
 	The rows of OUTPUT, from the {inserted, deleted} pairs of writeRows. * gives the columns of
 	the inserted row, or of the deleted row for DELETE. DELETED.x reads the row before UPDATE.
 	4.x: INSERT and DELETE have one row each, and every column reads it, also DELETED.x in INSERT
-	and INSERTED.x in DELETE. A column that is not a plain column gives nothing (#2649).
-	4.x: each reads its rows with the code of 4.x, INSERT VALUES with code compiled from the
-	OUTPUT list (compiled), as the error texts quote that code
+	and INSERTED.x in DELETE. A column that is not a plain column gives nothing (#2649)
 */
-export function outputRows(spec, pairs, compiled) {
-	if (compiled) return pairs.map(pair => compiledOutputRow(spec)(pair.inserted));
+export function outputRows(spec, pairs) {
 	return pairs.map(function (pair) {
-		if ('inserted' in pair && 'deleted' in pair) {
-			return updateOutputRow(spec, pair.inserted, pair.deleted);
-		}
-		return oneSideOutputRow(spec, 'inserted' in pair ? pair.inserted : pair.deleted);
-	});
-}
-
-function oneSideOutputRow(spec, r) {
-	var outputRow = {};
-	spec.columns.forEach(function (col) {
-		if (col.columnid === '*') {
-			for (var key in r) {
-				setOwn(outputRow, key, r[key]);
-			}
-		} else {
-			var colname = col.as || col.columnid;
-			outputRow[colname] = r[col.columnid];
-		}
-	});
-	return outputRow;
-}
-
-function updateOutputRow(spec, inserted, deleted) {
-	var outputRow = {};
-	spec.columns.forEach(function (col) {
-		if (col.columnid === '*') {
-			for (var key in inserted) {
-				setOwn(outputRow, key, inserted[key]);
-			}
-		} else {
-			var colname = col.as || col.columnid;
-			if (col.tableid === 'DELETED') {
-				outputRow[colname] = deleted[col.columnid];
+		const both = 'inserted' in pair && 'deleted' in pair;
+		const r = 'inserted' in pair ? pair.inserted : pair.deleted;
+		const outputRow = {};
+		for (const col of spec.columns) {
+			if (col.columnid === '*') {
+				for (const key in r) setOwn(outputRow, key, r[key]);
 			} else {
-				outputRow[colname] = inserted[col.columnid];
+				const from = both && col.tableid === 'DELETED' ? pair.deleted : r;
+				outputRow[col.as || col.columnid] = from[col.columnid];
 			}
 		}
+		return outputRow;
 	});
-	return outputRow;
-}
-
-const compiledOutputRows = new WeakMap();
-
-function compiledOutputRow(spec) {
-	let fn = compiledOutputRows.get(spec);
-	if (fn) return fn;
-	let s = 'var outputRow = {};';
-	spec.columns.forEach(function (col) {
-		if (col.columnid === '*') {
-			s += 'for(var key in r){ ' + setOwnJS('outputRow', 'key', 'r[key]') + ' }';
-		} else {
-			var colname = col.as || col.columnid;
-			s += "outputRow['" + colname + "']=r['" + col.columnid + "'];";
-		}
-	});
-	fn = new Function('r', s + 'return outputRow;');
-	compiledOutputRows.set(spec, fn);
-	return fn;
 }

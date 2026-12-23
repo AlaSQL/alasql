@@ -127,8 +127,6 @@ export default function install(alasql, internal) {
 			}
 			// INSERT and DELETE mark the table dirty too, so a JOIN does not reuse a stale cached index (#2919)
 			table.dirty = true;
-			// 4.x: a table without data throws here, as the error text quotes this line
-			void table.data.length;
 			var written = writeRows(table, 'update', where, {
 				assign: assign,
 				params: params,

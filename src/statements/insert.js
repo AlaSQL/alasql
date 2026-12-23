@@ -260,35 +260,11 @@ export default function install(alasql, internal) {
 				'db, params, alasql',
 				'var y;var a,x;' + dirty + 'return (function*(){' + s + '}).call(this);'
 			);
+			// 4.x: whether the rows go through the insert of the table is fixed here, when the
+			// statement compiles
+			var hasinsert = !!db.tables[tableid].insert;
 			// The id of the last row of a class, as its INSERT gives
-			var returnsid = !!(db.tables[tableid].isclass && db.tables[tableid].insert);
-			// Each row goes to the insert of the table, as 4.x finds it again for each row
-			var insertonefn = new Function(
-				'db,params,alasql,a',
-				"var db=alasql.databases['" +
-					databaseid +
-					"'];return db.tables['" +
-					tableid +
-					"'].insert(a," +
-					(self.orreplace ? 'true' : 'false') +
-					',' +
-					(self.ignore ? 'true' : 'false') +
-					');'
-			);
-			// A table without rules gets the rows in a new array
-			var appendfn = new Function(
-				'db,params,alasql,aa',
-				"alasql.databases['" +
-					databaseid +
-					"'].tables['" +
-					tableid +
-					"'].data=" +
-					"alasql.databases['" +
-					databaseid +
-					"'].tables['" +
-					tableid +
-					"'].data.concat(aa);"
-			);
+			var returnsid = !!(db.tables[tableid].isclass && hasinsert);
 
 			var insertfn = function (db, params, alasql) {
 				var rows = rowsfn.call(this, db, params, alasql);
@@ -298,12 +274,22 @@ export default function install(alasql, internal) {
 						for (a of all) yield a;
 					})(rows);
 				}
-				var written = writeRows(db.tables[tableid], 'insert', rows, {
+				// 4.x: without an insert every row is built before the table is found
+				if (!hasinsert) rows = Array.from(rows);
+				var written = writeRows(alasql.databases[databaseid].tables[tableid], 'insert', rows, {
 					output: !!self.output,
-					insert: a => insertonefn(db, params, alasql, a),
-					append: aa => appendfn(db, params, alasql, aa),
+					// 4.x: the table is found again for each row (#3307)
+					insert:
+						hasinsert &&
+						function (r) {
+							return alasql.databases[databaseid].tables[tableid].insert(
+								r,
+								!!self.orreplace,
+								!!self.ignore
+							);
+						},
 				});
-				if (self.output) return outputRows(self.output, written.output, true);
+				if (self.output) return outputRows(self.output, written.output);
 				if (returnsid) return a.$id;
 				return written.count;
 			};
@@ -336,13 +322,12 @@ export default function install(alasql, internal) {
 					var written = writeRows(db.tables[tableid], 'insert', res, {
 						output: !!self.output,
 						countSkipped: true,
-						insert: function (r) {
-							return db.tables[tableid].insert(r, self.orreplace, self.ignore);
-						},
-						append: function (rows) {
-							db.tables[tableid].data = db.tables[tableid].data.concat(rows);
-						},
 						// If insert() function exists (issue #92)
+						insert:
+							!!db.tables[tableid].insert &&
+							function (r) {
+								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+							},
 						fill: function (row) {
 							var r = cloneDeep(row);
 							defaultfn(r, db, params, alasql);
@@ -357,16 +342,10 @@ export default function install(alasql, internal) {
 			}
 		} else if (this.default) {
 			var defaultrowfn = new Function('db,params,alasql', 'return {' + table.defaultfns + '};');
-			var pushfn = new Function(
-				'db,params,alasql,aa',
-				"db.tables['" + tableid + "'].data.push(aa[0]);"
-			);
+			// INSERT ... DEFAULT VALUES skips every rule and trigger, also with an insert function
 			var insertfn = function (db, params, alasql) {
 				var row = defaultrowfn.call(this, db, params, alasql);
-				writeRows(db.tables[tableid], 'insert', [row], {
-					skipRules: true,
-					append: aa => pushfn(db, params, alasql, aa),
-				});
+				writeRows(db.tables[tableid], 'insert', [row], {push: true});
 				return 1;
 			};
 		} else if (this.setcolumns) {
@@ -404,16 +383,10 @@ export default function install(alasql, internal) {
 		if (db.engineid && alasql.engines[db.engineid].intoTable && alasql.options.autocommit) {
 			var statement = function (params, cb) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var aa = rowsfn
-					? Array.from(rowsfn.call(run, db, params, alasql))
-					: // 4.x: INSERT DEFAULT VALUES has no rows for a storage engine, and throws the
-						// SyntaxError of the code it compiles
-						new Function('db,params,alasql', 'var y;undefinedreturn aa;').call(
-							run,
-							db,
-							params,
-							alasql
-						);
+				if (!rowsfn) {
+					throw new Error('INSERT DEFAULT VALUES is not supported for a table of a storage engine');
+				}
+				var aa = Array.from(rowsfn.call(run, db, params, alasql));
 				var res = alasql.engines[db.engineid].intoTable(db.databaseid, tableid, aa, null, cb);
 				//			if(cb) cb(res);
 				return res;
