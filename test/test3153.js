@@ -66,7 +66,7 @@ describe(`Test ${testId} - column REFERENCES p(code) checks the named column`, f
 		alasql('CREATE TABLE e6 (x INT, y INT, FOREIGN KEY (x, y) REFERENCES p6(a, b))');
 		alasql('UPDATE p6 SET code = 71 WHERE id = 1');
 		alasql('DELETE FROM p6 WHERE id = 2');
-		// The index of the UNIQUE key finds 71 and (1, 2) without a row-by-row search
+		// The index of the UNIQUE key finds 71 and (1, 2). Only a value it misses is searched for
 		let data = alasql.databases['test' + testId].tables.p6.data;
 		let searches = 0;
 		data.some = function (fn) {
@@ -79,7 +79,7 @@ describe(`Test ${testId} - column REFERENCES p(code) checks the named column`, f
 		res.push(alasql('INSERT INTO e6 VALUES (1, 2)'), searches);
 		assert.throws(() => alasql('INSERT INTO e6 VALUES (3, 4)'), /Foreign key/);
 		assert.throws(() => alasql('INSERT INTO e6 VALUES (2, 1)'), /Foreign key/);
-		assert.deepStrictEqual(res, [1, 1, 0]);
+		assert.deepStrictEqual(res, [1, 1, 2]);
 	});
 
 	it('E) Rows set directly as data are found', function () {

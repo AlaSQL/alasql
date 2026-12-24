@@ -194,34 +194,12 @@ function buildCheck(entry) {
 	return {fn, id: entry.name, fk: false};
 }
 
+// The check of a foreign key on a column and of one of the table is the same. Their objects have
+// two shapes, as in 4.x
 function buildForeignKey(entry, tableid, internal) {
 	const parent = entry.table;
-
-	if (entry.column !== undefined) {
-		const columnid = entry.columns[0];
-		const fkcolumnid = entry.refColumns[0];
-		const fn = function (r) {
-			var rr = {};
-			var val = r[columnid];
-			// Only check foreign key if value is not null, undefined, or NaN
-			if (val != null && !(typeof val === 'number' && isNaN(val))) {
-				rr[fkcolumnid] = val;
-				// Get the table when checking, as storage engines can replace the table object
-				var fkdb = internal.bind.table(parent, parent.databaseid).db;
-				var fktable = fkdb.tables[parent.tableid];
-				if (!foreignKeyExists(fktable, rr)) {
-					throw new Error('Foreign key "' + val + '" not found in table "' + parent.tableid + '"');
-				}
-			}
-			return true;
-		};
-		return {fn, fk: true};
-	}
-
 	const fn = function (r) {
 		var rr = {};
-
-		//Composite foreign keys
 		entry.refColumns.forEach(function (colFk, i) {
 			var val = r[entry.columns[i]];
 			// Only include non-null, non-undefined, non-NaN values
@@ -237,7 +215,8 @@ function buildForeignKey(entry, tableid, internal) {
 		if (Object.keys(rr).length !== entry.columns.length) {
 			throw new Error('Invalid foreign key on table ' + tableid);
 		}
-		//reset fkTable as we need an up to date uniqs
+
+		// Get the table when checking, as storage engines can replace the table object
 		var fkdb = internal.bind.table(parent, parent.databaseid).db;
 		var fktable = fkdb.tables[parent.tableid];
 		if (!foreignKeyExists(fktable, rr)) {
@@ -250,25 +229,25 @@ function buildForeignKey(entry, tableid, internal) {
 		}
 		return true;
 	};
+	if (entry.column !== undefined) return {fn, fk: true};
 	return {fn, id: entry.name, fk: true};
 }
 
-// Whether the referenced table has a row with the key values in rr. In a table with a primary
-// key, the index of the key with the named columns is used. Otherwise the named columns are
-// searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
+// Whether the referenced table has a row with the key values in rr. The index of the key with
+// the named columns finds it at once. What a UNIQUE key misses is searched for, as SQL-92 allows
+// a foreign key to any column (#2779, #3153), and rows can be pushed past the index (#3285)
 function foreignKeyExists(fktable, rr) {
 	var columnids = Object.keys(rr);
 	var hasPk = fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0;
-	var key =
-		hasPk &&
-		[fktable.pk].concat(fktable.uk || []).find(function (key) {
-			return (
-				key.columns.length === columnids.length &&
-				// the columns of UNIQUE (a, b) are expressions
-				key.columns.every(col => columnids.includes(col.expression ? col.expression.columnid : col))
-			);
-		});
-	if (key) {
+	var key = (hasPk ? [fktable.pk] : []).concat(fktable.uk || []).find(function (key) {
+		return (
+			key.columns.length === columnids.length &&
+			// the columns of UNIQUE (a, b) are expressions
+			key.columns.every(col => columnids.includes(col.expression ? col.expression.columnid : col))
+		);
+	});
+	// ROLLBACK leaves a table with its keys as data only, without onrightfn
+	if (key && (hasPk || key.onrightfn)) {
 		// The key can hold only a prefix of the values, so compare the whole values (#2883)
 		var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
 		var found =
@@ -276,7 +255,10 @@ function foreignKeyExists(fktable, rr) {
 			columnids.every(function (columnid) {
 				return String(parent[columnid]) === String(rr[columnid]);
 			});
-		if (found || key === fktable.pk) return found;
+		if (key === fktable.pk) return found;
+		// 4.x: a table with a primary key trusts its indexes, also for a row that has left
+		// table.data (v5.0.0, #3327)
+		if (found && (hasPk || fktable.data.includes(parent))) return true;
 	}
 	return fktable.data.some(function (row) {
 		return columnids.every(function (columnid) {

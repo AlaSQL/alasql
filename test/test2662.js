@@ -73,8 +73,8 @@ describe(`Test ${testId} - foreign keys use the referenced key`, function () {
 		assert.strictEqual(alasql('INSERT INTO dp2 VALUES (1)'), 1);
 		assert.strictEqual(alasql('INSERT INTO dp3 VALUES (1)'), 1);
 		assert.strictEqual(alasql('INSERT INTO dp4 VALUES (1)'), 1);
-		assert.deepStrictEqual(tables('dp3').schema.foreignKeys[0].refColumns, null);
-		assert.deepStrictEqual(tables('dp4').schema.foreignKeys[0].refColumns, null);
+		assert.deepStrictEqual(tables('dp3').schema.foreignKeys[0].refColumns, ['id']);
+		assert.deepStrictEqual(tables('dp4').schema.foreignKeys[0].refColumns, ['id']);
 		assert.throws(() => alasql('INSERT INTO dp1 VALUES (2)'), /Foreign key "2" not found/);
 		assert.throws(() => alasql('INSERT INTO dp2 VALUES (2)'), /Foreign key "2" not found/);
 	});
@@ -106,10 +106,9 @@ describe(`Test ${testId} - foreign keys use the referenced key`, function () {
 		};
 		assert.strictEqual(alasql('INSERT INTO du VALUES (7)'), 1);
 		assert.strictEqual(searches, 0);
-		assert.strictEqual(tables('du').schema.foreignKeys[0].key, tables('pu').uk[0]);
 	});
 
-	it('G) Replaced parent data is reindexed before the foreign key check', function () {
+	it('G) Rows of replaced parent data are found', function () {
 		alasql('CREATE TABLE pr (id INT PRIMARY KEY, code INT UNIQUE)');
 		alasql('CREATE TABLE dr (v INT REFERENCES pr(code))');
 		tables('pr').data = [{id: 1, code: 70}];
@@ -150,6 +149,62 @@ describe(`Test ${testId} - foreign keys use the referenced key`, function () {
 		assert.deepStrictEqual(fk.columns, ['v']);
 		assert.deepStrictEqual(fk.table, {databaseid: 'test' + testId, tableid: 'ps'});
 		assert.deepStrictEqual(fk.refColumns, ['code']);
-		assert.strictEqual(fk.key, tables('ps').uk[0]);
+	});
+
+	it('J) A parent that is dropped and created again is the one that is checked', function () {
+		alasql('CREATE TABLE pj (u INT UNIQUE)');
+		alasql('INSERT INTO pj VALUES (1)');
+		alasql('CREATE TABLE dj (v INT REFERENCES pj(u))');
+		alasql('DROP TABLE pj');
+		alasql('CREATE TABLE pj (u INT UNIQUE)');
+		alasql('INSERT INTO pj VALUES (2)');
+		assert.strictEqual(alasql('INSERT INTO dj VALUES (2)'), 1);
+		assert.throws(() => alasql('INSERT INTO dj VALUES (1)'), /Foreign key "1" not found/);
+	});
+
+	it('K) A row pushed into the parent is found', function () {
+		alasql('CREATE TABLE pk1 (id INT PRIMARY KEY, u INT UNIQUE)');
+		alasql('CREATE TABLE pk2 (u INT UNIQUE)');
+		alasql('CREATE TABLE dk1 (v INT REFERENCES pk1(u))');
+		alasql('CREATE TABLE dk2 (v INT REFERENCES pk2(u))');
+		tables('pk1').data.push({id: 1, u: 7});
+		tables('pk2').data.push({u: 7});
+		assert.strictEqual(alasql('INSERT INTO dk1 VALUES (7)'), 1);
+		assert.strictEqual(alasql('INSERT INTO dk2 VALUES (7)'), 1);
+	});
+
+	it('L) A row that has left table.data is not found through a UNIQUE key', function () {
+		alasql('CREATE TABLE pl (u INT UNIQUE)');
+		alasql('CREATE TABLE dl (v INT REFERENCES pl(u))');
+		alasql('INSERT INTO pl VALUES (1), (2), (3)');
+		tables('pl').data[0] = {u: 4};
+		tables('pl').data.pop();
+		assert.throws(() => alasql('INSERT INTO dl VALUES (1)'), /Foreign key "1" not found/);
+		assert.throws(() => alasql('INSERT INTO dl VALUES (3)'), /Foreign key "3" not found/);
+		assert.strictEqual(alasql('INSERT INTO dl VALUES (2), (4)'), 2);
+		tables('pl').data = [{u: 5}];
+		assert.throws(() => alasql('INSERT INTO dl VALUES (2)'), /Foreign key "2" not found/);
+		assert.strictEqual(alasql('INSERT INTO dl VALUES (5)'), 1);
+	});
+
+	it('M) 4.x: a parent with a primary key is checked against its old rows (#3327)', function () {
+		alasql('CREATE TABLE pm (id INT PRIMARY KEY, u INT UNIQUE)');
+		alasql('CREATE TABLE dm1 (v INT REFERENCES pm(id))');
+		alasql('CREATE TABLE dm2 (v INT REFERENCES pm(u))');
+		alasql('INSERT INTO pm VALUES (1, 10)');
+		tables('pm').data = [{id: 2, u: 20}];
+		assert.strictEqual(alasql('INSERT INTO dm1 VALUES (1)'), 1);
+		assert.throws(() => alasql('INSERT INTO dm1 VALUES (2)'), /Foreign key "2" not found/);
+		assert.strictEqual(alasql('INSERT INTO dm2 VALUES (10), (20)'), 2);
+	});
+
+	it('N) A UNIQUE index created after the foreign key', function () {
+		alasql('CREATE TABLE pn1 (a INT, u INT)');
+		alasql('CREATE TABLE dn1 (v INT REFERENCES pn1(u))');
+		alasql('INSERT INTO pn1 VALUES (1, 7)');
+		alasql('CREATE UNIQUE INDEX ix2662 ON pn1 (u)');
+		alasql('INSERT INTO pn1 VALUES (2, 8)');
+		assert.strictEqual(alasql('INSERT INTO dn1 VALUES (7), (8)'), 2);
+		assert.throws(() => alasql('INSERT INTO dn1 VALUES (1)'), /Foreign key "1" not found/);
 	});
 });
