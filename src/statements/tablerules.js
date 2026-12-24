@@ -15,8 +15,7 @@ import {hash} from '../utils/helpers.js';
 
 // The schema of a table that has no rules yet. It is not enumerable, so that BEGIN TRANSACTION,
 // which keeps the database as JSON, and the storage engines see the table as before.
-// tableid is the name at CREATE TABLE, which the errors of its foreign keys name (4.x, also
-// after RENAME TO) (v5.0.0, #3298)
+// tableid is the name of the table, which the errors of its foreign keys name. RENAME TO changes it
 export function startSchema(table, tableid) {
 	const schema = {
 		tableid,
@@ -98,7 +97,7 @@ export function compileTableRules(table, alasql, internal) {
 	for (const entry of checks) {
 		if (!once(entry)) continue;
 		if (schema.checks.includes(entry)) table.checks.push(buildCheck(entry));
-		else table.checks.push(buildForeignKey(entry, schema.tableid, internal));
+		else table.checks.push(buildForeignKey(entry, schema, internal));
 	}
 
 	if (schema.defaults && once(schema.defaults)) {
@@ -194,7 +193,7 @@ function buildCheck(entry) {
 	return {fn, id: entry.name, fk: false};
 }
 
-function buildForeignKey(entry, tableid, internal) {
+function buildForeignKey(entry, schema, internal) {
 	const parent = entry.table;
 
 	if (entry.column !== undefined) {
@@ -235,7 +234,7 @@ function buildForeignKey(entry, tableid, internal) {
 			return true;
 		}
 		if (Object.keys(rr).length !== entry.columns.length) {
-			throw new Error('Invalid foreign key on table ' + tableid);
+			throw new Error('Invalid foreign key on table ' + schema.tableid);
 		}
 		//reset fkTable as we need an up to date uniqs
 		var fkdb = internal.bind.table(parent, parent.databaseid).db;
