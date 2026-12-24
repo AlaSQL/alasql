@@ -1,4 +1,4 @@
-import {addSchemaColumn, schemaColumn} from './tablerules.js';
+import {addSchemaColumn, columnUser, dropColumnRules, schemaColumn} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -162,26 +162,24 @@ export default function install(alasql, internal) {
 		if (this.dropcolumn) {
 			var columnid = this.dropcolumn;
 
-			var found = false;
-			for (var j = 0; j < table.columns.length; j++) {
-				if (table.columns[j].columnid == columnid) {
-					found = true;
-					var dropped = table.columns.splice(j, 1)[0];
-					var entry = schemaColumn(dropped);
-					if (entry) table.schema.columns.splice(table.schema.columns.indexOf(entry), 1);
-					break;
-				}
-			}
-
-			if (!found) {
+			var place = table.columns.findIndex(col => col.columnid == columnid);
+			if (place === -1) {
 				throw new Error(
 					`Cannot drop column "${columnid}" because it was not found in the table ${tableid}"`
 				);
 			}
+			var user = columnUser(table, columnid, yy);
+			if (user) {
+				throw new Error(
+					`Cannot drop column "${columnid}" because ${user} of the table "${tableid}" uses it`
+				);
+			}
 
+			var dropped = table.columns.splice(place, 1)[0];
+			var entry = schemaColumn(dropped);
+			if (entry) table.schema.columns.splice(table.schema.columns.indexOf(entry), 1);
 			delete table.xcolumns[columnid];
-			// 4.x: the rules of the table that read the column stay, in the rules and in the
-			// schema (v5.0.0, #3293)
+			dropColumnRules(table, columnid, alasql, internal);
 
 			for (i = 0, ilen = table.data.length; i < ilen; i++) {
 				delete table.data[i][columnid];

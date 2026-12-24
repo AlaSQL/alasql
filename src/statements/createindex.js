@@ -1,5 +1,5 @@
 import {hash} from '../utils/helpers.js';
-import {addUniqueIndex} from './tablerules.js';
+import {addUniqueIndex, readsColumn} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -88,7 +88,11 @@ export default function install(alasql, internal) {
 		} else {
 			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
 			var hh = hash(rightfns);
-			table.inddefs[indexid] = {rightfns: rightfns, hh: hh};
+			// DROP COLUMN reads which columns the index uses
+			var indexed = Object.keys(table.xcolumns || {}).filter(columnid =>
+				this.columns.some(expr => readsColumn(expr.expression, columnid, yy))
+			);
+			table.inddefs[indexid] = {rightfns: rightfns, hh: hh, columns: indexed};
 			table.indices[hh] = {};
 
 			var ix = (table.indices[hh] = {});

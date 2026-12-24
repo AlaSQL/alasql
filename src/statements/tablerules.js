@@ -12,6 +12,7 @@
 */
 
 import {hash} from '../utils/helpers.js';
+import {Node} from '../expression/node.js';
 
 // The schema of a table that has no rules yet. It is not enumerable, so that BEGIN TRANSACTION,
 // which keeps the database as JSON, and the storage engines see the table as before.
@@ -111,6 +112,82 @@ export function compileTableRules(table, alasql, internal) {
 			.map(u => `r[${JSON.stringify(u.columnid)}]=` + u.expression.toJS('r', ''))
 			.join(';');
 	}
+}
+
+// Does an expression of a rule read the column? In a key "a" and the prefix a(N) are the column
+// too, see indexColumnToJS
+export function readsColumn(expr, columnid, yy) {
+	if (expr instanceof yy.StringValue) return !!expr.doubleQuoted && expr.value === columnid;
+	if (
+		expr instanceof yy.FuncValue &&
+		expr.funcid === columnid &&
+		expr.args &&
+		expr.args.length === 1 &&
+		expr.args[0] instanceof yy.NumValue
+	) {
+		return true;
+	}
+	let found = false;
+	expr.walk(function (node) {
+		if (node instanceof yy.Column && node.columnid === columnid) found = true;
+	});
+	return found;
+}
+
+/*
+	What keeps DROP COLUMN from dropping the column, or undefined. As in SQLite, that is a key, an
+	index, a CHECK or FOREIGN KEY of the table, and a CHECK on another column. A CHECK or REFERENCES
+	on the column itself goes with it.
+*/
+export function columnUser(table, columnid, yy) {
+	// The columns of a key are names or, in UNIQUE (a, b), expressions. A table that ROLLBACK
+	// made has them as plain data
+	const inKey = function (item) {
+		if (!item.expression) return item === columnid;
+		if (!(item.expression instanceof Node)) return item.expression.columnid === columnid;
+		return readsColumn(item.expression, columnid, yy);
+	};
+	if (table.pk && table.pk.columns && table.pk.columns.some(inKey)) return 'the PRIMARY KEY';
+	for (const uk of table.uk || noKeys) {
+		if (uk.columns && uk.columns.some(inKey)) return 'a UNIQUE key';
+	}
+	for (const indexid in table.inddefs) {
+		const {columns} = table.inddefs[indexid];
+		if (columns && columns.includes(columnid)) return 'the index "' + indexid + '"';
+	}
+
+	if (!table.schema) return;
+	for (const entry of table.schema.checks) {
+		if (entry.column !== columnid && readsColumn(entry.expression, columnid, yy)) {
+			return 'a CHECK constraint';
+		}
+	}
+	for (const entry of table.schema.foreignKeys) {
+		if (entry.column !== columnid && entry.columns.includes(columnid)) return 'a FOREIGN KEY';
+	}
+}
+
+// ALTER TABLE DROP COLUMN: the DEFAULT, ON UPDATE, IDENTITY, CHECK and REFERENCES of the column
+// go with it
+export function dropColumnRules(table, columnid, alasql, internal) {
+	if (table.identities) delete table.identities[columnid];
+
+	const schema = table.schema;
+	if (!schema) return;
+	schema.identity = schema.identity.filter(entry => entry.columnid !== columnid);
+	// These are new lists, so compileTableRules builds their code again
+	if (schema.defaults) schema.defaults = schema.defaults.filter(d => d.columnid !== columnid);
+	if (schema.onupdate) schema.onupdate = schema.onupdate.filter(u => u.columnid !== columnid);
+
+	const isLeft = entry => entry.column !== columnid;
+	const count = checkOrder(schema);
+	schema.checks = schema.checks.filter(isLeft);
+	schema.foreignKeys = schema.foreignKeys.filter(isLeft);
+	if (checkOrder(schema) < count) {
+		table.checks = [];
+		for (const entry of schema.checks.concat(schema.foreignKeys)) built.delete(entry);
+	}
+	compileTableRules(table, alasql, internal);
 }
 
 // An entry is marked before it is built, so one that threw is not built later either, as in 4.x
