@@ -296,6 +296,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TRIGGER g2i INSTEAD OF INSERT ON g2 LOG2650', 1],
 			['CREATE TRIGGER g2u INSTEAD OF UPDATE ON g2 LOG2650', 1],
 			['CREATE TRIGGER g2d INSTEAD OF DELETE ON g2 LOG2650', 1],
+			[() => (alasql.inserted = undefined), undefined],
 			['INSERT INTO g2 VALUES (1, 2) OUTPUT *', [{a: 1, b: 2}]],
 			[() => took(), [[{a: 1, b: 2}]]],
 			['SELECT * FROM g2', []],
@@ -313,7 +314,8 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['DELETE FROM g2 OUTPUT *', [{a: 1, b: 2}]],
 			[() => took(), []],
 			['SELECT * FROM g2', []],
-			[() => alasql.inserted, [{a: 1, b: 2}]],
+			// The INSTEAD OF trigger took the row, and alasql.inserted is as before the INSERT (#3314)
+			[() => alasql.inserted, undefined],
 		]);
 	});
 
@@ -431,8 +433,10 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TRIGGER l1d BEFORE DELETE ON l1 NO2650', 1],
 			[t => t.l1.delete(0), false],
 			['CREATE TRIGGER l1i BEFORE INSERT ON l1 NO2650', 1],
+			[() => (alasql.inserted = undefined), undefined],
 			[t => t.l1.insert({id: 2, v: 6}), undefined],
-			[() => alasql.inserted, [{id: 2, v: 6}]],
+			// The BEFORE trigger stopped the row, and alasql.inserted is as before the insert (#3314)
+			[() => alasql.inserted, undefined],
 			[
 				() => took(),
 				[
