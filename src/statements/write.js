@@ -90,21 +90,21 @@ function updateRows(table, where, ctx) {
 	return {count, output};
 }
 
-// 4.x: a row that a BEFORE DELETE trigger keeps, or that an INSTEAD OF DELETE trigger takes,
-// leaves table.data all the same (#3310). The AFTER DELETE triggers run once every row is gone,
-// with a copy of each row, in the database of the statement, also on a table without a delete
-// function (#3311)
+// A row that a BEFORE DELETE trigger keeps, or that an INSTEAD OF DELETE trigger takes, stays in
+// table.data, and is not counted, output or given to the AFTER DELETE triggers.
+// 4.x: the AFTER DELETE triggers run once every row is gone, with a copy of each row, in the
+// database of the statement, also on a table without a delete function (#3311)
 function deleteRows(table, where, ctx) {
 	const before = table.data.length;
 	const kept = [];
 	const deleted = [];
 	const keepDeleted = ctx.output || Object.keys(table.afterdelete || {}).length > 0;
 	for (let i = 0, ilen = table.data.length; i < ilen; i++) {
-		if (where(table.data[i])) {
-			if (keepDeleted) deleted.push(cloneDeep(table.data[i]));
-			if (table.delete) table.delete(i, ctx.params, ctx.alasql);
+		const r = table.data[i];
+		if (where(r) && !(table.delete && table.delete(i, ctx.params, ctx.alasql) === false)) {
+			if (keepDeleted) deleted.push(cloneDeep(r));
 		} else {
-			kept.push(table.data[i]);
+			kept.push(r);
 		}
 	}
 	table.data = kept;
@@ -312,7 +312,8 @@ export function updateRow(assignfn, i, params, home) {
 }
 
 // One row of DELETE: the keys let go of the row at index, and the statement takes it out of
-// table.data. Gives false when a BEFORE DELETE trigger stops it
+// table.data. Gives false when a BEFORE or INSTEAD OF DELETE trigger stops it, and the statement
+// then keeps the row
 export function deleteRow(index, home) {
 	var {alasql, databaseid} = home;
 	var table = this;
@@ -339,7 +340,7 @@ export function deleteRow(index, home) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
 	}
-	if (escape) return;
+	if (escape) return false;
 
 	syncKeyIndexes(table);
 	unindexRow(table, r);
