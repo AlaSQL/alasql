@@ -1,5 +1,5 @@
-import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
+import {writeRows, outputRows} from './write.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -79,67 +79,13 @@ export default function install(alasql, internal) {
 				}
 
 				var table = db.tables[tableid];
-				var orignum = table.data.length;
-
-				var newtable = [];
-				var deletedRows = [];
-				// Track deleted rows for the OUTPUT clause and AFTER DELETE triggers
-				var keepDeleted = self.output || Object.keys(table.afterdelete || {}).length > 0;
-				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					if (where(table.data[i])) {
-						if (keepDeleted) {
-							deletedRows.push(cloneDeep(table.data[i]));
-						}
-						// Check for transaction - if it is not possible then return all back
-						if (table.delete) {
-							table.delete(i, params, alasql);
-						} else {
-							// Simply do not push
-						}
-					} else {
-						newtable.push(table.data[i]);
-					}
-				}
-				table.data = newtable;
-
-				// AFTER DELETE triggers - call for each deleted row
-				// Note: Triggers are called once per row per trigger (row-level triggers)
-				// For N deleted rows and M triggers, this results in N×M trigger calls
-				if (table.afterdelete) {
-					for (var i = 0; i < deletedRows.length; i++) {
-						for (var tr in table.afterdelete) {
-							var trigger = table.afterdelete[tr];
-							if (trigger) {
-								alasql.executeTrigger(trigger, databaseid, deletedRows[i]);
-							}
-						}
-					}
-				}
-
-				var res = orignum - table.data.length;
-
-				// Handle OUTPUT clause
-				if (self.output) {
-					var output = [];
-					for (var i = 0; i < deletedRows.length; i++) {
-						var r = deletedRows[i];
-						var outputRow = {};
-						self.output.columns.forEach(function (col) {
-							if (col.columnid === '*') {
-								// For *, expand all properties
-								for (var key in r) {
-									setOwn(outputRow, key, r[key]);
-								}
-							} else {
-								var colname = col.as || col.columnid;
-								// Direct property access
-								outputRow[colname] = r[col.columnid];
-							}
-						});
-						output.push(outputRow);
-					}
-					res = output;
-				}
+				var written = writeRows(table, 'delete', where, {
+					alasql: alasql,
+					databaseid: databaseid,
+					params: params,
+					output: !!self.output,
+				});
+				var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 				if (
 					alasql.options.autocommit &&
@@ -167,56 +113,13 @@ export default function install(alasql, internal) {
 
 				var table = db.tables[tableid];
 				table.dirty = true;
-				var orignum = db.tables[tableid].data.length;
-
-				// Track deleted rows for OUTPUT clause
-				var deletedRows = [];
-				if (self.output) {
-					deletedRows = table.data.map(function (row) {
-						return cloneDeep(row);
-					});
-				}
-
-				// Delete all records from the array
-				db.tables[tableid].data.length = 0;
-
-				// Reset PRIMARY KEY and indexes
-				for (var ix in db.tables[tableid].uniqs) {
-					db.tables[tableid].uniqs[ix] = {};
-				}
-
-				for (var ix in db.tables[tableid].indices) {
-					db.tables[tableid].indices[ix] = {};
-				}
+				var written = writeRows(table, 'delete', null, {output: !!self.output});
 
 				if (alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 				}
 
-				var res = orignum;
-
-				// Handle OUTPUT clause
-				if (self.output) {
-					var output = [];
-					for (var i = 0; i < deletedRows.length; i++) {
-						var r = deletedRows[i];
-						var outputRow = {};
-						self.output.columns.forEach(function (col) {
-							if (col.columnid === '*') {
-								// For *, expand all properties
-								for (var key in r) {
-									setOwn(outputRow, key, r[key]);
-								}
-							} else {
-								var colname = col.as || col.columnid;
-								// Direct property access
-								outputRow[colname] = r[col.columnid];
-							}
-						});
-						output.push(outputRow);
-					}
-					res = output;
-				}
+				var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 				if (cb) cb(res);
 				return res;
