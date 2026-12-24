@@ -1,5 +1,5 @@
-import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
+import {writeRows, outputRows} from './write.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -56,11 +56,7 @@ export default function install(alasql, internal) {
 
 		// A subquery can be in SET as well as in WHERE (#3140)
 		if (this.queries) {
-			this.queriesfn = this.queries.map(function (q) {
-				var nq = q.compile(databaseid);
-				nq.query.modifier = 'RECORDSET';
-				return nq;
-			});
+			this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 		}
 
 		var wherejs = '';
@@ -99,9 +95,9 @@ export default function install(alasql, internal) {
 					snapshot = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
 					usedqueries.forEach(function (idx) {
 						var queryfn = self.queriesfn[idx];
-						if (queryfn.query.isCorrelated) return;
-						var res = queryfn(params, null, r);
-						snapshot.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+						if (queryfn.correlated) return;
+						var value = queryfn.get(run.ctx, r);
+						snapshot.queriesfn[idx] = {get: () => value};
 					});
 				}
 				return snapshot;
@@ -139,65 +135,17 @@ export default function install(alasql, internal) {
 			}
 			// INSERT and DELETE mark the table dirty too, so a JOIN does not reuse a stale cached index (#2919)
 			table.dirty = true;
-			var numrows = 0;
-			var updatedRows = [];
-			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-				if (!where || where(table.data[i])) {
-					// Track row state for OUTPUT clause (DELETED.*)
-					var oldRow = self.output ? cloneDeep(table.data[i]) : null;
-
-					if (table.update) {
-						table.update(assign, i, params);
-					} else {
-						assign(table.data[i]);
-					}
-
-					// Track updated row for OUTPUT clause (INSERTED.*)
-					if (self.output) {
-						updatedRows.push({
-							deleted: oldRow,
-							inserted: cloneDeep(table.data[i]),
-						});
-					}
-
-					numrows++;
-				}
-			}
+			var written = writeRows(table, 'update', where, {
+				assign: assign,
+				params: params,
+				output: !!self.output,
+			});
 
 			if (alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 			}
 
-			var res = numrows;
-
-			// Handle OUTPUT clause
-			if (self.output) {
-				var output = [];
-				for (var i = 0; i < updatedRows.length; i++) {
-					var deleted = updatedRows[i].deleted;
-					var inserted = updatedRows[i].inserted;
-					var outputRow = {};
-					self.output.columns.forEach(function (col) {
-						if (col.columnid === '*') {
-							// For *, use INSERTED values
-							for (var key in inserted) {
-								setOwn(outputRow, key, inserted[key]);
-							}
-						} else {
-							var colname = col.as || col.columnid;
-							// Check tableid to determine which version to use
-							if (col.tableid === 'DELETED') {
-								outputRow[colname] = deleted[col.columnid];
-							} else {
-								// Default to INSERTED
-								outputRow[colname] = inserted[col.columnid];
-							}
-						}
-					});
-					output.push(outputRow);
-				}
-				res = output;
-			}
+			var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 			if (cb) cb(res);
 			return res;

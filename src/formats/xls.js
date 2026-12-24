@@ -109,9 +109,11 @@ export default function install(alasql) {
 								return {columnid: columnidx};
 							});
 						} else {
-							columns = Object.keys(data[0]).map(function (columnid) {
-								return {columnid: columnid};
-							});
+							const columnNames = new Set();
+							for (const row of data.slice(0, alasql.options.columnlookup || 10)) {
+								for (const name of Object.keys(row || {})) columnNames.add(name);
+							}
+							columns = Array.from(columnNames, columnid => ({columnid}));
 						}
 					}
 				}

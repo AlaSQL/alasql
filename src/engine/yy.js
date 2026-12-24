@@ -1,5 +1,6 @@
 export default function install(alasql) {
 	var alasqlparser = alasql.parser;
+	var nextParamTableId = 0;
 	/*
 //
 // Parser helper for Alasql.js
@@ -39,33 +40,48 @@ export default function install(alasql) {
 					throw err;
 				}
 
-				// Create temp table, execute, sync, cleanup
-				var tmpid = '__p' + paramIndex + '_' + Date.now();
 				var db = alasql.databases[databaseid || 'alasql'];
-				db.tables[tmpid] = new alasql.Table({tableid: tmpid});
-				db.tables[tmpid].data = data;
+				var tmpid;
+				do {
+					tmpid = '__p' + paramIndex + '_' + nextParamTableId++;
+				} while (db.tables[tmpid]);
+				var table = new alasql.Table({tableid: tmpid});
+				table.data = data;
+				db.tables[tmpid] = table;
+				var finished = false;
+
+				function finish(res, err) {
+					finished = true;
+					try {
+						// Some writes replace the table's array. Copy its rows back before notifying the caller.
+						if (!err && needsSync && table.data !== data) {
+							data.length = 0;
+							for (var row of table.data) data.push(row);
+						}
+					} catch (error) {
+						res = null;
+						err = error;
+					} finally {
+						delete db.tables[tmpid];
+					}
+					if (cb) return cb(res, err);
+					if (err) throw err;
+					return res;
+				}
 
 				try {
 					var origRef = self[refProp];
-					self[refProp] = new yy.Table({tableid: tmpid, databaseid: db.databaseid});
-					var stmt = self.compile(databaseid);
-					self[refProp] = origRef;
-
-					var res = stmt(params, cb);
-
-					// Sync back changes for operations that replace the array
-					if (needsSync) {
-						var newData = db.tables[tmpid].data;
-						data.length = 0;
-						Array.prototype.push.apply(data, newData);
+					var stmt;
+					try {
+						self[refProp] = new yy.Table({tableid: tmpid, databaseid: db.databaseid});
+						stmt = self.compile(databaseid);
+					} finally {
+						self[refProp] = origRef;
 					}
-
-					return res;
+					return cb ? stmt(params, finish) : finish(stmt(params));
 				} catch (err) {
-					if (cb) return cb(null, err);
-					throw err;
-				} finally {
-					delete db.tables[tmpid];
+					if (finished) throw err;
+					return finish(null, err);
 				}
 			};
 		},
@@ -87,9 +103,9 @@ export default function install(alasql) {
 	/*
 		Each SELECT has its own list of the subqueries written in it (#2666). The parser opens
 		the list when a SELECT starts and gives it to the SELECT when the SELECT ends. A subquery
-		is pushed onto the open list, and its queriesidx is its position there. The SELECT compiles
-		its list into queriesfn, and the code of the subquery's expression reads
-		this.queriesfn[queriesidx].
+		is pushed onto the open list with its kind (src/select/subquery.js), and its queriesidx is
+		its position there. The SELECT compiles its list into queriesfn, and the code of the
+		subquery's expression reads this.queriesfn[queriesidx].
 
 		A subquery outside any SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) goes
 		onto the list at the bottom, which AStatement gives to the statement. IF and WHILE mark
@@ -114,8 +130,9 @@ export default function install(alasql) {
 		},
 
 		// A subquery: push it onto the open list
-		addQuery(query) {
+		addQuery(query, kind) {
 			if (!this.queries) this.queries = [];
+			if (kind) query.kind = kind;
 			query.queriesidx = this.queries.length;
 			this.queries.push(query);
 			return query;
