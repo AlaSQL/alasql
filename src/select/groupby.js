@@ -550,6 +550,12 @@ export default function install(alasql, internal) {
 
 			const slot = rules4x.expressionIsNoKey(part) ? -1 : slotOf(plan, part);
 			if (part instanceof yy.Column) {
+				// CURRENT_TIME and the like, unless the name is an alias of the select list (#2819)
+				const nick = place === 'select' ? undefined : query.groupColumns[part.columnid];
+				const aliased = nick !== undefined && nick !== part.columnid;
+				if (slot === -1 && !aliased && internal.bind.isDatetime(part, query.columnScope)) {
+					return reading(part, internal.bind.datetimeJS(part));
+				}
 				const js =
 					rules4x.columnByName(part, slot, plan, at) ||
 					(slot !== -1 ? keyJS(slot) : internal.groupRowJS(part, query));

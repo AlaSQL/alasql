@@ -51,10 +51,9 @@ export default function install(alasql, internal) {
 				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
-			var wherefn = new Function(
-				'r,params,alasql',
-				'var y;return (' + this.where.toJS('r', '') + ')'
-			);
+			const table = db.tables[tableid];
+			const where = internal.bind.withDatetimes(this.where, table && table.columns);
+			var wherefn = new Function('r,params,alasql', 'var y;return (' + where.toJS('r', '') + ')');
 
 			statement = function (params, cb) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};

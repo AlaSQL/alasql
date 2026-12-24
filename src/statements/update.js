@@ -59,17 +59,20 @@ export default function install(alasql, internal) {
 			this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 		}
 
+		var table = alasql.databases[databaseid].tables[tableid];
+		const rowJS = expression =>
+			internal.bind.withDatetimes(expression, table && table.columns).toJS('r', '');
+
 		if (this.where) {
 			// console.log(73625, this.where.toJS('r', ''));
-			var wherefn = new Function('r,params,alasql', 'var y;return ' + this.where.toJS('r', ''));
+			var wherefn = new Function('r,params,alasql', 'var y;return ' + rowJS(this.where));
 		}
 
 		// Construct update function
-		var table = alasql.databases[databaseid].tables[tableid];
 		var s = table.onupdatefns || '';
 		s += ';';
 		this.columns.forEach(function (col) {
-			var value = col.expression.toJS('r', '');
+			var value = rowJS(col.expression);
 			if (col.expression instanceof yy.DefaultValue) {
 				value = '({' + (table.defaultfns || '') + '})[' + JSON.stringify(col.column.columnid) + ']';
 			}

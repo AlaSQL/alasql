@@ -47,6 +47,7 @@ export default function install(alasql, internal) {
 	// In the select list of a grouped query. The 4.x rule of this place: a name two tables define
 	// is read from the first table of FROM (#2928), and the lookup is told to do the same.
 	function groupColumnJS(col, query) {
+		if (internal.bind.isDatetime(col, query.columnScope)) return internal.bind.datetimeJS(col);
 		var context = 'g.row';
 		var tableid = query.defaultTableid;
 		return columnJS(
@@ -253,7 +254,7 @@ export default function install(alasql, internal) {
 		//console.log(42,87,this.columns);
 
 		this.columns.forEach(function (col) {
-			if (col instanceof yy.Column) {
+			if (col instanceof yy.Column && !internal.bind.isDatetime(col, query.columnScope)) {
 				if (col.columnid === '*') {
 					if (col.func) {
 						sp +=

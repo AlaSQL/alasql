@@ -104,6 +104,8 @@ export default function install(alasql, internal) {
 			aliases: undefined,
 			names: undefined,
 			unknown: undefined,
+			// set while the subqueries in the expressions of this SELECT are compiled
+			inExpression: false,
 		};
 	}
 
@@ -252,6 +254,54 @@ export default function install(alasql, internal) {
 			if (unknown.length) return {scope: depth, source: unknown[0], column: columnid};
 		}
 		return {unresolved: true, column: columnid};
+	}
+
+	// The SQL datetime values that are no reserved words: a column of the name wins (#2819)
+	const datetimeValues = ['CURRENT_TIME', 'LOCALTIME', 'LOCALTIMESTAMP'];
+
+	function namesDatetime(node) {
+		return (
+			node instanceof alasql.yy.Column &&
+			!node.tableid &&
+			datetimeValues.includes(String(node.columnid).toUpperCase())
+		);
+	}
+
+	/**
+	 * Whether a bare name is CURRENT_TIME, LOCALTIME or LOCALTIMESTAMP and not a column (#2819).
+	 * A source without column definitions can have the column, so there the name stays a column.
+	 * Of a SELECT around, such a source only counts for a subquery in an expression: a subquery
+	 * in FROM and the parts of a UNION do not read its rows.
+	 * @param {object} col The yy.Column
+	 * @param {object} [inner] The scope of the SELECT it is in, or undefined where there are no rows
+	 */
+	function isDatetime(col, inner) {
+		if (!namesDatetime(col)) return false;
+		for (let sc = inner; sc; sc = sc.outer) {
+			if ((sc.names || index(sc)).has(col.columnid)) return false;
+			if (sc.unknown.length && (sc === inner || sc.inExpression)) return false;
+		}
+		return true;
+	}
+
+	/** The JavaScript of a name that isDatetime() says is a value */
+	function datetimeJS(col) {
+		return new alasql.yy.FuncValue({funcid: col.columnid.toUpperCase()}).toJS();
+	}
+
+	/**
+	 * An expression over the row of one table, with the datetime values in it as calls (#2819)
+	 * @param {object} node The expression of a SET, WHERE, DEFAULT or ON UPDATE
+	 * @param {{columnid: string}[]} [columns] The columns of the table
+	 */
+	function withDatetimes(node, columns) {
+		if (!(columns && columns.length)) return node;
+		return node.rewrite(part => {
+			if (part instanceof alasql.yy.Select) return part;
+			if (namesDatetime(part) && !defines(columns, part.columnid)) {
+				return new alasql.yy.FuncValue({funcid: part.columnid.toUpperCase()});
+			}
+		});
 	}
 
 	// The 4.x rules. Each takes the binding and the scope of the SELECT the reference is in, and
@@ -615,6 +665,9 @@ export default function install(alasql, internal) {
 		table,
 		scope,
 		column,
+		isDatetime,
+		datetimeJS,
+		withDatetimes,
 		read,
 		write,
 		anyJS,

@@ -87,6 +87,44 @@ export default function install(alasql) {
 
 	stdfn.GETDATE = stdfn.NOW;
 	stdfn.CURRENT_TIMESTAMP = stdfn.NOW;
+	stdfn.LOCALTIMESTAMP = stdfn.NOW;
+
+	function timeAsString(d) {
+		return (
+			('0' + d.getHours()).substr(-2) +
+			':' +
+			('0' + d.getMinutes()).substr(-2) +
+			':' +
+			('0' + d.getSeconds()).substr(-2) +
+			'.' +
+			('00' + d.getMilliseconds()).substr(-3)
+		);
+	}
+
+	/**
+	 * Returns the current local time, without time zone.
+	 * @returns string as hh:mm:ss.mmm, as JavaScript has no type for a time without a date
+	 */
+	stdfn.LOCALTIME = function () {
+		return timeAsString(new Date());
+	};
+
+	/**
+	 * Returns the current local time with the offset of the time zone.
+	 * @returns string as hh:mm:ss.mmm+hh:mm
+	 */
+	stdfn.CURRENT_TIME = function () {
+		var d = new Date();
+		var offset = -d.getTimezoneOffset();
+		var minutes = Math.abs(offset);
+		return (
+			timeAsString(d) +
+			(offset < 0 ? '-' : '+') +
+			('0' + Math.floor(minutes / 60)).substr(-2) +
+			':' +
+			('0' + (minutes % 60)).substr(-2)
+		);
+	};
 
 	/**
 	 * Returns the current date, without time component.

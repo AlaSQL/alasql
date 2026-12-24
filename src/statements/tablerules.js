@@ -101,14 +101,16 @@ export function compileTableRules(table, alasql, internal) {
 		else table.checks.push(buildForeignKey(entry, schema.tableid, internal));
 	}
 
+	const valueJS = expression =>
+		internal.bind.withDatetimes(expression, schema.columns).toJS('r', '');
 	if (schema.defaults && once(schema.defaults)) {
 		table.defaultfns = schema.defaults
-			.map(d => JSON.stringify('' + d.columnid) + ':' + d.expression.toJS('r', ''))
+			.map(d => JSON.stringify('' + d.columnid) + ':' + valueJS(d.expression))
 			.join(',');
 	}
 	if (schema.onupdate && once(schema.onupdate)) {
 		table.onupdatefns = schema.onupdate
-			.map(u => `r[${JSON.stringify(u.columnid)}]=` + u.expression.toJS('r', ''))
+			.map(u => `r[${JSON.stringify(u.columnid)}]=` + valueJS(u.expression))
 			.join(';');
 	}
 }

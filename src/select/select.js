@@ -562,7 +562,10 @@ export default function install(alasql, internal) {
 
 			// Compile each subquery once. A subquery compiles the subqueries written in it, as
 			// each SELECT has its own list from parsing on (#2666).
+			const scope = internal.bind.current();
+			scope.inExpression = true;
 			query.queriesfn = internal.compileSubqueries(this.queries, query.database.databaseid, true);
+			scope.inExpression = false;
 		}
 	};
 

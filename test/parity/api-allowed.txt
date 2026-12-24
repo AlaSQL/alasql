@@ -7,3 +7,6 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.stdfn.CURRENT_TIME # the SQL datetime value (#2819)
+alasql.stdfn.LOCALTIME # the SQL datetime value (#2819)
+alasql.stdfn.LOCALTIMESTAMP # the SQL datetime value, the same function as CURRENT_TIMESTAMP (#2819)
