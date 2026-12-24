@@ -331,6 +331,13 @@ export default function install(alasql, internal) {
 		// A name that this SELECT resolves to one source, or to sources asked per row, is read
 		// as the binding says. Every rule is about a name that is unresolved, ambiguous or outer.
 		if (ref.scope === 0 && ref.ambiguous === undefined) return ref;
+		// A SELECT without FROM adds no names, so its names are read as in the SELECT around it (#2857)
+		if (!sc.sources.length && sc.outer) {
+			if (ref.scope === undefined) return read(ref, sc.outer, place, col);
+			sc.correlated = true;
+			const around = read({...ref, scope: ref.scope - 1}, sc.outer, place, col);
+			return around.scope === undefined ? around : {...around, scope: around.scope + 1};
+		}
 		place = place || 'row';
 		const names = places[place];
 		let res = ref;
