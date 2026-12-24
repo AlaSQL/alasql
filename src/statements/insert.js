@@ -321,7 +321,6 @@ export default function install(alasql, internal) {
 				var insertfn = function (db, params, alasql, res) {
 					var written = writeRows(db.tables[tableid], 'insert', res, {
 						output: !!self.output,
-						countSkipped: true,
 						// If insert() function exists (issue #92)
 						insert:
 							!!db.tables[tableid].insert &&

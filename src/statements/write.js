@@ -63,9 +63,8 @@ function insertRows(table, rows, ctx) {
 		if (ctx.fill) r = ctx.fill(r);
 		// 4.x: ctx.insert finds the table again for each row, so a trigger that drops or replaces
 		// the table changes where the next rows go (#3307).
-		// 4.x: a row that a BEFORE or INSTEAD OF trigger stops is counted (#3309), and INSERT SELECT
-		// counts and outputs the rows that IGNORE skips too (#3308)
-		if (ctx.insert(r) === false && !ctx.countSkipped) continue;
+		// A row that IGNORE skips, or that a BEFORE or INSTEAD OF trigger stops, is not counted
+		if (ctx.insert(r) === false) continue;
 		count++;
 		if (output) output.push({inserted: r});
 	}
@@ -79,11 +78,14 @@ function updateRows(table, where, ctx) {
 		if (!where || where(table.data[i])) {
 			const deleted = output ? cloneDeep(table.data[i]) : null;
 
-			if (table.update) table.update(ctx.assign, i, ctx.params);
-			else ctx.assign(table.data[i]);
+			if (table.update) {
+				// A row that a BEFORE or INSTEAD OF trigger kept as it was is not counted
+				if (table.update(ctx.assign, i, ctx.params) === false) continue;
+			} else {
+				ctx.assign(table.data[i]);
+			}
 
 			if (output) output.push({inserted: cloneDeep(table.data[i]), deleted});
-			// 4.x: a row that a BEFORE or INSTEAD OF trigger kept as it was is counted too (#3309)
 			count++;
 		}
 	}
@@ -139,8 +141,8 @@ function deleteEveryRow(table, ctx) {
 	made call them. Each runs with the table as this, and gets the home of the table.
 */
 
-// One row of INSERT. Gives false when IGNORE skips the row. 4.x: alasql.inserted keeps the
-// row when a BEFORE or INSTEAD OF trigger stops it (#3314)
+// One row of INSERT. Gives false when IGNORE skips the row or a BEFORE or INSTEAD OF trigger
+// stops it. 4.x: alasql.inserted keeps the row when such a trigger stops it (#3314)
 export function insertRow(r, orreplace, ignore, home) {
 	var {alasql, databaseid, params} = home;
 	var oldinserted = alasql.inserted;
@@ -163,7 +165,7 @@ export function insertRow(r, orreplace, ignore, home) {
 			}
 		}
 	}
-	if (prevent) return;
+	if (prevent) return false;
 
 	// Trigger prevent functionality
 	var escape = false;
@@ -174,7 +176,7 @@ export function insertRow(r, orreplace, ignore, home) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
 	}
-	if (escape) return;
+	if (escape) return false;
 
 	for (var columnid in table.identities) {
 		var ident = table.identities[columnid];
@@ -259,8 +261,8 @@ export function insertRow(r, orreplace, ignore, home) {
 	alasql.inserted = oldinserted;
 }
 
-// One row of UPDATE: the row at index i becomes a changed copy. Gives false when a BEFORE
-// UPDATE trigger stops it
+// One row of UPDATE: the row at index i becomes a changed copy. Gives false when a BEFORE or
+// INSTEAD OF UPDATE trigger stops it
 export function updateRow(assignfn, i, params, home) {
 	var {alasql, databaseid} = home;
 	var table = this;
@@ -293,7 +295,7 @@ export function updateRow(assignfn, i, params, home) {
 			alasql.executeTrigger(trigger, databaseid, table.data[i], r);
 		}
 	}
-	if (escape) return;
+	if (escape) return false;
 
 	checkRow(table, r, params, alasql);
 
