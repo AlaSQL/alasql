@@ -1,4 +1,4 @@
-import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
+import {hash} from '../utils/helpers.js';
 import {
 	startSchema,
 	addSchemaColumn,
@@ -6,22 +6,9 @@ import {
 	checkOrder,
 	columnPrefixToJS,
 	startKeyIndexes,
-	syncKeyIndexes,
 	rebuildKeyIndexes,
-	checkRow,
-	keyConflict,
-	rowToReplace,
-	indexRow,
-	unindexRow,
-	keysBeforeUpdate,
-	keysAfterUpdate,
-	reindexRow,
 } from './tablerules.js';
-
-const alreadyExists = {
-	pk: 'Cannot insert record, because it already exists in primary key index',
-	uk: 'Cannot insert record, because it already exists in unique index',
-};
+import {insertRow, updateRow, deleteRow} from './write.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -386,171 +373,17 @@ export default function install(alasql, internal) {
 
 		startKeyIndexes(table);
 
+		// The rows of one table, one at a time, through the steps of writeRows.
+		// 4.x: the row triggers run in the database of CREATE TABLE (#3325), and the other indexes
+		// read the params of CREATE TABLE (#3326)
+		const home = {alasql, databaseid, params};
+
 		table.insert = function (r, orreplace, ignore) {
-			var oldinserted = alasql.inserted;
-			alasql.inserted = [r];
-
-			var table = this;
-
-			// orreplace and ignore are mutually exclusive - orreplace takes precedence
-			if (orreplace && ignore) {
-				ignore = false;
-			}
-
-			/*
-		// IDENTINY or AUTO_INCREMENT
-		// if(table.identities && table.identities.length>0) {
-		// 	table.identities.forEach(function(ident){
-		// 		r[ident.columnid] = ident.value;
-		// 	});
-		// }
-*/
-			// Trigger prevent functionality
-			var prevent = false;
-			for (var tr in table.beforeinsert) {
-				var trigger = table.beforeinsert[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (tr in table.insteadofinsert) {
-				escape = true;
-				trigger = table.insteadofinsert[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			if (escape) return;
-
-			//console.log(262,r);
-			//console.log(263,table.identities)
-			for (var columnid in table.identities) {
-				var ident = table.identities[columnid];
-				//			console.log(ident);
-				// Only auto-assign identity value if not explicitly provided or if NULL
-				if (typeof r[columnid] === 'undefined' || r[columnid] === null) {
-					r[columnid] = ident.value;
-				}
-				//			console.log(ident);
-			}
-			//console.log(270,r);
-
-			checkRow(table, r, {}, alasql);
-			syncKeyIndexes(table);
-
-			var toreplace;
-			if (orreplace) {
-				toreplace = rowToReplace(table, r);
-			} else {
-				var conflict = keyConflict(table, r);
-				if (conflict && ignore) {
-					alasql.inserted = oldinserted;
-					return false; // Silently skip insertion and indicate it was skipped
-				}
-				if (conflict) throw new Error(alreadyExists[conflict.kind]);
-			}
-
-			if (toreplace) {
-				// Do UPDATE!!!
-				//			console.log();
-				table.update(
-					function (t) {
-						for (var f in r) setOwn(t, f, r[f]);
-					},
-					table.data.indexOf(toreplace),
-					params
-				);
-			} else {
-				table.data.push(r);
-
-				// Final change before insert
-
-				// Update indices
-
-				for (var columnid in table.identities) {
-					var ident = table.identities[columnid];
-					//			console.log(ident);
-					// Only increment if we used the auto-generated value
-					// If user provided explicit value >= current counter, update counter
-					if (
-						typeof r[columnid] !== 'undefined' &&
-						r[columnid] !== null &&
-						+r[columnid] >= ident.value
-					) {
-						ident.value = +r[columnid] + ident.step;
-					} else {
-						ident.value += ident.step;
-					}
-					//			console.log(ident);
-				}
-
-				indexRow(table, r);
-
-				// Update regular indices (non-unique)
-				if (table.inddefs) {
-					for (var indexid in table.inddefs) {
-						var indexdef = table.inddefs[indexid];
-						var hh = indexdef.hh;
-						if (table.indices[hh]) {
-							var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
-								r,
-								params,
-								alasql
-							);
-							if (!table.indices[hh][addr]) {
-								table.indices[hh][addr] = [];
-							}
-							table.indices[hh][addr].push(r);
-						}
-					}
-				}
-			}
-
-			// Trigger prevent functionality
-			for (var tr in table.afterinsert) {
-				var trigger = table.afterinsert[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			alasql.inserted = oldinserted;
+			return insertRow.call(this, r, orreplace, ignore, home);
 		};
 
 		table.delete = function (index) {
-			var table = this;
-			var r = table.data[index];
-
-			// Prevent trigger
-			var prevent = false;
-			for (var tr in table.beforedelete) {
-				var trigger = table.beforedelete[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return false;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (var tr in table.insteadofdelete) {
-				escape = true;
-				var trigger = table.insteadofdelete[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			if (escape) return;
-
-			syncKeyIndexes(table);
-			unindexRow(table, r);
+			return deleteRow.call(this, index, home);
 		};
 
 		table.deleteall = function () {
@@ -559,52 +392,7 @@ export default function install(alasql, internal) {
 		};
 
 		table.update = function (assignfn, i, params) {
-			var table = this;
-			// TODO: Analyze the speed
-			var r = cloneDeep(this.data[i]);
-
-			syncKeyIndexes(table);
-			var keys = keysBeforeUpdate(table, r, params);
-
-			assignfn(r, params, alasql);
-
-			// Prevent trigger
-			var prevent = false;
-			for (var tr in table.beforeupdate) {
-				var trigger = table.beforeupdate[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, this.data[i], r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return false;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (var tr in table.insteadofupdate) {
-				escape = true;
-				var trigger = table.insteadofupdate[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
-				}
-			}
-			if (escape) return;
-
-			checkRow(table, r, params, alasql);
-
-			if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
-			reindexRow(table, r);
-
-			this.data[i] = r;
-
-			// Trigger prevent functionality
-			for (var tr in table.afterupdate) {
-				var trigger = table.afterupdate[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
-				}
-			}
+			return updateRow.call(this, assignfn, i, params, home);
 		};
 
 		var res;
