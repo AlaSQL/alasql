@@ -16,6 +16,11 @@
 	(owner, has, aliases). It replaced a dictionary of default columns that every SELECT built,
 	and it is passed to every toJS as the third argument, still named defcols there.
 
+	The third part is ORDER BY (#2693). bind.outputs() lists the output columns of a SELECT, and
+	bind.order() says what one ORDER BY item refers to: an output column, a position in a *, or
+	an expression. Plain, grouped and set-operation queries ask the same function, and one
+	helper (src/select/orderby.js) writes the sort keys from its answer.
+
 	The rules of bind.column() are the rules of 4.x where 4.x made a choice:
 	  - a name found in the column definitions of exactly one source is that source's column
 	  - found in two, it is ambiguous (4.x throws)
@@ -404,6 +409,208 @@ export default function install(alasql, internal) {
 		return js;
 	}
 
+	function isStar(node) {
+		return node instanceof alasql.yy.Column && node.columnid === '*';
+	}
+
+	/**
+	 * The sources whose columns a * of the select list copies, in the order it copies them
+	 * @param {object} col The yy.Column of the *, with tableid when it is written as source.*
+	 * @param {object} query The compiled query, after FROM and JOIN are compiled
+	 * @returns {string[]} The aliases
+	 */
+	function starSources(col, query) {
+		if (col.tableid) {
+			// Every source the query calls by that name: tables of one name from different
+			// databases are more than one (#2604)
+			const named = query.columnScope.sources
+				.filter(s => s.name === col.tableid)
+				.map(s => s.alias)
+				.filter((alias, i, list) => list.indexOf(alias) === i);
+			return named.length ? named : [col.tableid];
+		}
+		const aliases = Object.keys(query.aliases);
+		// APPLY sources are not registered in query.aliases, but their columns belong to *.
+		// Each goes right after the source before it, so a later JOIN still wins a shared name.
+		query.sources.forEach(function (source, i) {
+			if (source.applyselect && source.alias && aliases.indexOf(source.alias) === -1) {
+				let at = 0;
+				for (let j = i - 1; j >= 0; j--) {
+					const k = aliases.indexOf(query.sources[j].alias);
+					if (k !== -1) {
+						at = k + 1;
+						break;
+					}
+				}
+				aliases.splice(at, 0, source.alias);
+			}
+		});
+		return aliases;
+	}
+
+	/**
+	 * The output columns of a SELECT, in the order of its select list
+	 * @param {object} select The yy.Select. For a set operation it is the head of the chain, and
+	 *   the list is that of the first SELECT, also when the head reads a part in parentheses
+	 * @param {object} query The compiled query of select, after its select list is compiled
+	 * @returns {object[]} One entry per item of the select list:
+	 *   {name, node}  a column under its output name. name is undefined when the item is in a
+	 *     part in parentheses that does not say which columns its rows have
+	 *   {star: true, tableid, names, complete}  a *. names are the columns that its sources
+	 *     declare, and complete says that every one of its sources declares its columns
+	 *   The list has three fields beside the entries: names, a dictionary of every name above;
+	 *   keys, the keys of an output row in their order when they are known now, else null; and
+	 *   group, the GROUP BY list of a grouped SELECT, else an empty list.
+	 */
+	function outputs(select, query) {
+		const yy = alasql.yy;
+		let first = select;
+		while (first.parenthesised) first = first.from[0];
+		const inner = first !== select;
+		const grouped = !inner && !!(select.group || query.selectGroup.length > 0);
+		// The rows of a part in parentheses have the columns that its own SELECT lists
+		const part = inner && query.sources[0] && query.sources[0].columns;
+		const aligned =
+			part && part.length === first.columns.length && !first.columns.some(isStar) ? part : null;
+		// the columns of each source, as the * of the select list reads them
+		const columnsOf = {};
+		query.sources.forEach(source => (columnsOf[source.alias] = source.columns));
+		const joinstar = alasql.options.joinstar;
+		const names = {};
+		const keys = [];
+		const add = name => {
+			names[name] = true;
+			if (keys.indexOf(name) === -1) keys.push(name);
+		};
+		let known = !inner && !grouped && !query.intoObject;
+		const list = first.columns.map((node, i) => {
+			if (isStar(node)) {
+				const entry = {star: true, tableid: node.tableid, names: [], complete: false};
+				if (inner || grouped || node.func) {
+					known = false;
+					return entry;
+				}
+				entry.complete = true;
+				starSources(node, query).forEach(alias => {
+					const columns = columnsOf[alias];
+					if (!(columns && columns.length > 0)) entry.complete = false;
+					else columns.forEach(c => entry.names.push(c.columnid));
+				});
+				entry.names.forEach(add);
+				// * without a source name puts the columns under other keys with these options
+				if (!entry.complete || (!node.tableid && (joinstar == 'json' || joinstar == 'underscore')))
+					known = false;
+				return entry;
+			}
+			let name;
+			if (inner) name = aligned ? aligned[i].columnid : undefined;
+			else if (grouped) name = node.as || (node instanceof yy.Column ? node.columnid : node.nick);
+			else name = node.as || node.columnid || node.toString();
+			if (name !== undefined) add(name);
+			return {name, node};
+		});
+		list.names = names;
+		// A key that is a whole number comes before the other keys of a row, whatever the list says
+		list.keys = known && !keys.some(name => String(name >>> 0) === String(name)) ? keys : null;
+		list.group = grouped && select.group ? select.group : [];
+		return list;
+	}
+
+	// How GROUP BY and the select list of a grouped query tell two columns apart
+	function groupKey(col) {
+		return (col.tableid || '') + '\t' + col.columnid;
+	}
+
+	// A plain query. A name of an output column is that column, also when it is written as
+	// source.column. So is a parameter, by the value the statement is compiled with (#3260).
+	function orderPlain(node, outs, params) {
+		const yy = alasql.yy;
+		if (node instanceof yy.Column && outs.names[node.columnid]) {
+			return {output: node.columnid};
+		}
+		if (node instanceof yy.ParamValue && params && outs.names[params[node.param]]) {
+			return {output: params[node.param]};
+		}
+		return {expression: node};
+	}
+
+	// A set operation. Its rows have no source, so every name is a key of the output row.
+	function orderSet(node) {
+		if (node instanceof alasql.yy.Column) {
+			return {output: node.columnid};
+		}
+		return {expression: node};
+	}
+
+	// A grouped query. A grouped column of the select list is read under the name it has there,
+	// the one without an alias first. Any other name of the select list is that output column.
+	// A grouped column that the select list does not have is read from the group.
+	function orderGrouped(node, outs) {
+		const yy = alasql.yy;
+		if (!(node instanceof yy.Column)) return {expression: node};
+
+		const key = groupKey(node);
+		const grouped = outs.group
+			.filter(gp => gp && gp.columnid !== undefined && groupKey(gp) === key)
+			.pop();
+		const listed = outs.filter(
+			entry => !entry.star && entry.node instanceof yy.Column && groupKey(entry.node) === key
+		);
+		const projected = grouped && (listed.find(entry => !entry.node.as) || listed[0]);
+
+		if (projected) return {output: projected.node.as || projected.node.columnid};
+		if (outs.names[node.columnid]) return {output: node.columnid};
+		if (grouped) return {expression: grouped, group: grouped.nick};
+		return {expression: node};
+	}
+
+	/**
+	 * What an ORDER BY item refers to. These are the rules of 4.x, in the order 4.x applies them.
+	 * @param {object} item The yy.OrderExpression
+	 * @param {object[]} outs The output columns, from outputs()
+	 * @param {string} place 'plain', 'grouped' or 'set' (UNION, EXCEPT, INTERSECT)
+	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
+	 *   resolves a parameter. In the other two places it has no effect (#3260)
+	 * @returns {object} One of
+	 *   {output: name}      the output column of that name
+	 *   {star: position}    the key at that position of an output row, counted from 0, for a
+	 *     number that points into a *
+	 *   {expression: node}  an expression: over the source row in a plain query, over the group
+	 *     in a grouped query, over the output row in a set operation. With group: nick, it is a
+	 *     grouped column that the select list does not have, read from the group under that nick
+	 */
+	function order(item, outs, place, params) {
+		const yy = alasql.yy;
+		let node = item.expression;
+
+		if (node instanceof yy.NumValue) {
+			const n = node.value;
+			if (n < 1) {
+				throw new Error(`Invalid column number ${n}. Column numbers must be at least 1.`);
+			}
+			// The number of columns of a lone * is not known before the query runs
+			if (outs.length === 1 && outs[0].star) return {star: n - 1};
+			if (n > outs.length) {
+				throw new Error(
+					`You are trying to order by column number ${n} but you have only selected ${outs.length} columns.`
+				);
+			}
+			const entry = outs[n - 1];
+			if (entry.star) return {star: n - 1};
+			if (place === 'set') return entry.name !== undefined ? {output: entry.name} : {star: n - 1};
+			// In a plain and in a grouped query a number is the expression at that position of
+			// the select list, resolved like an item that is written out (#3261)
+			node = entry.node;
+		} else if (node instanceof yy.StringValue) {
+			// A quoted string is a name
+			node = new yy.Column({columnid: node.value});
+		}
+
+		if (place === 'set') return orderSet(node);
+		if (place === 'grouped') return orderGrouped(node, outs);
+		return orderPlain(node, outs, params);
+	}
+
 	internal.bind = {
 		table,
 		scope,
@@ -411,6 +618,9 @@ export default function install(alasql, internal) {
 		read,
 		write,
 		anyJS,
+		starSources,
+		outputs,
+		order,
 		named,
 		owner,
 		has,

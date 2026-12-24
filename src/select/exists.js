@@ -22,7 +22,7 @@ export default function install(alasql, internal) {
 		}
 
 		toJS(context, tableid, defcols) {
-			const outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
+			const outerContext = context === 'g' ? 'g.row' : context;
 			return `this.queriesfn[${this.value.queriesidx}].get(this.ctx, ${outerContext})`;
 		}
 	};

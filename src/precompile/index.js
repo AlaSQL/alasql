@@ -23,7 +23,11 @@ export function compileToJS(sql, databaseid) {
 	const selectfnStr = query.selectfn ? query.selectfn.toString() : 'null';
 	const wherefnStr = query.wherefn ? query.wherefn.toString() : 'null';
 	const orderfnStr = query.orderfn ? query.orderfn.toString() : 'null';
-	const orderkeysfnStr = query.orderkeysfn ? query.orderkeysfn.toString() : 'null';
+	// A grouped query is not grouped here: its rows are the source rows, and its key function
+	// reads the source row where it would read the group
+	const orderkeysfn =
+		query.group && query.group.orderkeysOfRow ? query.group.orderkeysOfRow() : query.orderkeysfn;
+	const orderkeysfnStr = orderkeysfn ? orderkeysfn.toString() : 'null';
 
 	// Extract source information for data fetching
 	const sources = query.sources || [];
@@ -42,6 +46,8 @@ export function compileToJS(sql, databaseid) {
 		const orderfn = ${orderfnStr};
 		const orderkeysfn = ${orderkeysfnStr};
 		const orderkeys = orderkeysfn ? [] : undefined;
+		// The key function keeps the keys of the first row of the run here, for ORDER BY 1 with *
+		const run = {};
 		const removeKeys = ${JSON.stringify(query.removeKeys || [])};
 		const distinct = ${JSON.stringify(query.distinct)};
 		const fixedLimit = ${JSON.stringify(query.limit)};
@@ -74,7 +80,7 @@ export function compileToJS(sql, databaseid) {
 			if (!wherefn || wherefn(p, params, alasql)) {
 				const row = selectfn ? selectfn(p, params, alasql) : data[i];
 				result.push(row);
-				if (orderkeysfn) orderkeys.push(orderkeysfn(p, row, params, alasql));
+				if (orderkeysfn) orderkeys.push(orderkeysfn.call(run, p, row, params, alasql));
 			}
 		}
 		

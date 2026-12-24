@@ -58,6 +58,25 @@ function sameValue(a, b) {
 	return keys.every(key => sameValue(a[key], b[key]));
 }
 
+/** The value of a slot with fn applied to every node in it. The same value when no node changed */
+function rewriteValue(value, fn) {
+	if (value === null || typeof value !== 'object') return value;
+	if (value instanceof Node) return value.rewrite(fn);
+	if (!Array.isArray(value) && !isPlain(value)) return value;
+	var copy = value;
+	for (var key of Object.keys(value)) {
+		var item = rewriteValue(value[key], fn);
+		if (item === value[key]) continue;
+		if (copy === value) {
+			copy = Array.isArray(value)
+				? value.slice()
+				: Object.assign(Object.create(Object.getPrototypeOf(value)), value);
+		}
+		copy[key] = item;
+	}
+	return copy;
+}
+
 /** Are two fields the same? A flag set to false is the same as a flag that is left out */
 function sameField(a, b) {
 	return sameValue(a === false ? undefined : a, b === false ? undefined : b);
@@ -98,6 +117,26 @@ export class Node {
 	walk(fn, slot, parent) {
 		if (fn(this, slot, parent) === false) return;
 		this.eachChild((child, childSlot) => child.walk(fn, childSlot, this));
+	}
+
+	/**
+		This tree with some of its nodes replaced, parents first. The tree itself is not changed.
+		A node above a replaced one is a copy that lies over the original (Object.create), so it
+		is of the same class and has every field and method of the original.
+		@param {function} fn Called with (node). Returns the node to put in its place, or undefined to go on below it
+	*/
+	rewrite(fn) {
+		var put = fn(this);
+		if (put !== undefined) return put;
+		var copy = this;
+		var slots = this.constructor.children;
+		for (var i = 0; i < slots.length; i++) {
+			var value = rewriteValue(this[slots[i]], fn);
+			if (value === this[slots[i]]) continue;
+			if (copy === this) copy = Object.create(this);
+			copy[slots[i]] = value;
+		}
+		return copy;
 	}
 
 	/**
