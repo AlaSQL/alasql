@@ -1,4 +1,4 @@
-import {addSchemaColumn, schemaColumn} from './tablerules.js';
+import {addSchemaColumn, schemaColumn, setColumnDefault} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -107,18 +107,28 @@ export default function install(alasql, internal) {
 				);
 			}
 
+			var notnull = this.modifycolumn.notnull;
+			if (notnull && table.data.some(row => typeof row[columnid] === 'undefined')) {
+				throw new Error(
+					`Cannot modify column "${columnid}" to NOT NULL because table "${tableid}" has rows without a value in it`
+				);
+			}
+
+			// As in MySQL, the new definition replaces NOT NULL and DEFAULT, also when it has none
 			var col = table.xcolumns[columnid];
 			col.dbtypeid = this.modifycolumn.dbtypeid;
 			col.dbsize = this.modifycolumn.dbsize;
 			col.dbprecision = this.modifycolumn.dbprecision;
 			col.dbenum = this.modifycolumn.dbenum;
-			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, #3291)
+			col.notnull = notnull;
 			var entry = schemaColumn(col);
 			if (entry) {
 				entry.dbtypeid = col.dbtypeid;
 				entry.dbsize = col.dbsize;
 				entry.dbprecision = col.dbprecision;
+				entry.notnull = notnull;
 			}
+			setColumnDefault(table, columnid, this.modifycolumn.default, alasql, internal);
 
 			return 1;
 		}

@@ -245,7 +245,7 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 							dbtypeid: 'STRING',
 							dbsize: undefined,
 							dbprecision: undefined,
-							notnull: undefined,
+							notnull: true,
 						},
 						{
 							columnid: 'd',
@@ -259,7 +259,7 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 					uniques: [],
 					foreignKeys: [],
 					checks: [],
-					defaults: [{columnid: 'b', expression: '1'}],
+					defaults: [],
 					onupdate: [],
 					identity: [],
 					triggers: [],
