@@ -25,4 +25,17 @@ describe(`Test ${testId} - VAR, VARP, STDEV and STDEVP keep the digits of large 
 		const res = alasql(sql, [data]);
 		assert.ok(Math.abs(res[0].s - 0.1) < 1e-8, String(res[0].s));
 	});
+
+	it('D) BigInt values, one and several in a group', function () {
+		const data = [
+			{g: 1, x: 5n},
+			{g: 2, x: 1n},
+			{g: 2, x: 3n},
+		];
+		const res = alasql(sql.replace('SELECT', 'SELECT g,') + ' GROUP BY g', [data]);
+		assert.deepStrictEqual(res, [
+			{g: 1, v: 0, s: 0, vp: 0, sp: 0},
+			{g: 2, v: 2, s: Math.SQRT2, vp: 1, sp: 1},
+		]);
+	});
 });

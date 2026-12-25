@@ -512,15 +512,15 @@ export default function install(alasql, internal) {
 	alasql.aggr.VAR = function (v, s, stage) {
 		if (stage === 1) {
 			// Initialise count, mean, and sum of squared deviations from the mean
-			return v === null ? {count: 0, mean: 0, dev: 0} : {count: 1, mean: +v, dev: 0};
+			return v === null ? {count: 0, mean: 0, dev: 0} : {count: 1, mean: Number(v), dev: 0};
 		} else if (stage === 2) {
 			// Update them by Welford's method. A sum of squares would lose the digits of the
 			// variance when the values are large compared with their spread, as timestamps are
 			if (v !== null) {
 				s.count++;
-				const delta = v - s.mean;
+				const delta = Number(v) - s.mean;
 				s.mean += delta / s.count;
-				s.dev += delta * (v - s.mean);
+				s.dev += delta * (Number(v) - s.mean);
 			}
 			return s;
 		} else {
@@ -548,13 +548,13 @@ export default function install(alasql, internal) {
 	alasql.aggr.VARP = function (value, accumulator, stage) {
 		if (stage === 1) {
 			// Initialise count, mean, and sum of squared deviations from the mean
-			return {count: 1, mean: +value, dev: 0};
+			return {count: 1, mean: Number(value), dev: 0};
 		} else if (stage === 2) {
 			// Update them by Welford's method, as VAR does
 			accumulator.count++;
-			const delta = value - accumulator.mean;
+			const delta = Number(value) - accumulator.mean;
 			accumulator.mean += delta / accumulator.count;
-			accumulator.dev += delta * (value - accumulator.mean);
+			accumulator.dev += delta * (Number(value) - accumulator.mean);
 			return accumulator;
 		} else {
 			return accumulator.count > 0 ? accumulator.dev / accumulator.count : 0;
