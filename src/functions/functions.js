@@ -511,25 +511,21 @@ export default function install(alasql, internal) {
 	// Standard deviation
 	alasql.aggr.VAR = function (v, s, stage) {
 		if (stage === 1) {
-			// Initialise sum, sum of squares, and count
-			return v === null ? {sum: 0, sumSq: 0, count: 0} : {sum: v, sumSq: v * v, count: 1};
+			// Initialise count, mean, and sum of squared deviations from the mean
+			return v === null ? {count: 0, mean: 0, dev: 0} : {count: 1, mean: Number(v), dev: 0};
 		} else if (stage === 2) {
-			// Update sum, sum of squares, and count
+			// Update them by Welford's method. A sum of squares would lose the digits of the
+			// variance when the values are large compared with their spread, as timestamps are
 			if (v !== null) {
-				s.sum += v;
-				s.sumSq += v * v;
 				s.count++;
+				const delta = Number(v) - s.mean;
+				s.mean += delta / s.count;
+				s.dev += delta * (Number(v) - s.mean);
 			}
 			return s;
 		} else {
-			// Calculate variance using the formula: variance = (sumSq - (sum^2 / count)) / (count - 1)
-			// This avoids the need to store and iterate over all values
-			if (s.count > 1) {
-				return (s.sumSq - (s.sum * s.sum) / s.count) / (s.count - 1);
-			} else {
-				// Handling for cases with less than 2 values (variance is undefined or zero)
-				return 0;
-			}
+			// Handling for cases with less than 2 values (variance is undefined or zero)
+			return s.count > 1 ? s.dev / (s.count - 1) : 0;
 		}
 	};
 
@@ -551,23 +547,18 @@ export default function install(alasql, internal) {
 
 	alasql.aggr.VARP = function (value, accumulator, stage) {
 		if (stage === 1) {
-			// Initialise accumulator with count, sum, and sum of squares
-			return {count: 1, sum: value, sumSq: value * value};
+			// Initialise count, mean, and sum of squared deviations from the mean
+			// 0 * value keeps the result undefined for a single value that is not a finite number
+			return {count: 1, mean: Number(value), dev: 0 * Number(value)};
 		} else if (stage === 2) {
-			// Update accumulator
+			// Update them by Welford's method, as VAR does
 			accumulator.count++;
-			accumulator.sum += value;
-			accumulator.sumSq += value * value;
+			const delta = Number(value) - accumulator.mean;
+			accumulator.mean += delta / accumulator.count;
+			accumulator.dev += delta * (Number(value) - accumulator.mean);
 			return accumulator;
 		} else {
-			// Final stage: Calculate variance
-			if (accumulator.count > 0) {
-				const mean = accumulator.sum / accumulator.count;
-				const variance = accumulator.sumSq / accumulator.count - mean * mean;
-				return variance;
-			} else {
-				return 0; // Return 0 variance if no values were aggregated
-			}
+			return accumulator.count > 0 ? accumulator.dev / accumulator.count : 0;
 		}
 	};
 
