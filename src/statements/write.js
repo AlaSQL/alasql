@@ -61,8 +61,6 @@ function insertRows(table, rows, ctx) {
 	let count = 0;
 	for (let r of rows) {
 		if (ctx.fill) r = ctx.fill(r);
-		// 4.x: ctx.insert finds the table again for each row, so a trigger that drops or replaces
-		// the table changes where the next rows go (#3307).
 		// 4.x: a row that a BEFORE or INSTEAD OF trigger stops is counted (#3309), and INSERT SELECT
 		// counts and outputs the rows that IGNORE skips too (#3308)
 		if (ctx.insert(r) === false && !ctx.countSkipped) continue;

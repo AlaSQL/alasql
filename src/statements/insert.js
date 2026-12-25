@@ -267,6 +267,7 @@ export default function install(alasql, internal) {
 			var returnsid = !!(db.tables[tableid].isclass && hasinsert);
 
 			var insertfn = function (db, params, alasql) {
+				var target = db.tables[tableid];
 				var rows = rowsfn.call(this, db, params, alasql);
 				var a;
 				if (returnsid) {
@@ -274,19 +275,12 @@ export default function install(alasql, internal) {
 						for (a of all) yield a;
 					})(rows);
 				}
-				// 4.x: without an insert every row is built before the table is found
-				if (!hasinsert) rows = Array.from(rows);
-				var written = writeRows(alasql.databases[databaseid].tables[tableid], 'insert', rows, {
+				var written = writeRows(target, 'insert', rows, {
 					output: !!self.output,
-					// 4.x: the table is found again for each row (#3307)
 					insert:
 						hasinsert &&
 						function (r) {
-							return alasql.databases[databaseid].tables[tableid].insert(
-								r,
-								!!self.orreplace,
-								!!self.ignore
-							);
+							return target.insert(r, !!self.orreplace, !!self.ignore);
 						},
 				});
 				if (self.output) return outputRows(self.output, written.output);
@@ -319,14 +313,15 @@ export default function install(alasql, internal) {
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
 				var insertfn = function (db, params, alasql, res) {
-					var written = writeRows(db.tables[tableid], 'insert', res, {
+					var target = db.tables[tableid];
+					var written = writeRows(target, 'insert', res, {
 						output: !!self.output,
 						countSkipped: true,
 						// If insert() function exists (issue #92)
 						insert:
-							!!db.tables[tableid].insert &&
+							!!target.insert &&
 							function (r) {
-								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+								return target.insert(r, self.orreplace, self.ignore);
 							},
 						fill: function (row) {
 							var r = cloneDeep(row);
