@@ -38,4 +38,11 @@ describe(`Test ${testId} - VAR, VARP, STDEV and STDEVP keep the digits of large 
 			{g: 2, v: 2, s: Math.SQRT2, vp: 1, sp: 1},
 		]);
 	});
+
+	it('E) VARP and STDEVP of a single value that is not a finite number', function () {
+		for (const row of [{}, {x: 'a'}, {x: Infinity}]) {
+			const res = alasql('SELECT VARP(x) AS vp, STDEVP(x) AS sp FROM ?', [[row]]);
+			assert.deepStrictEqual(res, [{vp: undefined, sp: undefined}]);
+		}
+	});
 });

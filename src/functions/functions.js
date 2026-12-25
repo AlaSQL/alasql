@@ -548,7 +548,8 @@ export default function install(alasql, internal) {
 	alasql.aggr.VARP = function (value, accumulator, stage) {
 		if (stage === 1) {
 			// Initialise count, mean, and sum of squared deviations from the mean
-			return {count: 1, mean: Number(value), dev: 0};
+			// 0 * value keeps the result undefined for a single value that is not a finite number
+			return {count: 1, mean: Number(value), dev: 0 * Number(value)};
 		} else if (stage === 2) {
 			// Update them by Welford's method, as VAR does
 			accumulator.count++;
