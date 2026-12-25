@@ -35,7 +35,7 @@ export default function install(alasql, internal) {
 		rollback() {
 			if (!this.committed) {
 				alasql.databases[this.databaseid] = JSON.parse(this.bank);
-				schemaChanged();
+				schemaChanged(alasql.databases[this.databaseid]);
 				// alasql.databases[this.databaseid].tables = this.bank;
 				// alasql.databases[this.databaseid].dbversion = this.dbversion;
 				delete this.bank;

@@ -45,7 +45,8 @@ export default function install(alasql) {
 		// Step 1
 		self.databaseid = databaseid;
 		alasql.databases[databaseid] = self;
-		self.dbversion = 0;
+		// alasql.Database(databaseid) without new empties the database that is there: a new version
+		self.dbversion = self.dbversion === undefined ? 0 : self.dbversion + 1;
 
 		//Steps 2-5
 		self.tables = {};
