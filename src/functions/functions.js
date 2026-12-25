@@ -169,7 +169,7 @@ export default function install(alasql, internal) {
 		}
 	};
 	stdlib.IFNULL = function (a, b) {
-		return `((typeof ${a} === "undefined" || ${a} === null) ? ${b} : ${a})`;
+		return `((${a}) ?? (${b}))`;
 	};
 	stdlib.INSTR = function (s, p) {
 		return `((${s}).indexOf(${p}) + 1)`;
