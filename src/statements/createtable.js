@@ -374,9 +374,9 @@ export default function install(alasql, internal) {
 		startKeyIndexes(table);
 
 		// The rows of one table, one at a time, through the steps of writeRows.
-		// 4.x: the row triggers run in the database of CREATE TABLE (#3325), and the other indexes
-		// read the params of CREATE TABLE (#3326)
-		const home = {alasql, databaseid, params};
+		// The row triggers run in the database of the table.
+		// 4.x: the other indexes read the params of CREATE TABLE (#3326)
+		const home = {alasql, databaseid: ref.databaseid, params};
 
 		table.insert = function (r, orreplace, ignore) {
 			return insertRow.call(this, r, orreplace, ignore, home);
