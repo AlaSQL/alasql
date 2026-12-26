@@ -441,41 +441,42 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('K) ALTER TABLE DROP COLUMN keeps the rules of the column (4.x)', function () {
+	it('K) ALTER TABLE DROP COLUMN refuses a key, and drops the other rules of the column', function () {
 		check([
-			['CREATE TABLE k1 (id INT PRIMARY KEY, v INT UNIQUE NOT NULL CHECK (v > 0) DEFAULT 2)', 1],
-			['INSERT INTO k1 VALUES (1, 1)', 1],
+			[
+				'CREATE TABLE k1 (id INT PRIMARY KEY, u INT UNIQUE, v INT NOT NULL CHECK (v > 0) DEFAULT 2)',
+				1,
+			],
+			['INSERT INTO k1 VALUES (1, 1, 1)', 1],
+			[
+				'ALTER TABLE k1 DROP COLUMN u',
+				'ERR Cannot drop column "u" because a UNIQUE key of the table "k1" uses it',
+			],
 			['ALTER TABLE k1 DROP COLUMN v', 1],
 			[
 				t => rules(t.k1),
 				{
 					pk: 'r["id"]',
-					uk: ['r["v"]'],
-					checks: [[undefined, undefined]],
-					defaultfns: '"v":2',
+					uk: ['r["u"]'],
+					checks: [],
+					defaultfns: '',
 					onupdatefns: '',
 					identities: {},
 				},
 			],
+			[t => t.k1.columns.map(col => col.columnid), ['id', 'u']],
+			['INSERT INTO k1 (id, u) VALUES (2, 2)', 1],
 			[
-				t => t.k1.columns,
-				[
-					{
-						columnid: 'id',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						notnull: undefined,
-						identity: undefined,
-					},
-				],
-			],
-			['INSERT INTO k1 (id) VALUES (2)', 1],
-			[
-				'INSERT INTO k1 (id) VALUES (3)',
+				'INSERT INTO k1 (id, u) VALUES (3, 2)',
 				'ERR Cannot insert record, because it already exists in unique index',
 			],
-			['SELECT * FROM k1 ORDER BY id', [{id: 1}, {id: 2}]],
+			[
+				'SELECT * FROM k1 ORDER BY id',
+				[
+					{id: 1, u: 1},
+					{id: 2, u: 2},
+				],
+			],
 		]);
 	});
 

@@ -306,7 +306,7 @@ export default function install(alasql, internal) {
 					})
 					.join("+'`'+");
 				var hh = hash(rightfns);
-				table.inddefs[con.indexid] = {rightfns: rightfns, hh: hh};
+				table.inddefs[con.indexid] = {rightfns: rightfns, hh: hh, columns: con.columns};
 				table.indices[hh] = {};
 				db.indices[con.indexid] = tableid;
 			} else if (con.type === 'FOREIGN KEY') {
