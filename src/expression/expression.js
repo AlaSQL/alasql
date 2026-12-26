@@ -718,6 +718,12 @@ export default function install(alasql, internal) {
 			// case that the binding throws: it must not be able to break a query.
 			toJS(context, tableid, defcols) {
 				const scope = internal.bind.current();
+				// CURRENT_TIME and the like, where no source has a column of that name, or where there
+				// is no row at all, as in INSERT VALUES and SET (#2819)
+				const noRow = !scope && (!context || context === '({})');
+				if ((noRow || (scope && defcols)) && internal.bind.isDatetime(this, scope)) {
+					return internal.bind.datetimeJS(this);
+				}
 				if (scope && defcols) return this.boundJS(context, tableid, defcols, scope);
 				if (!scope) return this.lookupJS(context, tableid, defcols);
 				// The binding is made here too, as in the arguments of a FROM function, so that a
