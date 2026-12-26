@@ -1,4 +1,4 @@
-import {cloneDeep, escapeq, n2u, setOwnJS} from '../utils/helpers.js';
+import {cloneDeep, escapeq, nanToUndefined, setOwnJS} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
 	// For a column of the select list whose code is not written from the binding: what bind.column
@@ -502,7 +502,7 @@ export default function install(alasql, internal) {
 							"'" +
 								escapeq(col.as) +
 								"':" +
-								n2u(col.expression.toJS('p', query.defaultTableid, query.columnScope))
+								nanToUndefined(col.expression.toJS('p', query.defaultTableid, query.columnScope))
 						);
 					} else if (col.aggregatorid === 'COUNT') {
 						ss.push("'" + escapeq(col.as) + "':1");
@@ -522,7 +522,7 @@ export default function install(alasql, internal) {
 				if (arrowPath && arrowPath.length > 1) {
 					// For arrow expressions in INTO OBJECT(), generate nested object assignment
 					// This will be added to sp (post-processing) instead of ss (inline object)
-					var valueJs = n2u(col.toJS('p', query.defaultTableid, query.columnScope));
+					var valueJs = nanToUndefined(col.toJS('p', query.defaultTableid, query.columnScope));
 					// Generate code to create nested structure
 					// e.g., for path ['details', 'stock']: r['details'] = r['details'] || {}; r['details']['stock'] = value;
 					for (var i = 0; i < arrowPath.length - 1; i++) {
@@ -557,7 +557,7 @@ export default function install(alasql, internal) {
 						"'" +
 							escapeq(col.as || col.columnid || col.toString()) +
 							"':" +
-							n2u(col.toJS('p', query.defaultTableid, query.columnScope))
+							nanToUndefined(col.toJS('p', query.defaultTableid, query.columnScope))
 					);
 					//			ss.push('\''+escapeq(col.toString())+'\':'+col.toJS("p",query.defaultTableid));
 					//if(col instanceof yy.Expression) {
@@ -751,9 +751,9 @@ export default function install(alasql, internal) {
 			s += "r['" + (col.as !== undefined ? escapeq(colas) : colas) + "']=";
 			plan.outputs[col.as !== undefined ? colas : group.unescapeq(colas)] = true;
 			if (col instanceof yy.Column) {
-				s += n2u(groupColumnJS(col, query)) + ';';
+				s += nanToUndefined(groupColumnJS(col, query)) + ';';
 			} else {
-				s += n2u(group.rewrite(col, query, 'select').toJS('g', '')) + ';';
+				s += nanToUndefined(group.rewrite(col, query, 'select').toJS('g', '')) + ';';
 			}
 
 			for (var i = 0; i < query.removeKeys.length; i++) {
