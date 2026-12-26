@@ -91,17 +91,19 @@ function updateRows(table, where, ctx) {
 }
 
 // 4.x: a row that a BEFORE DELETE trigger keeps, or that an INSTEAD OF DELETE trigger takes,
-// leaves table.data all the same (#3310). The AFTER DELETE triggers run once every row is gone,
-// with a copy of each row, in the database of the statement, also on a table without a delete
-// function (#3311)
+// leaves table.data all the same (#3310). The AFTER DELETE triggers run after each row, with a
+// copy of it, in the database of the statement, also on a table without a delete function
 function deleteRows(table, where, ctx) {
+	if (Object.values(table.afterdelete || {}).some(Boolean)) {
+		return deleteRowByRow(table, where, ctx);
+	}
+
 	const before = table.data.length;
 	const kept = [];
 	const deleted = [];
-	const keepDeleted = ctx.output || Object.keys(table.afterdelete || {}).length > 0;
 	for (let i = 0, ilen = table.data.length; i < ilen; i++) {
 		if (where(table.data[i])) {
-			if (keepDeleted) deleted.push(cloneDeep(table.data[i]));
+			if (ctx.output) deleted.push(cloneDeep(table.data[i]));
 			if (table.delete) table.delete(i, ctx.params, ctx.alasql);
 		} else {
 			kept.push(table.data[i]);
@@ -109,17 +111,42 @@ function deleteRows(table, where, ctx) {
 	}
 	table.data = kept;
 
-	if (table.afterdelete) {
-		for (const r of deleted) {
-			for (const tr in table.afterdelete) {
-				const trigger = table.afterdelete[tr];
-				if (trigger) ctx.alasql.executeTrigger(trigger, ctx.databaseid, r);
-			}
+	const count = before - table.data.length;
+	return {count, output: ctx.output ? deleted.map(r => ({deleted: r})) : undefined};
+}
+
+// DELETE on a table with AFTER DELETE triggers: each row leaves table.data before its triggers
+// run. WHERE is read for every row first, so it does not see the table partly deleted
+function deleteRowByRow(table, where, ctx) {
+	const matched = [];
+	table.data.forEach(function (row, position) {
+		if (where(row)) matched.push({row, position});
+	});
+
+	// A new array, as DELETE without triggers gives one
+	table.data = table.data.slice();
+
+	const deleted = [];
+	for (const {row, position} of matched) {
+		let i = table.data.indexOf(row);
+		if (i < 0) {
+			// A trigger replaced the row, as UPDATE does, or deleted it
+			i = position - deleted.length;
+			if (!table.data[i] || !where(table.data[i])) continue;
+		}
+
+		const copy = cloneDeep(table.data[i]);
+		if (table.delete) table.delete(i, ctx.params, ctx.alasql);
+		table.data.splice(i, 1);
+		deleted.push(copy);
+
+		for (const tr in table.afterdelete) {
+			const trigger = table.afterdelete[tr];
+			if (trigger) ctx.alasql.executeTrigger(trigger, ctx.databaseid, copy);
 		}
 	}
 
-	const count = before - table.data.length;
-	return {count, output: ctx.output ? deleted.map(r => ({deleted: r})) : undefined};
+	return {count: deleted.length, output: ctx.output ? deleted.map(r => ({deleted: r})) : undefined};
 }
 
 // 4.x: DELETE without WHERE empties the table and its indexes, with no trigger (#3312)
