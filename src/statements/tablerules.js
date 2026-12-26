@@ -113,6 +113,98 @@ export function compileTableRules(table, alasql, internal) {
 	}
 }
 
+/*
+	ALTER TABLE RENAME COLUMN, once the columns and the rows have the new name: the schema names
+	the column as `to`, and the rules that hold compiled code are built again from it. Names and
+	expressions are replaced and not changed, as they belong to the parsed CREATE TABLE, which can
+	run again. A table that a storage engine or ROLLBACK made has its identity counters, but no
+	schema.
+*/
+export function renameRuleColumn(table, from, to, alasql, internal) {
+	const identities = table.identities;
+	if (identities && Object.prototype.hasOwnProperty.call(identities, from)) {
+		identities[to] = identities[from];
+		delete identities[from];
+	}
+
+	const schema = table.schema;
+	if (!schema) return;
+
+	const yy = alasql.yy;
+	const copyWith = (node, change) => Object.assign(Object.create(node), change);
+	const renameIn = expr =>
+		expr.rewrite(function (node) {
+			if (node instanceof yy.Column && node.columnid === from)
+				return copyWith(node, {columnid: to});
+		});
+	// In a key "a" and the prefix a(N) are the column too, see indexColumnToJS
+	const renameInKey = function (item) {
+		const expr = item.expression;
+		if (expr instanceof yy.StringValue && expr.doubleQuoted && expr.value === from) {
+			return copyWith(item, {expression: copyWith(expr, {value: to})});
+		}
+		if (
+			expr instanceof yy.FuncValue &&
+			expr.funcid === from &&
+			expr.args &&
+			expr.args.length === 1 &&
+			expr.args[0] instanceof yy.NumValue
+		) {
+			return copyWith(item, {expression: copyWith(expr, {funcid: to})});
+		}
+		return renameIn(item);
+	};
+
+	const {pk, uniques, checks, foreignKeys, defaults, onupdate, identity} = schema;
+	for (const entry of [pk].concat(uniques, checks, foreignKeys, defaults, onupdate, identity)) {
+		if (!entry) continue;
+		if (entry.columns) entry.columns = renameInList(entry.columns, from, to);
+		if (entry.column === from) entry.column = to;
+		if (entry.columnid === from) entry.columnid = to;
+		if (entry.expression) entry.expression = renameIn(entry.expression);
+		if (entry.expressions) entry.expressions = entry.expressions.map(renameInKey);
+	}
+
+	// The keys of the rows stay the same, so each index moves to its new key as it is
+	const keys = () => (table.pk ? [table.pk] : noKeys).concat(table.uk || noKeys);
+	const indexes = keys().map(key => table.uniqs[key.hh]);
+	keys().forEach(key => delete table.uniqs[key.hh]);
+	if (table.uk) table.uk = [];
+	table.checks = [];
+	for (const entry of [pk, defaults, onupdate].concat(uniques, checks, foreignKeys)) {
+		built.delete(entry);
+	}
+	compileTableRules(table, alasql, internal);
+	keys().forEach((key, i) => (table.uniqs[key.hh] = indexes[i]));
+
+	uniques.forEach(function (entry, i) {
+		const uk = table.uk[i];
+		if (entry.index) table.uniqdefs[entry.name] = {rightfns: uk.onrightfns, hh: uk.hh};
+	});
+}
+
+// ALTER TABLE RENAME COLUMN: the foreign keys of all tables that refer to the column. They read
+// the names from their entry in the schema, so nothing is built again
+export function renameReferencedColumn(databases, databaseid, tableid, from, to) {
+	for (const db of Object.values(databases)) {
+		for (const table of Object.values(db.tables || {})) {
+			if (!table || !table.schema) continue;
+			for (const entry of table.schema.foreignKeys) {
+				if (entry.table.tableid !== tableid || entry.table.databaseid !== databaseid) continue;
+				entry.refColumns = renameInList(entry.refColumns, from, to);
+				for (const columnid of entry.columns) {
+					const fk = table.xcolumns[columnid] && table.xcolumns[columnid].foreignkey;
+					if (fk && fk.tableid === tableid && fk.columnid === from) fk.columnid = to;
+				}
+			}
+		}
+	}
+}
+
+function renameInList(columnids, from, to) {
+	return columnids.map(columnid => (columnid === from ? to : columnid));
+}
+
 // An entry is marked before it is built, so one that threw is not built later either, as in 4.x
 const built = new WeakSet();
 
@@ -197,10 +289,11 @@ function buildCheck(entry) {
 function buildForeignKey(entry, tableid, internal) {
 	const parent = entry.table;
 
+	// The columns are read from the entry for each row, as RENAME COLUMN changes them there
 	if (entry.column !== undefined) {
-		const columnid = entry.columns[0];
-		const fkcolumnid = entry.refColumns[0];
 		const fn = function (r) {
+			const columnid = entry.columns[0];
+			const fkcolumnid = entry.refColumns[0];
 			var rr = {};
 			var val = r[columnid];
 			// Only check foreign key if value is not null, undefined, or NaN

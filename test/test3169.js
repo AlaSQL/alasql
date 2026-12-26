@@ -406,7 +406,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('J) ALTER TABLE RENAME COLUMN keeps the old name in the rules (4.x)', function () {
+	it('J) ALTER TABLE RENAME COLUMN renames the column in the rules (#3292)', function () {
 		check([
 			[
 				'CREATE TABLE j1 (a INT PRIMARY KEY, b INT UNIQUE DEFAULT 3 CHECK (b > 0) ON UPDATE 4, c INT IDENTITY(1,1))',
@@ -419,23 +419,20 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 			[
 				t => rules(t.j1),
 				{
-					pk: 'r["a"]',
-					uk: ['r["b"]'],
+					pk: 'r["x"]',
+					uk: ['r["y"]'],
 					checks: [[undefined, undefined]],
-					defaultfns: '"b":3',
-					onupdatefns: 'r["b"]=4',
-					identities: {c: {value: 2, step: 1}},
+					defaultfns: '"y":3',
+					onupdatefns: 'r["y"]=4',
+					identities: {z: {value: 2, step: 1}},
 				},
 			],
 			[t => t.j1.columns.map(col => col.columnid), ['x', 'y', 'z']],
 			[
 				'INSERT INTO j1 (x, y) VALUES (1, 3)',
-				'ERR Cannot insert record, because it already exists in unique index',
+				'ERR Cannot insert record, because it already exists in primary key index',
 			],
-			[
-				'INSERT INTO j1 (x, y) VALUES (2, -1)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
+			['INSERT INTO j1 (x, y) VALUES (2, -1)', 'ERR Violation of CHECK constraint '],
 			['UPDATE j1 SET y = 5 WHERE x = 1', 1],
 			['SELECT * FROM j1 ORDER BY x', [{x: 1, y: 5, z: 1}]],
 		]);
