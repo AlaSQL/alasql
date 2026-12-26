@@ -1,7 +1,10 @@
 // Export: CSV into a string, XLSX into a file
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const file = path.join(os.tmpdir(), `alasql-bench-${process.pid}.xlsx`);
+// The file is about 4 MB and every run has its own name, so it goes when the run ends
+process.on('exit', () => fs.rmSync(file, {force: true}));
 module.exports = {
 	group: 'export',
 	title: 'Export: CSV and XLSX',

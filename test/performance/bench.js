@@ -253,7 +253,13 @@ if (wantDims.length) {
 		}
 	}
 	if (record) {
-		store.recordedWith = `alasql ${alasql.version} (${require('path').resolve(distPath)})`;
+		// expected.json is committed, so it names the build without a path of this machine:
+		// from the root of the repository, or the file name alone for a build outside it
+		const path = require('path');
+		const fromRoot = path.relative(path.join(__dirname, '../..'), path.resolve(distPath));
+		const outside = fromRoot.startsWith('..') || path.isAbsolute(fromRoot);
+		const build = outside ? path.basename(distPath) : fromRoot.split(path.sep).join('/');
+		store.recordedWith = `alasql ${alasql.version} (${build})`;
 		store.digests = Object.fromEntries(Object.entries(store.digests).sort());
 		fs.writeFileSync(expectedFile, JSON.stringify(store, null, '\t') + '\n');
 		console.error(`expected.json: ${Object.keys(store.digests).length} digests`);
