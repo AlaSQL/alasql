@@ -113,6 +113,52 @@ export function compileTableRules(table, alasql, internal) {
 	}
 }
 
+/*
+	ALTER TABLE ADD COLUMN: moves the column and the rules of `added`, a table that holds only the
+	new column, to the table. They are built already, so the rules the table has are not touched.
+	A table that a storage engine or ROLLBACK made has no schema and gets the built rules alone.
+*/
+export function mergeAddedColumn(table, added) {
+	const schema = table.schema;
+	if (schema) {
+		const order = checkOrder(schema);
+		for (const entry of added.schema.checks.concat(added.schema.foreignKeys)) entry.order += order;
+		for (const list of [
+			'columns',
+			'uniques',
+			'foreignKeys',
+			'checks',
+			'defaults',
+			'onupdate',
+			'identity',
+		]) {
+			// A CREATE TABLE that threw half way leaves no list of defaults (#3297)
+			schema[list] = schema[list] || [];
+			schema[list].push(...added.schema[list]);
+		}
+		if (added.schema.pk) schema.pk = added.schema.pk;
+	}
+
+	for (const col of added.columns) {
+		table.columns.push(col);
+		table.xcolumns[col.columnid] = col;
+	}
+	Object.assign(table.identities, added.identities);
+	table.checks.push(...added.checks);
+	table.defaultfns = [table.defaultfns, added.defaultfns].filter(Boolean).join(',');
+	table.onupdatefns = [table.onupdatefns, added.onupdatefns].filter(Boolean).join(';');
+
+	if (added.pk) table.pk = added.pk;
+	if (added.uk) {
+		// DROP COLUMN leaves the key of its column (#3293), and the same column can be added again
+		table.uk = (table.uk || []).filter(uk => !added.uniqs[uk.hh]).concat(added.uk);
+	}
+	// The indexes hold the rows of the table
+	added.data = table.data;
+	rebuildKeyIndexes(added);
+	Object.assign(table.uniqs, added.uniqs);
+}
+
 // An entry is marked before it is built, so one that threw is not built later either, as in 4.x
 const built = new WeakSet();
 

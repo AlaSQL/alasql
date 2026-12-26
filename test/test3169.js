@@ -299,73 +299,52 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('H) ALTER TABLE ADD COLUMN leaves out the rules of the new column (4.x)', function () {
+	it('H) ALTER TABLE ADD COLUMN adds the rules of the new column', function () {
 		check([
 			['CREATE TABLE h1 (id INT PRIMARY KEY)', 1],
 			['INSERT INTO h1 VALUES (1)', 1],
 			['ALTER TABLE h1 ADD COLUMN d INT NOT NULL DEFAULT 5 UNIQUE CHECK (d > 0)', 1],
-			['ALTER TABLE h1 ADD COLUMN e INT PRIMARY KEY', 1],
+			[
+				'ALTER TABLE h1 ADD COLUMN e INT PRIMARY KEY',
+				'ERR Cannot add column "e" because the primary key already exists',
+			],
 			['ALTER TABLE h1 ADD COLUMN f INT IDENTITY(1,1)', 1],
 			['ALTER TABLE h1 ADD COLUMN g INT REFERENCES h1(id)', 1],
 			[
 				t => rules(t.h1),
-				{pk: 'r["id"]', uk: [], checks: [], defaultfns: '', onupdatefns: '', identities: {}},
+				{
+					pk: 'r["id"]',
+					uk: ['r["d"]'],
+					checks: [
+						[undefined, undefined],
+						[undefined, true],
+					],
+					defaultfns: '"d":5',
+					onupdatefns: '',
+					identities: {f: {value: 2, step: 1}},
+				},
 			],
 			[
-				t => t.h1.columns,
+				t => t.h1.columns.map(col => [col.columnid, col.dbtypeid, col.notnull, col.foreignkey]),
 				[
-					{
-						columnid: 'id',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						notnull: undefined,
-						identity: undefined,
-					},
-					{
-						columnid: 'd',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						dbenum: undefined,
-						defaultfns: null,
-					},
-					{
-						columnid: 'e',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						dbenum: undefined,
-						defaultfns: null,
-					},
-					{
-						columnid: 'f',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						dbenum: undefined,
-						defaultfns: null,
-					},
-					{
-						columnid: 'g',
-						dbtypeid: 'INT',
-						dbsize: undefined,
-						dbprecision: undefined,
-						dbenum: undefined,
-						defaultfns: null,
-					},
+					['id', 'INT', undefined, undefined],
+					['d', 'INT', true, undefined],
+					['f', 'INT', undefined, undefined],
+					['g', 'INT', undefined, {tableid: 'h1', columnid: 'id'}],
 				],
 			],
-			['INSERT INTO h1 (id) VALUES (2)', 1],
-			['INSERT INTO h1 VALUES (3, -1, 3, NULL, 9)', 1],
-			['INSERT INTO h1 VALUES (4, -1, 3, NULL, 9)', 1],
+			[
+				'INSERT INTO h1 (id) VALUES (2)',
+				'ERR Cannot insert record, because it already exists in unique index',
+			],
+			['INSERT INTO h1 (id, d) VALUES (3, -1)', 'ERR Violation of CHECK constraint '],
+			['INSERT INTO h1 (id, d, g) VALUES (4, 6, 9)', 'ERR Foreign key "9" not found in table "h1"'],
+			['INSERT INTO h1 (id, d, g) VALUES (5, 6, 1)', 1],
 			[
 				'SELECT * FROM h1 ORDER BY id',
 				[
-					{id: 1, d: undefined, e: undefined, f: undefined, g: undefined},
-					{id: 2, d: undefined, e: undefined, f: undefined, g: undefined},
-					{id: 3, d: -1, e: 3, f: NaN, g: 9},
-					{id: 4, d: -1, e: 3, f: NaN, g: 9},
+					{id: 1, d: 5, f: 1, g: undefined},
+					{id: 5, d: 6, f: 2, g: 1},
 				],
 			],
 		]);
