@@ -855,8 +855,6 @@ export default function install(alasql, internal) {
 		var finish = plan.finish
 			.map(last => last.js + '=$F[' + last.j + '].result(' + last.js + ');')
 			.join('');
-		// 4.x runs the steps once for every grouping set (#3268)
-		finish = finish.repeat(plan.sets.length);
 		plan.finishfn = finish
 			? new Function('g,params,alasql', 'var y,$F=this.fns;' + finish)
 			: undefined;

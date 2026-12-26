@@ -6,9 +6,8 @@ if (typeof exports === 'object') {
 let testId = '2660'; // Use the ID of the issue being fixed by this PR
 
 /*
-	Every expected value in this file was recorded on main before the aggregates got their
-	init, step and result (the commit before the one that added this file). They pin what
-	4.x gives, also where that is not what SQL says.
+	The expected values were recorded on main before the aggregates got their init, step
+	and result. They pin 4.x behavior except for the oneRollup call sequence fixed in #3268.
 */
 describe(`Test ${testId} - every aggregate with init, step and result`, function () {
 	const d1 = new Date(Date.UTC(2020, 0, 1));
@@ -145,7 +144,7 @@ describe(`Test ${testId} - every aggregate with init, step and result`, function
 		oneNoRows: () => called('SELECT VALUE ONE2660(v) FROM ?', []),
 		oneDistinct: () => called('SELECT VALUE ONE2660(DISTINCT v) FROM ?', [5, 5, 6, undefined, 5]),
 		oneGrouped: () => called('SELECT g, ONE2660(v) AS r FROM ? GROUP BY g', [5, 6, 7]),
-		// the last step runs once for every grouping set (#3268)
+		// the last step runs once per group, including the grand total (#3268)
 		oneRollup: () => called('SELECT g, ONE2660(v) AS r FROM ? GROUP BY ROLLUP(g)', [5, 6, 7]),
 		two: () => called('SELECT VALUE TWO2660(v, g) FROM ?', [5, 6, 7]),
 		twoNoRows: () => called('SELECT VALUE TWO2660(v, g) FROM ?', []),
@@ -319,10 +318,7 @@ describe(`Test ${testId} - every aggregate with init, step and result`, function
 				'7# 2# 2',
 				'7# 1# 2',
 				'U 3# 3',
-				'U 3# 3',
 				'U 2# 3',
-				'U 2# 3',
-				'U 1# 3',
 				'U 1# 3',
 			],
 		],
