@@ -136,18 +136,18 @@ describe(`Test ${testId} - modifiers and INTO targets read the finished result`,
 			],
 			[
 				'SELECT id, name INTO CSV() FROM ?',
-				'"\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | no callback | ["kept"] | U | U | [] | []',
-				'"\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | "\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | ["kept"] | U | U | [] | []',
+				'"\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | no callback | ["kept"] | U | U | [] | []',
+				'"\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | "\ufeff\\"id\\";\\"name\\"\\r\\n2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | ["kept"] | U | U | [] | []',
 			],
 			[
 				'SELECT id, name INTO CSV({headers:false}) FROM ?',
-				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | no callback | ["kept"] | U | U | [] | []',
-				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | "2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | no callback | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | "2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | ["kept"] | U | U | [] | []',
 			],
 			[
 				"SELECT id, name INTO CSV({separator:',', quote:''}) FROM src",
-				'"\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,null\\r\\n" | no callback | ["kept"] | U | U | [] | []',
-				'"\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,null\\r\\n" | "\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,null\\r\\n" | ["kept"] | U | U | [] | []',
+				'"\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,\\r\\n" | no callback | ["kept"] | U | U | [] | []',
+				'"\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,\\r\\n" | "\ufeffid,name\\r\\n2,b;c\\r\\n1,a \\"q\\"\\r\\n3,\\r\\n" | ["kept"] | U | U | [] | []',
 			],
 			[
 				'SELECT name, id INTO TXT() FROM ?',
@@ -156,8 +156,8 @@ describe(`Test ${testId} - modifiers and INTO targets read the finished result`,
 			],
 			[
 				'SELECT id, name INTO TAB({headers:false}) FROM ?',
-				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | no callback | ["kept"] | U | U | [] | []',
-				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | "2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\"null\\"\\r\\n" | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | no callback | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | "2;\\"b;c\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\"\\r\\n3;\\r\\n" | ["kept"] | U | U | [] | []',
 			],
 			[
 				'SELECT id INTO CSV() FROM ? WHERE id > 9',
@@ -176,8 +176,8 @@ describe(`Test ${testId} - modifiers and INTO targets read the finished result`,
 			],
 			[
 				'SELECT * INTO CSV({headers:false}) FROM ?',
-				'"2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;\\"null\\";\\"[object Object]\\"\\r\\n" | no callback | ["kept"] | U | U | [] | []',
-				'"2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;\\"null\\";\\"[object Object]\\"\\r\\n" | "2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;\\"null\\";\\"[object Object]\\"\\r\\n" | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;;\\"[object Object]\\"\\r\\n" | no callback | ["kept"] | U | U | [] | []',
+				'"2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;;\\"[object Object]\\"\\r\\n" | "2;\\"b;c\\";\\"[object Object]\\"\\r\\n1;\\"a \\"\\"q\\"\\"\\";\\"[object Object]\\"\\r\\n3;;\\"[object Object]\\"\\r\\n" | ["kept"] | U | U | [] | []',
 			],
 		]);
 	});
