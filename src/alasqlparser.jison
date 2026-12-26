@@ -1892,7 +1892,16 @@ Insert
 	| INSERT Into TargetTable ValuesListsList Select OutputClause
 		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable SET SetColumnsList OutputClause
-		{ $$ = new yy.Insert({into:$3, setcolumns: $5}); yy.extend($$,$6); }
+		{
+			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
+			$$ = new yy.Insert({
+				into: $3,
+				setcolumns: $5,
+				columns: $5.map(function (setcol) { return setcol.column; }),
+				values: [$5.map(function (setcol) { return setcol.expression; })]
+			});
+			yy.extend($$,$6);
+		}
 	;
 
 Values

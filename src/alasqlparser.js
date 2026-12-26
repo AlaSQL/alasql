@@ -1285,7 +1285,16 @@ case 502:
  this.$ = new yy.Insert({into:$$[$0-3], columns: yy.Insert.columnsFromValues($$[$0-2]), select: $$[$0-1]}); yy.extend(this.$,$$[$0]); 
 break;
 case 503:
- this.$ = new yy.Insert({into:$$[$0-3], setcolumns: $$[$0-1]}); yy.extend(this.$,$$[$0]); 
+
+			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
+			this.$ = new yy.Insert({
+				into: $$[$0-3],
+				setcolumns: $$[$0-1],
+				columns: $$[$0-1].map(function (setcol) { return setcol.column; }),
+				values: [$$[$0-1].map(function (setcol) { return setcol.expression; })]
+			});
+			yy.extend(this.$,$$[$0]);
+		
 break;
 case 508:
  this.$ = [$$[$0-1]]; 
