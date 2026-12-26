@@ -325,13 +325,15 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 		]);
 	});
 
-	it('F) A CREATE TABLE that throws keeps the schema of the rules before the error', function () {
+	it('F) A CREATE TABLE that throws leaves no table, so the next one has only its own schema', function () {
 		check([
 			['CREATE TABLE f0 (x INT)', 1],
 			[
 				'CREATE TABLE f1 (a INT PRIMARY KEY DEFAULT 1, b INT CHECK (b > 0), c INT REFERENCES f0, d INT DEFAULT 2)',
 				'ERR FOREIGN KEY allowed only to tables with PRIMARY KEYs',
 			],
+			[t => t.f1, undefined],
+			['CREATE TABLE f1 (a INT PRIMARY KEY, b INT CHECK (b > 0))', 1],
 			[
 				t => schemaOf(t.f1),
 				{
@@ -356,8 +358,8 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 					uniques: [],
 					foreignKeys: [],
 					checks: [{order: 0, name: undefined, expression: 'b > 0', column: 'b'}],
-					defaults: null,
-					onupdate: null,
+					defaults: [],
+					onupdate: [],
 					identity: [],
 					triggers: [],
 				},
