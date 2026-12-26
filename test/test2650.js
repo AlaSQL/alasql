@@ -359,7 +359,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 		]);
 	});
 
-	it('K) A table without rules, from a ? parameter or Transaction.rollback', function () {
+	it('K) A table without rules, from a ? parameter or a database read back from JSON', function () {
 		check([
 			[
 				() => {
@@ -399,7 +399,8 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['INSERT INTO test2650k.k1 VALUES (1, 1)', 1],
 			[
 				() => {
-					new alasql.Transaction('test2650k').rollback();
+					// what Transaction.rollback did before #2625: the database read back from JSON
+					alasql.databases.test2650k = JSON.parse(JSON.stringify(alasql.databases.test2650k));
 					return typeof alasql.databases.test2650k.tables.k1.insert;
 				},
 				'undefined',

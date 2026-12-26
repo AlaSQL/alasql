@@ -1,5 +1,9 @@
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
+
+	// The open transaction of each in-memory database: the rows BEGIN TRANSACTION found.
+	// A storage engine keeps its own.
+	const open = new WeakMap();
 	/*
 //
 // Commit for Alasql.js
@@ -18,9 +22,10 @@ export default function install(alasql) {
 		var res = 1;
 		if (alasql.databases[databaseid].engineid) {
 			return alasql.engines[alasql.databases[alasql.useid].engineid].begin(databaseid, cb);
-		} else {
-			// alasql commit!!!
 		}
+		// A BEGIN inside a transaction starts a new one, and what was written so far stays
+		var db = alasql.databases[databaseid];
+		open.set(db, internal.keepRows(db));
 		if (cb) res = cb(res);
 		return res;
 	};
@@ -36,9 +41,8 @@ export default function install(alasql) {
 		var res = 1;
 		if (alasql.databases[databaseid].engineid) {
 			return alasql.engines[alasql.databases[alasql.useid].engineid].commit(databaseid, cb);
-		} else {
-			// alasql commit!!!
 		}
+		open.delete(alasql.databases[databaseid]);
 		if (cb) res = cb(res);
 		return res;
 	};
@@ -54,8 +58,13 @@ export default function install(alasql) {
 		var res = 1;
 		if (alasql.databases[databaseid].engineid) {
 			return alasql.engines[alasql.databases[databaseid].engineid].rollback(databaseid, cb);
-		} else {
-			// alasql commit!!!
+		}
+		// Without a BEGIN TRANSACTION there is nothing to bring back
+		var db = alasql.databases[databaseid];
+		var kept = open.get(db);
+		if (kept) {
+			open.delete(db);
+			internal.restoreRows(db, kept);
 		}
 		if (cb) res = cb(res);
 		return res;
