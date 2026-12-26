@@ -9,10 +9,18 @@ export function reportError(err, query) {
 	else throw error;
 }
 
-// Turns a source into a function of alasql.from, called as (arg, opts, cb, idx, query). The
-// function carries its source, so functionSource can open it without a callback
+// The source behind each file function of alasql.from, so functionSource can open it without a
+// callback
+const sources = new WeakMap();
+
+export function withSource(source, from) {
+	sources.set(from, source);
+	return from;
+}
+
+// Turns a source into a function of alasql.from, called as (arg, opts, cb, idx, query)
 export function fromSource(source) {
-	const from = function (arg, opts, cb, idx, query) {
+	return withSource(source, function (arg, opts, cb, idx, query) {
 		let rows;
 		const done = r => {
 			rows = cb ? cb(r, idx, query) : r;
@@ -39,8 +47,7 @@ export function fromSource(source) {
 			done(opened);
 		}
 		return rows;
-	};
-	return Object.assign(from, {source});
+	});
 }
 
 // queryfn still uses the callback and its return value. Keep that fifth argument here until
@@ -155,7 +162,7 @@ function functionSource(alasql, item) {
 
 	return (params, async, query, idx, cb) => {
 		// The function can be replaced after the query was compiled, so look it up for each run
-		const source = !cb && alasql.from[name]?.source;
+		const source = !cb && sources.get(alasql.from[name]);
 		if (source) return source.open(read(params, undefined, idx, query), async, query, idx);
 		return byCallback(params, async, query, idx, cb);
 	};

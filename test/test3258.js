@@ -146,35 +146,44 @@ describe('Test 3258 - opening sources in FROM and JOIN', function () {
 		await assert.rejects(open('JSONL(?)', missing, true), {code: 'ENOENT'});
 	});
 
-	it('opens the source that a table function carries, and calls the function in a query', function () {
-		const opened = [];
+	it('opens the source of a file function, and calls the function in a query', async function () {
+		const path = __dirname + '/test1919.jsonl';
+		const original = alasql.from.JSONL;
+		const statement = alasql.compile('SELECT COLUMN r.id FROM JSONL(?) r');
+		const {query} = statement;
+		const open = (params, async) => query.sources[0].open(params, async, query, 0);
+		const expected = [
+			{a: 'foo', b: 5, c: true, d: null},
+			{a: 'bar', b: 8, c: false, d: null},
+		];
+
+		// A callback makes the function read later, so rows at once show that its source was opened
+		assert.deepStrictEqual(open([path], false), expected);
+		const later = open([path], true);
+		assert.ok(later instanceof Promise);
+		assert.deepStrictEqual(await later, expected);
+
+		// The options of the function reach the source
+		const csv = alasql.compile('SELECT * FROM CSV(?, {headers:false}) r').query;
+		assert.deepStrictEqual(csv.sources[0].open(['a,b\n1,2'], false, csv, 0), [
+			{0: 'a', 1: 'b'},
+			{0: 1, 1: 2},
+		]);
+
+		// A function that replaces it is found by the compiled query, and has no source
 		let calls = 0;
-		alasql.from.SOURCE3258 = function (arg, opts, cb, idx, query) {
+		alasql.from.JSONL = function (arg, opts, cb, idx, query) {
 			calls++;
 			return cb([{id: arg}], idx, query);
 		};
-		alasql.from.SOURCE3258.source = {
-			open(args, async, query, idx) {
-				opened.push([args, async, idx]);
-				return rows;
-			},
-		};
 		try {
-			const statement = alasql.compile('SELECT COLUMN id FROM SOURCE3258(?, 10)');
-			const query = statement.query;
-			assert.strictEqual(query.sources[0].open([1], false, query, 0), rows);
-			assert.strictEqual(query.sources[0].open([2], true, query, 0), rows);
-			assert.deepStrictEqual(opened, [
-				[[1, 10], false, 0],
-				[[2, 10], true, 0],
-			]);
-			assert.strictEqual(calls, 0);
-			assert.deepStrictEqual(statement([3]), [3]);
-			assert.strictEqual(calls, 1);
-			assert.strictEqual(opened.length, 2);
+			assert.deepStrictEqual(open([1], false), [{id: 1}]);
+			assert.deepStrictEqual(statement([2]), [2]);
+			assert.strictEqual(calls, 2);
 		} finally {
-			delete alasql.from.SOURCE3258;
+			alasql.from.JSONL = original;
 		}
+		assert.deepStrictEqual(open([path], false), expected);
 	});
 
 	it('names the input when a variable in FROM or JOIN is not set', async function () {
