@@ -822,9 +822,19 @@ export default function install(alasql, internal) {
 					return countedToGlobal(result.rows.length, cb);
 				};
 			} else {
-				query.intofn = eachRow(function (r, params) {
+				const addRows = eachRow(function (r, params) {
 					params[param].push(r);
 				});
+				query.intofn = function (result, params, cb) {
+					const list = params[param];
+					// With no rows there is nothing to add, so the parameter is not used
+					if (result.rows.length > 0 && typeof list?.push !== 'function') {
+						const err = new Error('SELECT INTO requires an array for parameter ' + param);
+						if (cb) return cb(null, err);
+						throw err;
+					}
+					return addRows(result, params, cb);
+				};
 				query.intoKeepsText = true;
 			}
 		}
