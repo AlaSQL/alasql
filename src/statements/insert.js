@@ -285,7 +285,8 @@ export default function install(alasql, internal) {
 							return alasql.databases[databaseid].tables[tableid].insert(
 								r,
 								!!self.orreplace,
-								!!self.ignore
+								!!self.ignore,
+								params
 							);
 						},
 				});
@@ -326,7 +327,7 @@ export default function install(alasql, internal) {
 						insert:
 							!!db.tables[tableid].insert &&
 							function (r) {
-								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+								return db.tables[tableid].insert(r, self.orreplace, self.ignore, params);
 							},
 						fill: function (row) {
 							var r = cloneDeep(row);
