@@ -122,8 +122,27 @@ function deleteRows(table, where, ctx) {
 	return {count, output: ctx.output ? deleted.map(r => ({deleted: r})) : undefined};
 }
 
-// 4.x: DELETE without WHERE empties the table and its indexes, with no trigger (#3312)
+const everyRow = () => true;
+
+function hasTrigger(triggers) {
+	for (const tr in triggers) {
+		if (triggers[tr]) return true;
+	}
+	return false;
+}
+
+// DELETE without WHERE. A table with a DELETE trigger gives up its rows one at a time, as with a
+// WHERE that every row matches, so the triggers run. Without one the table and its indexes are
+// emptied in one step
 function deleteEveryRow(table, ctx) {
+	if (
+		hasTrigger(table.beforedelete) ||
+		hasTrigger(table.insteadofdelete) ||
+		hasTrigger(table.afterdelete)
+	) {
+		return deleteRows(table, everyRow, ctx);
+	}
+
 	const count = table.data.length;
 	const output = ctx.output ? table.data.map(r => ({deleted: cloneDeep(r)})) : undefined;
 
