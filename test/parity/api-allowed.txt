@@ -7,3 +7,21 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.from.CSV.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.CSV.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.JSON.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.JSON.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.JSONL.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.JSONL.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.NDJSON.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.NDJSON.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.ODS.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.ODS.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.TAB.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.TAB.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.TXT.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.TXT.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.XLS.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.XLS.source.open # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.XLSX.source # the source a file function reads, so that a query can open it without a callback (#3258)
+alasql.from.XLSX.source.open # the source a file function reads, so that a query can open it without a callback (#3258)

@@ -188,9 +188,10 @@ export default function install(alasql, internal) {
 
 	// JSONL and NDJSON have always returned [] while the file is still being read
 	function orEmptyArray(from) {
-		return function (arg, opts, cb, idx, query) {
+		const orEmpty = function (arg, opts, cb, idx, query) {
 			return from(arg, opts, cb, idx, query) ?? [];
 		};
+		return Object.assign(orEmpty, {source: from.source});
 	}
 
 	// The data of a file, or a promise of it when the file answers later

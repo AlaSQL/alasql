@@ -9,16 +9,10 @@ export function reportError(err, query) {
 	else throw error;
 }
 
-// A table function may itself wrap a file source. When opening it for rows, keep the original
-// sync flag and let the file's promise (including a rejection) reach the caller directly.
-const openFile = Symbol('openFile');
-
-// Turns a source into a function of alasql.from, called as (arg, opts, cb, idx, query)
+// Turns a source into a function of alasql.from, called as (arg, opts, cb, idx, query). The
+// function carries its source, so functionSource can open it without a callback
 export function fromSource(source) {
-	return function (arg, opts, cb, idx, query) {
-		if (cb && cb[openFile] !== undefined) {
-			return cb(source.open([arg, opts], cb[openFile], query, idx), idx, query);
-		}
+	const from = function (arg, opts, cb, idx, query) {
 		let rows;
 		const done = r => {
 			rows = cb ? cb(r, idx, query) : r;
@@ -46,6 +40,7 @@ export function fromSource(source) {
 		}
 		return rows;
 	};
+	return Object.assign(from, {source});
 }
 
 // queryfn still uses the callback and its return value. Keep that fifth argument here until
@@ -56,7 +51,7 @@ function datafn(query, params, cb, idx) {
 
 function rowsSource(rows) {
 	return (params, async, query, idx, cb) => {
-		const data = rows(params, query);
+		const data = rows(params, query, idx);
 		return cb ? cb(data, idx, query) : data;
 	};
 }
@@ -66,13 +61,13 @@ function rowsSource(rows) {
 function callbackSource(read) {
 	return (params, async, query, idx, cb) => {
 		if (cb) return read(params, cb, idx, query);
-		return callbackRows(done => read(params, done, idx, query), async);
+		return callbackRows(done => read(params, done, idx, query));
 	};
 }
 
 // A SELECT, a storage engine or a registered table function may answer through its callback
 // before or after returning. Only create a promise if the callback hasn't run yet.
-function callbackRows(read, async) {
+function callbackRows(read) {
 	let answer, resolve, reject;
 	function done(rows, err) {
 		// Engines and table functions pass the source index as their second argument.
@@ -84,7 +79,6 @@ function callbackRows(read, async) {
 		answer = {rows};
 		return rows;
 	}
-	done[openFile] = !!async;
 	read(done);
 	if (answer) return answer.rows;
 	return new Promise((res, rej) => {
@@ -103,7 +97,7 @@ function selectSource(statementOf, ofHead) {
 		const outer = ofHead ? query.oldscope : undefined;
 		const read = done =>
 			statement(params, (data, err) => done(data && data.data, err), outer, asTable);
-		if (!cb) return callbackRows(read, async);
+		if (!cb) return callbackRows(read);
 
 		let result;
 		read((rows, err) => {
@@ -143,14 +137,28 @@ function functionSource(alasql, item) {
 	const name = item.funcid.toUpperCase();
 	const args = item.args || [];
 	const arg = i => (args[i] ? args[i].toJS('query.oldscope') : 'null');
+	const values = arg(0) + ',' + arg(1);
+	// Calls the function with a callback. Without one it gives the arguments, to open a source with
 	const call = new Function(
 		'query,params,cb,idx,alasql',
-		'return alasql.from[' + JSON.stringify(name) + '](' + arg(0) + ',' + arg(1) + ',cb,idx,query);'
+		'if(cb)return alasql.from[' +
+			JSON.stringify(name) +
+			'](' +
+			values +
+			',cb,idx,query);return [' +
+			values +
+			'];'
 	);
 	// A subquery in an argument finds this.queriesfn on the current run.
-	return callbackSource((params, cb, idx, query) =>
-		call.call(query, query, params, cb, idx, alasql)
-	);
+	const read = (params, cb, idx, query) => call.call(query, query, params, cb, idx, alasql);
+	const byCallback = callbackSource(read);
+
+	return (params, async, query, idx, cb) => {
+		// The function can be replaced after the query was compiled, so look it up for each run
+		const source = !cb && alasql.from[name]?.source;
+		if (source) return source.open(read(params, undefined, idx, query), async, query, idx);
+		return byCallback(params, async, query, idx, cb);
+	};
 }
 
 // FROM and JOIN bind the same kinds of input. Only the join conditions are compiled separately.
@@ -210,7 +218,14 @@ export function compileSource(alasql, bind, query, item, ofHead) {
 		source.open = rowsSource(params => alasql.prepareFromData(params[input.param], array));
 	} else if (input instanceof yy.VarValue) {
 		type = 'varvalue';
-		source.open = rowsSource(() => alasql.prepareFromData(alasql.vars[input.variable], array));
+		source.open = rowsSource((params, query, idx) => {
+			const data = alasql.vars[input.variable];
+			// doJoin finds a missing FROM input itself. A JOIN builds its index or filters first
+			if (join && data === undefined) {
+				throw new Error('Data source number ' + idx + ' in undefined');
+			}
+			return alasql.prepareFromData(data, array);
+		});
 	} else if (input instanceof yy.Json) {
 		type = 'json';
 		const value = new Function('query,params,alasql', 'return ' + input.toJS());

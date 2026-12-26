@@ -142,6 +142,65 @@ describe('Test 3258 - opening sources in FROM and JOIN', function () {
 		const missing = ['test3258-missing.json'];
 		assert.throws(() => open('JSON(?)', missing, false), {code: 'ENOENT'});
 		await assert.rejects(open('JSON(?)', missing, true), {code: 'ENOENT'});
+		assert.throws(() => open('JSONL(?)', missing, false), {code: 'ENOENT'});
+		await assert.rejects(open('JSONL(?)', missing, true), {code: 'ENOENT'});
+	});
+
+	it('opens the source that a table function carries, and calls the function in a query', function () {
+		const opened = [];
+		let calls = 0;
+		alasql.from.SOURCE3258 = function (arg, opts, cb, idx, query) {
+			calls++;
+			return cb([{id: arg}], idx, query);
+		};
+		alasql.from.SOURCE3258.source = {
+			open(args, async, query, idx) {
+				opened.push([args, async, idx]);
+				return rows;
+			},
+		};
+		try {
+			const statement = alasql.compile('SELECT COLUMN id FROM SOURCE3258(?, 10)');
+			const query = statement.query;
+			assert.strictEqual(query.sources[0].open([1], false, query, 0), rows);
+			assert.strictEqual(query.sources[0].open([2], true, query, 0), rows);
+			assert.deepStrictEqual(opened, [
+				[[1, 10], false, 0],
+				[[2, 10], true, 0],
+			]);
+			assert.strictEqual(calls, 0);
+			assert.deepStrictEqual(statement([3]), [3]);
+			assert.strictEqual(calls, 1);
+			assert.strictEqual(opened.length, 2);
+		} finally {
+			delete alasql.from.SOURCE3258;
+		}
+	});
+
+	it('names the input when a variable in FROM or JOIN is not set', async function () {
+		const joined = 'SELECT * FROM t l JOIN @nothing3258 r ON l.id = r.id';
+		for (const [sql, message] of [
+			['SELECT * FROM @nothing3258 r', 'Data source number 0 in undefined'],
+			[joined, 'Data source number 1 in undefined'],
+			[joined.replace('JOIN', 'LEFT JOIN'), 'Data source number 1 in undefined'],
+			[joined.replace('JOIN', 'RIGHT JOIN'), 'Data source number 1 in undefined'],
+			['SELECT * FROM t l JOIN @nothing3258 r USING id', 'Data source number 1 in undefined'],
+			['SELECT * FROM t l CROSS JOIN @nothing3258 r', 'Data source number 1 in undefined'],
+			[
+				'SELECT * FROM t l CROSS JOIN @nothing3258 r WHERE r.id = 1',
+				'Data source number 1 in undefined',
+			],
+		]) {
+			assert.throws(() => alasql(sql), {name: 'Error', message}, sql);
+			await assert.rejects(alasql.promise(sql), {name: 'Error', message}, sql);
+		}
+		// The same statement reads the variable once it is set
+		alasql.vars.nothing3258 = [{id: 2}];
+		try {
+			assert.deepStrictEqual(alasql(joined), [{id: 2}]);
+		} finally {
+			delete alasql.vars.nothing3258;
+		}
 	});
 
 	it('preserves a registered function’s return value and the timing of its callback', async function () {
