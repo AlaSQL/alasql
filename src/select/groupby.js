@@ -1,4 +1,4 @@
-import {escapeq, setOwnJS} from '../utils/helpers.js';
+import {escapeq, n2u, setOwnJS} from '../utils/helpers.js';
 import {Node} from '../expression/node.js';
 
 /*
@@ -640,24 +640,18 @@ export default function install(alasql, internal) {
 		);
 	}
 
-	// The aggregates that test the first argument of a function call (aggregates.js, #3271)
-	const testsCall = {SUM: true, TOTAL: true, MIN: true, MAX: true};
-
 	/**
 	 * What an aggregate reads from a row, as code.
-	 * @returns {object} {v, w, star, args, key}: the value, the first argument of the function
-	 *   call that the value is (or undefined), is it COUNT(*), the arguments of a called step,
-	 *   and the key of the value for DISTINCT
+	 * @returns {object} {v, star, args, key}: the value, is it COUNT(*), the arguments
+	 *   of a called step, and the key of the value for DISTINCT
 	 */
 	function readsOf(col, at) {
 		var colexp = col.expression.toJS('p', at.tableid, at.defcols);
-		var x = {v: colexp, star: col.expression.columnid === '*'};
-		if (testsCall[col.aggregatorid] && 'funcid' in col.expression) {
-			let colexpression = col.expression.args[0];
-			x.w = colexpression.toJS('p', at.tableid, at.defcols);
-			// TOTAL adds the argument of the call
-			if (col.aggregatorid === 'TOTAL') x = {v: x.w, star: x.star};
+		// Match SELECT's conversion of NaN to undefined, e.g. ABS of a missing field.
+		if ('funcid' in col.expression && ['SUM', 'TOTAL', 'MIN', 'MAX'].includes(col.aggregatorid)) {
+			colexp = n2u(colexp);
 		}
+		var x = {v: colexp, star: col.expression.columnid === '*'};
 		if (col.aggregatorid === 'REDUCE') {
 			x.args =
 				col.args && col.args.length > 1
