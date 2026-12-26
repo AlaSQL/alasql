@@ -178,7 +178,7 @@ export default function install(alasql, internal) {
 	//stdlib.LEN = stdlib.LENGTH = function(s) {return '('+s+'+"").length';};
 
 	stdlib.LEN = stdlib.LENGTH = function (s) {
-		return und(s, 'y.length');
+		return '(y=' + s + ',y==null?undefined:y.length)';
 	};
 	//stdlib.LENGTH = function(s) {return '('+s+').length'};
 
