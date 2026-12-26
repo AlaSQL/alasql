@@ -266,7 +266,7 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 				},
 			],
 			['ALTER TABLE c1 RENAME TO c2', 1],
-			[t => t.c2.schema.tableid, 'c1'],
+			[t => t.c2.schema.tableid, 'c2'],
 		]);
 	});
 
