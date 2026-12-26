@@ -1,5 +1,5 @@
 import {Node} from '../expression/node.js';
-import {setOwnJS} from '../utils/helpers.js';
+import {setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
@@ -165,8 +165,8 @@ export default function install(alasql, internal) {
 	 Select statement in expression
 	 */
 		toJS(context) {
-			let outerContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
-			return `alasql.utils.flatArray(this.queriesfn[${this.queriesidx}](params,null,${outerContext}))[0]`;
+			let outerContext = context === 'g' ? 'g.row' : context;
+			return `this.queriesfn[${this.queriesidx}].get(this.ctx, ${outerContext})`;
 		}
 
 		isFromDual(databaseid) {
@@ -257,7 +257,6 @@ export default function install(alasql, internal) {
 
 			// Array with columns to be removed
 			query.removeKeys = [];
-			query.aggrKeys = [];
 
 			query.explain = this.explain; // Explain
 			query.explaination = [];
@@ -328,8 +327,6 @@ export default function install(alasql, internal) {
 			// 8. Compile ORDER BY clause
 			if (this.order) {
 				query.orderfn = this.compileOrder(query, params);
-				// Copy orderColumns to query for union handling
-				query.orderColumns = this.orderColumns;
 			}
 
 			if (this.group || query.selectGroup.length > 0) {
@@ -401,99 +398,7 @@ export default function install(alasql, internal) {
 			}
 
 			// SELECT INTO
-			if (this.into) {
-				if (this.into instanceof yy.Table) {
-					const into = internal.bind.table(this.into, databaseid);
-					// Save into the table in database
-					if (alasql.options.autocommit && into.db.engineid) {
-						// For external database when AUTOCOMMIT is ONs
-						query.intoallfns = `return alasql
-								.engines[${JSON.stringify(into.db.engineid)}]
-								.intoTable(
-									${JSON.stringify(into.databaseid)},
-									${JSON.stringify(this.into.tableid)},
-									this.data,
-									columns,
-									cb
-								);`;
-					} else {
-						// Into AlaSQL tables - convert types based on column definitions
-						var dbid = into.databaseid;
-						var tblid = this.into.tableid;
-						query.intofns = `
-						var db = alasql.databases[${JSON.stringify(dbid)}];
-						var table = db.tables[${JSON.stringify(tblid)}];
-						var converted = {};
-						for (var key in r) {
-							var colDef = table.xcolumns && table.xcolumns[key];
-							${setOwnJS('converted', 'key', 'alasql.utils.typeConverter(r[key], colDef ? colDef.dbtypeid : null)')}
-						}
-						table.data.push(converted);
-					`;
-					}
-				} else if (this.into instanceof yy.VarValue) {
-					//
-					// Save into local variable
-					// SELECT * INTO @VAR1 FROM ?
-					//
-					query.intoallfns = `
-					alasql.vars[${JSON.stringify(this.into.variable)}]=this.data;
-					res=this.data.length;
-					if(cb) res = cb(res);
-					return res;
-				`;
-				} else if (this.into instanceof yy.FuncValue) {
-					//
-					// If this is INTO() function, then call it
-					// with one or two parameters
-					//
-					var funcid = this.into.funcid.toUpperCase();
-					var qs = 'return alasql.into[' + JSON.stringify(funcid) + '](';
-					if (this.into.args && this.into.args.length > 0) {
-						qs += this.into.args[0].toJS() + ',';
-						if (this.into.args.length > 1) {
-							qs += this.into.args[1].toJS() + ',';
-						} else {
-							qs += 'undefined,';
-						}
-					} else {
-						qs += 'undefined, undefined,';
-					}
-					query.intoallfns = qs + 'this.data,columns,cb)';
-					// Mark that OBJECT should preserve array results
-					if (funcid === 'OBJECT') {
-						query.preserveArrayResult = true;
-					}
-				} else if (this.into instanceof yy.ParamValue) {
-					//
-					// Save data into parameters array
-					// like alasql('SELECT * INTO ? FROM ?',[outdata,srcdata]);
-					// or SELECT * INTO $variable FROM ?
-					//
-					// Distinguish between ? (numeric param - push to array) and $variable (string param - replace array)
-					if (typeof this.into.param === 'string') {
-						// $variable syntax - replace the array
-						query.intoallfns = `
-						if(!params[${JSON.stringify(this.into.param)}]) params[${JSON.stringify(this.into.param)}]=[];
-						params[${JSON.stringify(this.into.param)}]=this.data;
-						res=this.data.length;
-						if(cb) res = cb(res);
-						return res;
-					`;
-					} else {
-						// ? syntax - push to existing array
-						query.intofns = `params[${JSON.stringify(this.into.param)}].push(r)`;
-					}
-				}
-
-				if (query.intofns) {
-					// Create intofn function
-					query.intofn = new Function('r,i,params,alasql', 'var y;' + query.intofns);
-				} else if (query.intoallfns) {
-					// Create intoallfn function
-					query.intoallfn = new Function('columns,cb,params,alasql', 'var y;' + query.intoallfns);
-				}
-			}
+			if (this.into) compileInto(this, query, databaseid);
 			// Now, compile all togeather into one function with query object in scope
 			// The compiled query is shared by every run of the statement, so a run never writes to it.
 			// Each run gets its own copy of it (#2596). state holds what
@@ -502,7 +407,8 @@ export default function install(alasql, internal) {
 			var statement = function (params, cb, oldscope, state) {
 				var run = newRun(query, state, extra || (extra = unlisted(query)));
 				run.params = params;
-				run.ctx = new RunContext(params, run.database, cb);
+				// A subquery runs in a child of the run context of the statement around it
+				run.ctx = (state && state.ctx) || new RunContext(params, run.database, cb);
 				if (typeof run.limitParam !== 'undefined') {
 					run.ctx.limit = params ? params[run.limitParam] : undefined;
 				}
@@ -662,79 +568,9 @@ export default function install(alasql, internal) {
 		compileQueries(query) {
 			if (!this.queries) return;
 
-			// Helper function to detect if a subquery might be correlated
-			// A subquery is correlated if it references tables not in its own FROM clause
-			const isCorrelated = (subquery, outerQuery) => {
-				// A branch of UNION, EXCEPT or INTERSECT can read the outer row too (#2856).
-				// Check it first, as the first branch may have no FROM.
-				if (
-					['union', 'unionall', 'except', 'intersect'].some(
-						key => subquery[key] && isCorrelated(subquery[key], outerQuery)
-					)
-				) {
-					return true;
-				}
-
-				if (!subquery.from) return false;
-
-				// So can the part that the head of (part) UNION ... reads
-				if (subquery.parenthesised && isCorrelated(subquery.from[0], outerQuery)) return true;
-
-				// Get table names from subquery's FROM clause
-				const subqueryTables = new Set();
-				subquery.from.forEach(f => {
-					if (f.tableid) subqueryTables.add(f.tableid);
-					if (f.as) subqueryTables.add(f.as);
-				});
-
-				// Check if WHERE clause references tables not in subquery's FROM
-				const referencesExternal = node => {
-					if (!node) return false;
-
-					// Check Column nodes for tableid using instanceof
-					if (node instanceof yy.Column) {
-						if (node.tableid && !subqueryTables.has(node.tableid)) {
-							return true;
-						}
-					}
-
-					// Recursively check own properties only (not inherited)
-					for (let key of Object.keys(node)) {
-						if (node[key] && typeof node[key] === 'object') {
-							if (referencesExternal(node[key])) return true;
-						}
-					}
-					return false;
-				};
-
-				if (referencesExternal(subquery.where) || referencesExternal(subquery.columns)) return true;
-
-				// HAVING reads an outer row only by a table that is not in FROM or JOIN (#3178). A
-				// subquery in it is judged on its own, so an uncorrelated one keeps the IN cache
-				const ownTables = new Set(subqueryTables);
-				(subquery.joins || []).forEach(jn => {
-					if (jn.as) ownTables.add(jn.as);
-					if (jn.table && jn.table.tableid) ownTables.add(jn.table.tableid);
-				});
-				const havingReadsOuter = node => {
-					if (!node || typeof node !== 'object') return false;
-					if (node instanceof yy.Select) return isCorrelated(node, outerQuery);
-					if (node instanceof yy.Column) return !!node.tableid && !ownTables.has(node.tableid);
-					return Object.keys(node).some(key => havingReadsOuter(node[key]));
-				};
-				return havingReadsOuter(subquery.having);
-			};
-
 			// Compile each subquery once. A subquery compiles the subqueries written in it, as
 			// each SELECT has its own list from parsing on (#2666).
-			query.queriesfn = this.queries.map(function (q) {
-				var nq = q.compile(query.database.databaseid);
-				nq.query.modifier = 'RECORDSET';
-
-				// Mark as correlated if it references external tables
-				nq.query.isCorrelated = isCorrelated(q, query);
-				return nq;
-			});
+			query.queriesfn = internal.compileSubqueries(this.queries, query.database.databaseid, true);
 		}
 	};
 
@@ -798,7 +634,6 @@ export default function install(alasql, internal) {
 			selectGroup: q.selectGroup,
 			groupColumns: q.groupColumns,
 			removeKeys: q.removeKeys,
-			aggrKeys: q.aggrKeys,
 			explain: q.explain,
 			explaination: q.explaination,
 			explid: q.explid,
@@ -821,22 +656,22 @@ export default function install(alasql, internal) {
 			wherefn: q.wherefn,
 			intoObject: q.intoObject,
 			selectfns: q.selectfns,
-			groupSources: q.groupSources,
 			wherefns: q.wherefns,
 			joinsorted: q.joinsorted,
-			groupKeys: q.groupKeys,
+			group: q.group,
 			ixsources: q.ixsources,
 			selectfn: q.selectfn,
-			allgroups: q.allgroups,
 			removeLikeKeys: q.removeLikeKeys,
 			distinct: q.distinct,
-			ingroup: q.ingroup,
 			orderfns: q.orderfns,
 			distinctOn: q.distinctOn,
 			groupfn: q.groupfn,
 			orderfn: q.orderfn,
+			orderkeysfn: q.orderkeysfn,
+			distinctonfn: q.distinctonfn,
 			percent: q.percent,
-			orderColumns: q.orderColumns,
+			setorderkeysfn: q.setorderkeysfn,
+			ordernames: q.ordernames,
 			selectgfn: q.selectgfn,
 			corresponding: q.corresponding,
 			limit: q.limit,
@@ -847,18 +682,16 @@ export default function install(alasql, internal) {
 			unionfn: q.unionfn,
 			intersectfn: q.intersectfn,
 			exceptfn: q.exceptfn,
-			isCorrelated: q.isCorrelated,
 			offset: q.offset,
-			intofns: q.intofns,
-			intoallfns: q.intoallfns,
 			havingfn: q.havingfn,
 			intofn: q.intofn,
-			intoallfn: q.intoallfn,
+			intoKeepsText: q.intoKeepsText,
 			limitParam: q.limitParam,
 			topParam: q.topParam,
-			preserveArrayResult: q.preserveArrayResult,
 			offsetParam: q.offsetParam,
 			ctx: q.ctx,
+			firstRow: q.firstRow,
+			stopped: q.stopped,
 		};
 	}
 	function copySource(s) {
@@ -875,7 +708,6 @@ export default function install(alasql, internal) {
 			datafn: s.datafn,
 			onleftfns: s.onleftfns,
 			optimization: s.optimization,
-			subquery: s.subquery,
 			applyselect: s.applyselect,
 			onleftfn: s.onleftfn,
 			onmiddlefns: s.onmiddlefns,
@@ -909,16 +741,213 @@ export default function install(alasql, internal) {
 		run.removeKeys = compiled.removeKeys.slice();
 		run.columns = compiled.columns.slice();
 		run.explaination = compiled.explaination.slice();
-		// The outer row of each group, for a subquery in HAVING or in the select list
-		if (compiled.groupSources) run.groupSources = new WeakMap();
-		if (state) Object.assign(run, state);
+		// By name, as Object.assign costs a correlated subquery, which runs per outer row (#3164)
+		if (state) {
+			if (state.modifier !== undefined) run.modifier = state.modifier;
+			if (state.firstRow !== undefined) run.firstRow = state.firstRow;
+		}
 		return run;
 	}
 
-	function modify(query, res) {
-		// jshint ignore:line
+	/*
+		SELECT INTO
 
-		/* If source is a primitive value then return it */
+		The target of INTO is one function, query.intofn(result, params, cb). It reads the
+		finished result, {rows, columns}, and gives what the statement returns. It is called
+		with the run as this, for the arguments of an INTO function, which are compiled.
+	*/
+	function compileInto(select, query, databaseid) {
+		var into = select.into;
+		if (into instanceof yy.Table) {
+			const ref = internal.bind.table(into, databaseid);
+			const tableid = into.tableid;
+			if (alasql.options.autocommit && ref.db.engineid) {
+				// A table of an external database, when AUTOCOMMIT is on
+				const engineid = ref.db.engineid;
+				query.intofn = listAsLength(function (result, params, cb) {
+					return alasql.engines[engineid].intoTable(
+						ref.databaseid,
+						tableid,
+						result.rows,
+						result.columns,
+						cb
+					);
+				});
+			} else {
+				// A table of AlaSQL: each value is converted to the type of its column
+				const dbid = ref.databaseid;
+				query.intofn = eachRow(function (r) {
+					var db = alasql.databases[dbid];
+					var table = db.tables[tableid];
+					var converted = {};
+					for (var key in r) {
+						var colDef = table.xcolumns && table.xcolumns[key];
+						setOwn(
+							converted,
+							key,
+							alasql.utils.typeConverter(r[key], colDef ? colDef.dbtypeid : null)
+						);
+					}
+					table.data.push(converted);
+				});
+				query.intoKeepsText = true;
+			}
+		} else if (into instanceof yy.VarValue) {
+			// SELECT * INTO @var FROM ?
+			const variable = into.variable;
+			query.intofn = function (result, params, cb) {
+				alasql.vars[variable] = result.rows;
+				return countedToGlobal(result.rows.length, cb);
+			};
+		} else if (into instanceof yy.FuncValue) {
+			// An INTO function, with no, one or two arguments
+			const funcid = into.funcid.toUpperCase();
+			// The call is code, as its arguments are. Its text is the one of 4.x, with the rows
+			// read from the run (this.data): JavaScriptCore quotes the text in the error for an
+			// INTO function that does not exist
+			var qs = 'return alasql.into[' + JSON.stringify(funcid) + '](';
+			if (into.args && into.args.length > 0) {
+				qs += into.args[0].toJS() + ',';
+				qs += into.args.length > 1 ? into.args[1].toJS() + ',' : 'undefined,';
+			} else {
+				qs += 'undefined, undefined,';
+			}
+			const callfn = new Function(
+				'columns,cb,params,alasql',
+				'var y;' + qs + 'this.data,columns,cb)'
+			);
+			const call = function (result, params, cb) {
+				return callfn.call(this, result.columns, cb, params, alasql);
+			};
+			// OBJECT gives its rows
+			query.intofn = funcid === 'OBJECT' ? call : listAsLength(call);
+		} else if (into instanceof yy.ParamValue) {
+			// alasql('SELECT * INTO ? FROM ?', [outdata, srcdata]) adds the rows to the list,
+			// and SELECT * INTO $name FROM ? puts the list of rows under the name
+			const param = into.param;
+			if (typeof param === 'string') {
+				query.intofn = function (result, params, cb) {
+					if (!params[param]) params[param] = [];
+					params[param] = result.rows;
+					return countedToGlobal(result.rows.length, cb);
+				};
+			} else {
+				query.intofn = eachRow(function (r, params) {
+					params[param].push(r);
+				});
+				query.intoKeepsText = true;
+			}
+		}
+	}
+
+	/*
+		4.x: INTO @variable and INTO $name write the number of rows, and then what the callback
+		gives, to the global variable res (#3278). The rule is code, as it is the write to a
+		name that is not declared that reaches the global scope.
+	*/
+	let countedToGlobalfn;
+	function countedToGlobal(count, cb) {
+		// Made when it is first needed, so that AlaSQL loads where code from text is not allowed
+		if (!countedToGlobalfn) {
+			countedToGlobalfn = new Function('count,cb', 'res=count;if(cb) res = cb(res);return res;');
+		}
+		return countedToGlobalfn(count, cb);
+	}
+
+	// A target that takes the rows one at a time. It gives the number of rows, also when the
+	// callback gives something else
+	function eachRow(put) {
+		return function (result, params, cb) {
+			var rows = result.rows;
+			var count = rows.length;
+			for (var i = 0; i < count; i++) put(rows[i], params);
+			if (cb) cb(rows.length);
+			return rows.length;
+		};
+	}
+
+	/*
+		4.x: when an INTO function or the table of an external database gives a list, a
+		statement with a FROM returns the length of the list, and a statement without one
+		returns the list. The callback gets the list in both (#3279).
+	*/
+	function listAsLength(target) {
+		return function (result, params, cb) {
+			var res = target.call(this, result, params, cb);
+			return Array.isArray(res) && this.sources.length > 0 ? res.length : res;
+		};
+	}
+
+	/*
+		The modifiers
+
+		A modifier reads the finished result, {columns, rows, distinct}, and gives what the
+		statement returns in its place: SELECT VALUE, SELECT COLUMN and so on, or the modifier
+		of alasql.options.modifier.
+	*/
+	// The first column of the result
+	const firstKey = (res, columns) =>
+		columns && columns.length > 0 ? columns[0].columnid : Object.keys(res[0])[0];
+
+	// The names inside are those of 4.x, as JavaScriptCore quotes the code in the error for a
+	// result that is no list of rows
+	const modifiers = new Map([
+		[
+			'VALUE',
+			({rows: res, columns}) => {
+				if (res.length === 0) return undefined;
+				const keyValue = firstKey(res, columns);
+				return res[0][keyValue];
+			},
+		],
+		['ROW', ({rows: res}) => (res.length === 0 ? undefined : Object.values(res[0]))],
+		[
+			'COLUMN',
+			({rows: res, columns, distinct}) => {
+				if (res.length === 0) return [];
+				const key = firstKey(res, columns);
+				const ar = [];
+				for (var i = 0, ilen = res.length; i < ilen; i++) {
+					ar.push(res[i][key]);
+				}
+				return distinct ? alasql.utils.distinctArray(ar) : ar;
+			},
+		],
+		[
+			'MATRIX',
+			({rows: res, columns}) => {
+				if (res.length === 0) return undefined;
+				return res.map(row => columns.map(col => row[col.columnid]));
+			},
+		],
+		[
+			'INDEX',
+			({rows: res, columns}) => {
+				if (res.length === 0) return undefined;
+				const keyIndex = firstKey(res, columns);
+				const valIndex =
+					columns && columns.length > 1 ? columns[1].columnid : Object.keys(res[0])[1];
+				return res.reduce((acc, row) => ({...acc, [row[keyIndex]]: row[valIndex]}), {});
+			},
+		],
+		['RECORDSET', ({rows: res, columns}) => new alasql.Recordset({columns: columns, data: res})],
+		[
+			'TEXTSTRING',
+			({rows: res, columns}) => {
+				if (res.length === 0) return undefined;
+				const keyTextString = firstKey(res, columns);
+				return res.map(row => row[keyTextString]).join('\n');
+			},
+		],
+		// The rows with their columns, for the statements that need both in one call
+		[
+			'ALASQL_DETAILS',
+			({rows: res, columns}) => ({data: res, columns: columns, length: res.length}),
+		],
+	]);
+
+	function modify(query, res) {
+		// A result that is no list of rows is returned as it is
 		if (
 			typeof res === 'undefined' ||
 			typeof res === 'number' ||
@@ -928,74 +957,9 @@ export default function install(alasql, internal) {
 			return res;
 		}
 
-		var modifier = query.modifier || alasql.options.modifier;
-		var columns = resultColumns(query, res);
-
-		switch (modifier) {
-			case 'VALUE':
-				if (res.length === 0) return undefined;
-				const keyValue =
-					columns && columns.length > 0 ? columns[0].columnid : Object.keys(res[0])[0];
-				return res[0][keyValue];
-
-			case 'ROW':
-				if (res.length === 0) return undefined;
-				return Object.values(res[0]);
-
-			case 'COLUMN':
-				if (res.length === 0) return [];
-
-				let key;
-				if (columns && columns.length > 0) {
-					key = columns[0].columnid;
-				} else {
-					key = Object.keys(res[0])[0];
-				}
-
-				let ar = [];
-				for (var i = 0, ilen = res.length; i < ilen; i++) {
-					ar.push(res[i][key]);
-				}
-
-				// Apply DISTINCT if specified
-				if (query.distinct) {
-					ar = alasql.utils.distinctArray(ar);
-				}
-
-				return ar;
-
-			case 'MATRIX':
-				if (res.length === 0) return undefined;
-				return res.map(row => columns.map(col => row[col.columnid]));
-
-			case 'INDEX':
-				if (res.length === 0) return undefined;
-				const keyIndex =
-					columns && columns.length > 0 ? columns[0].columnid : Object.keys(res[0])[0];
-				const valIndex =
-					columns && columns.length > 1 ? columns[1].columnid : Object.keys(res[0])[1];
-				return res.reduce((acc, row) => ({...acc, [row[keyIndex]]: row[valIndex]}), {});
-
-			case 'RECORDSET':
-				// Assuming alasql.Recordset is available in the scope
-				return new alasql.Recordset({columns: columns, data: res});
-
-			case 'TEXTSTRING':
-				if (res.length === 0) return undefined;
-				const keyTextString =
-					columns && columns.length > 0 ? columns[0].columnid : Object.keys(res[0])[0];
-				return res.map(row => row[keyTextString]).join('\n');
-
-			case 'ALASQL_DETAILS':
-				// Returns both data and column metadata in a structured format
-				// Useful for internal operations that need both data and column info in one call
-				return {
-					data: res,
-					columns: columns,
-					length: res.length,
-				};
-		}
-		return res;
+		var result = {columns: resultColumns(query, res), rows: res, distinct: query.distinct};
+		var modifier = modifiers.get(query.modifier || alasql.options.modifier);
+		return modifier ? modifier(result) : res;
 	}
 
 	// The columns of the result of one run: the compiled columns when the compiler knows them,

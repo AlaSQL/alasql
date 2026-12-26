@@ -1,14 +1,11 @@
-import {
-	arrayUnionDeep,
-	arrayExceptDeep,
-	arrayIntersectDeep,
-	cloneDeep,
-	hash,
-} from '../utils/helpers.js';
+import {distinctIndexes, sortRows, sortRowsWith} from './orderby.js';
+import {cloneDeep, hash} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var doJoin = internal.doJoin;
+	var applyRows = internal.applyRows;
+	var compare = internal.compare.v4;
 	// Main query procedure
 	// A row of the second SELECT of EXCEPT or INTERSECT, on the column names of the first SELECT
 	// by position. When the first SELECT does not know its columns, as SELECT * FROM ? does not,
@@ -74,10 +71,6 @@ export default function install(alasql, internal) {
 			// With the query as this, so a subquery in an argument of a table function finds this.queriesfn
 			var rs = source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
 			if (typeof rs !== 'undefined') {
-				// TODO - this is a hack: check if result is array - check all cases and make it more logical
-				if ((query.intofn || query.intoallfn) && Array.isArray(rs) && !query.preserveArrayResult) {
-					rs = rs.length;
-				}
 				result = rs;
 			}
 		});
@@ -120,8 +113,9 @@ export default function install(alasql, internal) {
 
 		// Prepare variables
 		query.data = [];
-		query.xgroups = Object.create(null);
-		query.groups = [];
+		if (query.orderkeysfn) query.orderkeys = [];
+		if (query.distinctonfn) query.distinctonkeys = [];
+		if (query.groupfn) query.partition = internal.group.start();
 
 		// Level of Joins
 		var h = 0;
@@ -140,8 +134,37 @@ export default function install(alasql, internal) {
 			});
 		}
 
+		// An APPLY whose SELECT reads a file answers later; the outer rows it was run for wait here,
+		// and the query finishes once all of them have their rows (#3238)
+		query.applywaits = [];
+		var walking = true;
+		query.applyanswered = function () {
+			if (walking || query.applywaits.some(wait => !('data' in wait))) return;
+			var waits = query.applywaits;
+			query.applywaits = [];
+			try {
+				for (var w = 0; w < waits.length; w++) {
+					if (waits[w].err) throw waits[w].err;
+					applyRows(query, waits[w].scope, waits[w].h, waits[w].data);
+				}
+				// An APPLY further on may wait in turn
+				if (query.applywaits.length === 0) queryfn4(query);
+			} catch (e) {
+				if (!query.cb) throw e;
+				query.cb(null, e);
+			}
+		};
+
 		// Start walking over data
 		doJoin(query, scope, h);
+		walking = false;
+		if (query.applywaits.length > 0) return;
+		return queryfn4(query);
+	}
+
+	// Everything after the join: grouping, set operations, order, limit and the result
+	function queryfn4(query) {
+		var jlen;
 
 		if (query.joinsorted) {
 			query.joinrows.sort(function (a, b) {
@@ -154,7 +177,14 @@ export default function install(alasql, internal) {
 				if (query.groupfn) {
 					query.groupfn(row.scope, query.params, alasql);
 				} else {
-					query.data.push(query.selectfn(row.scope, query.params, alasql));
+					const result = query.selectfn(row.scope, query.params, alasql);
+					query.data.push(result);
+					if (query.distinctonfn) {
+						query.distinctonkeys.push(query.distinctonfn(row.scope, result, query.params, alasql));
+					}
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(row.scope, result, query.params, alasql));
+					}
 				}
 			});
 			query.joinrows = query.joinat = undefined;
@@ -166,74 +196,22 @@ export default function install(alasql, internal) {
 		// If grouping, then filter groups with HAVING function
 		if (query.groupfn) {
 			query.data = [];
-			if (query.groups.length === 0 && query.allgroups.length === 0) {
-				var g = {};
-				if (query.selectGroup.length > 0) {
-					query.selectGroup.forEach(function (sg) {
-						if (
-							sg.aggregatorid == 'COUNT' ||
-							sg.aggregatorid == 'SUM' ||
-							sg.aggregatorid == 'TOTAL'
-						) {
-							g[sg.nick] = 0;
-						} else {
-							g[sg.nick] = undefined;
-						}
-					});
-				}
-				query.groups = [g];
-			}
+			var plan = query.group;
+			var groups = internal.group.groupsOf(plan, query.partition);
+			// 4.x: SELECT * shows an aggregate under its text beside its alias, and hides it again
+			var hide = plan.hide ? internal.group.rules4x.hideAliased : undefined;
 
-			if (query.aggrKeys.length > 0) {
-				var gfns = '';
-				query.aggrKeys.forEach(function (col) {
-					// For multi-column aggregates, pass undefined for each column parameter
-					var undefinedArgs = '';
-					if (col.args && col.args.length > 1) {
-						// Multi-column: pass undefined for each argument, then accumulator, then stage
-						undefinedArgs = Array(col.args.length).fill('undefined').join(',') + ',';
-					} else {
-						// Single column: pass undefined, accumulator, stage
-						undefinedArgs = 'undefined,';
-					}
-					gfns += `
-				g[${JSON.stringify(col.nick)}] = alasql.aggr[${JSON.stringify(
-					col.funcid
-				)}](${undefinedArgs}g[${JSON.stringify(col.nick)}],3); `;
-				});
-				var gfn = new Function('g,params,alasql', 'var y;' + gfns);
-			}
+			for (var i = 0, ilen = groups.length; i < ilen; i++) {
+				var g = groups[i];
 
-			for (var i = 0, ilen = query.groups.length; i < ilen; i++) {
-				var g = query.groups[i];
-
-				if (gfn) gfn(g, query.params, alasql);
+				if (plan.finishfn) plan.finishfn(g, query.params, alasql);
 
 				if (!query.havingfn || query.havingfn(g, query.params, alasql)) {
 					var d = query.selectgfn(g, query.params, alasql);
-
-					for (const key in query.groupColumns) {
-						// only remove columns where the alias is also not a column in the result
-						// and no other alias in the result also points to the same nick
-						if (
-							query.groupColumns[key] !== key &&
-							d[query.groupColumns[key]] &&
-							!query.groupColumns[query.groupColumns[key]]
-						) {
-							// Check if any other key in the result also maps to this nick
-							var nick = query.groupColumns[key];
-							var otherAliasExists = false;
-							for (const otherKey in query.groupColumns) {
-								if (otherKey !== key && query.groupColumns[otherKey] === nick && d[otherKey]) {
-									otherAliasExists = true;
-									break;
-								}
-							}
-							if (!otherAliasExists) {
-								delete d[query.groupColumns[key]];
-							}
-						}
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(g, d, query.params, alasql));
 					}
+					if (hide) hide(d, query.groupColumns);
 					query.data.push(d);
 				}
 			}
@@ -302,7 +280,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayUnionDeep(query.data, ud);
+			query.data = compare.union(query.data, ud);
 		} else if (query.exceptfn) {
 			if (query.corresponding) {
 				var ud = query.exceptfn(
@@ -324,7 +302,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayExceptDeep(query.data, ud);
+			query.data = compare.except(query.data, ud);
 		} else if (query.intersectfn) {
 			if (query.corresponding) {
 				ud = query.intersectfn(query.params, undefined, query.oldscope);
@@ -342,41 +320,25 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = arrayIntersectDeep(query.data, ud);
-		}
-
-		// Populate order keys for UNION/INTERSECT/EXCEPT before ordering
-		if (
-			query.orderfn &&
-			query.orderColumns &&
-			(query.unionallfn || query.unionfn || query.exceptfn || query.intersectfn)
-		) {
-			for (i = 0, ilen = query.data.length; i < ilen; i++) {
-				for (var idx = 0; idx < query.orderColumns.length; idx++) {
-					var v = query.orderColumns[idx];
-					var key = '$$$' + idx;
-					var r = query.data[i];
-					if (v instanceof yy.Column && r[v.columnid] !== undefined) {
-						r[key] = r[v.columnid];
-					} else if (v instanceof yy.Column) {
-						// Column not found in row, set to null or undefined
-						r[key] = undefined;
-					} else {
-						// For expressions, we'd need to evaluate them, but for now just skip
-						r[key] = undefined;
-					}
-					// Add to removeKeys if not already there
-					if (i === 0 && query.removeKeys.indexOf(key) === -1) {
-						query.removeKeys.push(key);
-					}
-				}
-			}
+			query.data = compare.intersect(query.data, ud);
 		}
 
 		// Ordering
 		if (query.orderfn) {
 			if (query.explain) var ms = Date.now();
-			query.data = query.data.sort(query.orderfn);
+			// The rows of a set operation get their keys here, after the operation
+			if (query.setorderkeysfn) {
+				query.orderkeys = query.data.map(row =>
+					query.setorderkeysfn(undefined, row, query.params, alasql)
+				);
+			}
+			if (query.distinctonkeys) {
+				var sorted = sortRowsWith(query.data, query.orderkeys, query.orderfn, query.distinctonkeys);
+				query.data = sorted.rows;
+				query.distinctonkeys = sorted.beside;
+			} else {
+				query.data = sortRows(query.data, query.orderkeys, query.orderfn);
+			}
 			if (query.explain) {
 				query.explaination.push({
 					explid: query.explid++,
@@ -387,13 +349,8 @@ export default function install(alasql, internal) {
 		}
 
 		// DISTINCT ON: after ordering, keep the first row of each key
-		if (query.distinctOn) {
-			var seen = new Set();
-			query.data = query.data.filter(function (r) {
-				if (seen.has(r['$$distinctOn'])) return false;
-				seen.add(r['$$distinctOn']);
-				return true;
-			});
+		if (query.distinctonkeys) {
+			query.data = distinctIndexes(query.distinctonkeys, key => key).map(i => query.data[i]);
 		}
 
 		// Reduce to limit and offset
@@ -463,20 +420,12 @@ export default function install(alasql, internal) {
 
 		if (query.unpivotfn) query.unpivotfn();
 
-		if (query.intoallfn) {
-			var res = query.intoallfn(query.columns, query.cb, query.params, query.alasql);
-			return res;
-		}
-
+		// INTO: the target reads the finished result and gives what the statement returns
 		if (query.intofn) {
-			ilen = query.data.length;
-			for (i = 0; i < ilen; i++) {
-				query.intofn(query.data[i], i, query.params, query.alasql);
-			}
-			if (query.cb) query.cb(query.data.length, query.A, query.B);
-			return query.data.length;
+			var result = {rows: query.data, columns: query.columns};
+			return query.intofn(result, query.params, query.cb);
 		}
-		res = query.data;
+		var res = query.data;
 		if (query.cb) res = query.cb(query.data, query.A, query.B);
 		return res;
 	}
@@ -514,27 +463,42 @@ export default function install(alasql, internal) {
 		}
 	}
 
-	// Distinct
+	/*
+		DISTINCT gives one row for each key of the finished rows. The key is made from all
+		output columns (compare.js), and the columns are those of the first row.
+
+		With ORDER BY the rows are a partition: each group gives its first row with the sort
+		keys of that row, in the order the groups were first seen, as SQLite does.
+
+		Without ORDER BY 4.x keeps the keys in a plain object, and gives the last row of each
+		key in the order the object lists them. #3265 moves it to the store of the groups.
+	*/
 	function doDistinct(query) {
-		if (query.distinct) {
-			var uniq = {};
-			// TODO: Speedup, because Object.keys is slow**
-			// TODO: Problem with DISTINCT on objects
-			var keys = Object.keys(query.data[0] || []);
-			for (var i = 0, ilen = query.data.length; i < ilen; i++) {
-				var uix = keys
-					.map(function (k) {
-						var val = query.data[i][k];
-						// Properly serialize objects for comparison
-						return typeof val === 'object' ? JSON.stringify(val) : val;
-					})
-					.join('`');
-				uniq[uix] = query.data[i];
+		if (!query.distinct) return;
+		// TODO: Speedup, because Object.keys is slow**
+		// TODO: Problem with DISTINCT on objects
+		var keys = Object.keys(query.data[0] || []);
+		var data = query.data;
+		if (query.orderkeys) {
+			// a group is the number of its first row
+			var orderkeys = query.orderkeys;
+			var rows = internal.partition(true);
+			var at = 0;
+			var first = () => at;
+			for (var ilen = data.length; at < ilen; at++) {
+				rows.find(compare.distinctKey(data[at], keys), first);
 			}
-			query.data = [];
-			for (var key in uniq) {
-				query.data.push(uniq[key]);
-			}
+			query.data = rows.groups.map(i => data[i]);
+			query.orderkeys = rows.groups.map(i => orderkeys[i]);
+			return;
+		}
+		var uniq = {};
+		for (var i = 0, ilen = data.length; i < ilen; i++) {
+			uniq[compare.distinctKey(data[i], keys)] = data[i];
+		}
+		query.data = [];
+		for (var key in uniq) {
+			query.data.push(uniq[key]);
 		}
 	}
 
