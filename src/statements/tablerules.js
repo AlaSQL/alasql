@@ -73,6 +73,29 @@ export function addUniqueIndex(table, entry, alasql, internal) {
 	}
 }
 
+function defaultToJS(entry) {
+	return JSON.stringify('' + entry.columnid) + ':' + entry.expression.toJS('r', '');
+}
+
+// ALTER TABLE MODIFY COLUMN: the new DEFAULT of a column, or none when expression is undefined
+export function setColumnDefault(table, columnid, expression, alasql, internal) {
+	const schema = table.schema;
+	if (schema) {
+		// A new list, so compileTableRules builds its code again
+		schema.defaults = (schema.defaults || []).filter(d => d.columnid !== columnid);
+		if (expression) schema.defaults.push({columnid, expression});
+		compileTableRules(table, alasql, internal);
+		return;
+	}
+
+	// A table that a storage engine or ROLLBACK made has only the code of its defaults, where the
+	// last value of a column counts
+	const code = table.defaultfns ? [table.defaultfns] : [];
+	if (expression) code.push(defaultToJS({columnid, expression}));
+	else if (table.defaultfns) code.push(JSON.stringify(columnid) + ':undefined');
+	table.defaultfns = code.join(',');
+}
+
 /*
 	Builds every rule of the schema that is not built yet. CREATE TABLE adds the rules one by one
 	and builds each at once, so table.checks and table.uk are in the order of the definition, and
@@ -102,9 +125,7 @@ export function compileTableRules(table, alasql, internal) {
 	}
 
 	if (schema.defaults && once(schema.defaults)) {
-		table.defaultfns = schema.defaults
-			.map(d => JSON.stringify('' + d.columnid) + ':' + d.expression.toJS('r', ''))
-			.join(',');
+		table.defaultfns = schema.defaults.map(defaultToJS).join(',');
 	}
 	if (schema.onupdate && once(schema.onupdate)) {
 		table.onupdatefns = schema.onupdate
