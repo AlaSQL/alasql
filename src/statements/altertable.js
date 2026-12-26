@@ -1,4 +1,13 @@
-import {addSchemaColumn, schemaColumn} from './tablerules.js';
+import {setOwn} from '../utils/helpers.js';
+import {
+	startSchema,
+	schemaColumn,
+	compileTableRules,
+	mergeAddedColumn,
+	checkRow,
+	keyConflict,
+	indexRow,
+} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -54,7 +63,7 @@ export default function install(alasql, internal) {
 		if (engine && engine.loadTableData) {
 			engine.loadTableData(dbid, tableid);
 		}
-		var res = this.alterColumn(db.tables[tableid], tableid);
+		var res = this.alterColumn(db.tables[tableid], tableid, dbid);
 		if (engine && engine.saveTableData) {
 			engine.saveTableData(dbid, tableid);
 		}
@@ -62,10 +71,62 @@ export default function install(alasql, internal) {
 	};
 
 	/**
+ ADD COLUMN: the rows get the IDENTITY or DEFAULT of the new column. Its rules are built on a table
+ of their own and checked there with copies of the rows, so an error leaves the table as it was
+ */
+	function addColumnWithRules(table, def, databaseid) {
+		const columnid = def.columnid;
+		const added = new alasql.Table();
+		const schema = startSchema(added, columnid);
+		const defaults = [];
+		const onupdate = [];
+		const columnids = Object.keys(table.xcolumns).concat(columnid);
+		internal.addColumn(added, def, columnids, databaseid, defaults, onupdate);
+		schema.defaults = defaults;
+		schema.onupdate = onupdate;
+		compileTableRules(added, alasql, internal);
+
+		if (added.pk && table.pk) {
+			throw new Error(`Cannot add column "${columnid}" because the primary key already exists`);
+		}
+
+		const defaultfn =
+			added.defaultfns &&
+			new Function(
+				'r,params,alasql',
+				`var y;return ({${added.defaultfns}})[${JSON.stringify(columnid)}]`
+			);
+		const identity = added.identities[columnid];
+		const values = table.data.map(function (row) {
+			const r = Object.assign({}, row);
+			let value;
+			if (identity) {
+				value = identity.value;
+				identity.value += identity.step;
+			} else if (defaultfn) {
+				value = defaultfn(r, {}, alasql);
+			}
+			setOwn(r, columnid, value);
+
+			checkRow(added, r, {}, alasql);
+			if (keyConflict(added, r)) {
+				throw new Error(
+					`Cannot add column "${columnid}" because the rows of the table would have the same key`
+				);
+			}
+			indexRow(added, r);
+			return value;
+		});
+
+		table.data.forEach((row, i) => setOwn(row, columnid, values[i]));
+		mergeAddedColumn(table, added);
+	}
+
+	/**
  Add, modify, rename or drop a column of a table in memory
  @return {number} 1, or the number of rows for RENAME COLUMN and DROP COLUMN
  */
-	yy.AlterTable.prototype.alterColumn = function (table, tableid) {
+	yy.AlterTable.prototype.alterColumn = function (table, tableid, databaseid = alasql.useid) {
 		if (this.addcolumn) {
 			var columnid = this.addcolumn.columnid;
 			if (table.xcolumns[columnid]) {
@@ -74,27 +135,7 @@ export default function install(alasql, internal) {
 				);
 			}
 
-			var col = {
-				columnid: columnid,
-				dbtypeid: this.addcolumn.dbtypeid,
-				dbsize: this.addcolumn.dbsize,
-				dbprecision: this.addcolumn.dbprecision,
-				dbenum: this.addcolumn.dbenum,
-				defaultfns: null, // TODO defaultfns!!!
-			};
-
-			var defaultfn = function () {};
-
-			table.columns.push(col);
-			table.xcolumns[columnid] = col;
-			// 4.x: the new column gets none of its rules: NOT NULL, DEFAULT, PRIMARY KEY, UNIQUE,
-			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, #3290)
-			if (table.schema) addSchemaColumn(table, col);
-
-			for (let i = 0, ilen = table.data.length; i < ilen; i++) {
-				table.data[i][columnid] = defaultfn();
-			}
-
+			addColumnWithRules(table, this.addcolumn, databaseid);
 			return 1;
 		}
 
