@@ -100,7 +100,7 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 		);
 	});
 
-	it('E) A parameter has no effect in a grouped query and in a set operation (#3260)', function () {
+	it('E) A parameter is read on each run in a grouped query and in a set operation (#3260)', function () {
 		const grouped = 'SELECT a, SUM(b) AS k FROM G GROUP BY a ORDER BY ?';
 		const set = 'SELECT a, b AS k FROM T UNION ALL SELECT a, b FROM U ORDER BY ?';
 		const res = [
@@ -109,19 +109,31 @@ describe('Test ' + testId + ' - ORDER BY items are resolved in one step', functi
 			alasql(set, ['k']),
 			alasql(set, ['a']),
 		];
-		const groups = [
-			{a: 2, k: 50},
+		const groupsByK = [
+			{a: 3, k: 6},
 			{a: 1, k: 30},
+			{a: 2, k: 50},
+		];
+		const groupsByA = [
+			{a: 1, k: 30},
+			{a: 2, k: 50},
 			{a: 3, k: 6},
 		];
-		const rows = [
+		const rowsByK = [
 			{a: 2, k: 10},
+			{a: 5, k: 15},
+			{a: 3, k: 20},
+			{a: 0, k: 25},
 			{a: 1, k: 30},
+		];
+		const rowsByA = [
+			{a: 0, k: 25},
+			{a: 1, k: 30},
+			{a: 2, k: 10},
 			{a: 3, k: 20},
 			{a: 5, k: 15},
-			{a: 0, k: 25},
 		];
-		assert.deepStrictEqual(res, [groups, groups, rows, rows]);
+		assert.deepStrictEqual(res, [groupsByK, groupsByA, rowsByK, rowsByA]);
 	});
 
 	it('F) Set operation: positions and expressions over output columns (#3147)', function () {
