@@ -650,6 +650,18 @@ export default function install(alasql, internal) {
 	 *   and the key of the value for DISTINCT
 	 */
 	function readsOf(col, at) {
+		// Without FROM a bare name is a column of the SELECT around, and the aggregate is one over
+		// the rows of that SELECT. That is not supported, and per row it would be a wrong value (#2857)
+		if (at.defcols && !at.defcols.sources.length) {
+			col.expression.walk(node => {
+				if (node instanceof yy.Select) return false;
+				if (node instanceof yy.Column && !node.tableid && node.columnid !== '*') {
+					throw new Error(
+						`Cannot aggregate column "${node.columnid}" of an outer query in a subquery without FROM`
+					);
+				}
+			});
+		}
 		var colexp = col.expression.toJS('p', at.tableid, at.defcols);
 		var x = {v: colexp, star: col.expression.columnid === '*'};
 		if (testsCall[col.aggregatorid] && 'funcid' in col.expression) {

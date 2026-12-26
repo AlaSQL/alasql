@@ -795,6 +795,12 @@ export default function install(alasql, internal) {
 				}
 
 				if (defcols) {
+					// A SELECT without FROM adds no names: a bare name is one of the SELECT around it (#2857)
+					const outer = !defcols.sources.length && defcols.outer;
+					if (outer) {
+						const first = outer.sources.length ? outer.sources[0].alias : undefined;
+						return this.lookupJS(context, first, outer, firstTableIfAmbiguous);
+					}
 					let tbid = internal.bind.owner(defcols, this.columnid);
 					if (tbid === '-') {
 						if (!firstTableIfAmbiguous) {

@@ -288,7 +288,12 @@ export default function install(alasql, internal) {
 					var fromBinding = false;
 					var tbid = col.tableid;
 					//				console.log(query.sources);
-					var dbid = col.databaseid || query.sources[0].databaseid || query.database.databaseid;
+					// without FROM there is no source, and the column is one of the SELECT around (#2857)
+					var noSource = !query.sources.length;
+					var dbid =
+						col.databaseid ||
+						(!noSource && query.sources[0].databaseid) ||
+						query.database.databaseid;
 					// the source whose column definitions have the name, for the type of the result
 					// column and for the error of a column that the table does not have
 					var ownerTbid = col.tableid
@@ -376,7 +381,7 @@ export default function install(alasql, internal) {
 									lookup = function () {
 										// source.column goes to the lookup of Column, which knows the sources
 										// that the query calls by one name (#2604)
-										return col.tableid
+										return col.tableid || noSource
 											? col.lookupJS('p', lookupTbid, query.columnScope)
 											: "p['" + lookupTbid + "']['" + col.columnid + "']";
 									};
@@ -388,7 +393,7 @@ export default function install(alasql, internal) {
 									"'" +
 										escapeq(col.as || col.columnid) +
 										"':" +
-										columnJS(col, 'select', 'p', lookup)
+										columnJS(col, noSource ? 'row' : 'select', 'p', lookup)
 								);
 								fromBinding = true;
 								if (needsRuntimeResolution) {
