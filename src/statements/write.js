@@ -235,7 +235,7 @@ export function insertRow(r, orreplace, ignore, home) {
 				var indexdef = table.inddefs[indexid];
 				var hh = indexdef.hh;
 				if (table.indices[hh]) {
-					var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
+					var addr = new Function('r,params,alasql', 'var y;return ' + indexdef.rightfns)(
 						r,
 						params,
 						alasql

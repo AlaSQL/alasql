@@ -86,7 +86,7 @@ export default function install(alasql, internal) {
 				}
 			}
 		} else {
-			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
+			var rightfn = new Function('r,params,alasql', 'var y;return ' + rightfns);
 			var hh = hash(rightfns);
 			table.inddefs[indexid] = {rightfns: rightfns, hh: hh};
 			table.indices[hh] = {};
