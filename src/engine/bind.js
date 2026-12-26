@@ -572,7 +572,8 @@ export default function install(alasql, internal) {
 	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
 	 *   resolves a parameter. In the other two places it has no effect (#3260)
 	 * @returns {object} One of
-	 *   {output: name}      the output column of that name
+	 *   {output: name}      the output column of that name. An optional forRow keeps the
+	 *     binding for compileToJS, which sorts source rows instead of groups
 	 *   {star: position}    the key at that position of an output row, counted from 0, for a
 	 *     number that points into a *
 	 *   {expression: node}  an expression: over the source row in a plain query, over the group
@@ -598,9 +599,21 @@ export default function install(alasql, internal) {
 			const entry = outs[n - 1];
 			if (entry.star) return {star: n - 1};
 			if (place === 'set') return entry.name !== undefined ? {output: entry.name} : {star: n - 1};
-			// In a plain and in a grouped query a number is the expression at that position of
-			// the select list, resolved like an item that is written out (#3261)
 			node = entry.node;
+			// Looking up the source name again can select a different output (#3261).
+			// Use the alias only if it identifies this item. A preceding * can shift
+			// the position, and a later * or another column can reuse the alias.
+			if (node instanceof yy.Column && node.as && outs.names[node.columnid] === true) {
+				const ambiguous = outs.some((col, i) => {
+					if (col.star) return i < n - 1 || !outs.keys || col.names.includes(entry.name);
+					return col !== entry && col.name === entry.name;
+				});
+				if (!ambiguous) {
+					const target = {output: entry.name};
+					if (place === 'grouped') target.forRow = orderGrouped(node, outs);
+					return target;
+				}
+			}
 		} else if (node instanceof yy.StringValue) {
 			// A quoted string is a name
 			node = new yy.Column({columnid: node.value});
