@@ -189,10 +189,10 @@ export default function install(alasql, internal) {
 					// source.joinmode == "INNER";
 					if (query.sources.length > 0) {
 						const prevSource = query.sources[query.sources.length - 1];
-						const prevTable = alasql.databases[prevSource.databaseid].tables[prevSource.tableid];
-						const table = alasql.databases[source.databaseid].tables[source.tableid];
+						const prevTable = alasql.databases[prevSource.databaseid]?.tables?.[prevSource.tableid];
+						const table = alasql.databases[source.databaseid]?.tables?.[source.tableid];
 
-						if (prevTable && table) {
+						if (prevTable?.columns && table?.columns) {
 							const c1 = prevTable.columns.map(col => col.columnid);
 							const c2 = table.columns.map(col => col.columnid);
 							jn.using = arrayIntersect(c1, c2).map(colid => ({columnid: colid}));
