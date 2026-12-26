@@ -40,15 +40,12 @@ export default function install(alasql, internal) {
 	}
 
 	// Rows of a view in FROM or JOIN. Its select is compiled on first use, and again after a schema change
+	// in a database it reads
 	function viewDatafn(source) {
 		return selectDatafn(() => {
 			const table = alasql.databases[source.databaseid].tables[source.tableid];
-			if (
-				table.viewSelect &&
-				(!table.select || table.selectSchemaVersion !== alasql.schemaVersion)
-			) {
-				table.select = table.viewSelect.compile(table.viewDatabaseid);
-				table.selectSchemaVersion = alasql.schemaVersion;
+			if (table.viewSelect && !(table.select && internal.isCurrent(table.select))) {
+				table.select = internal.compileStatement(table.viewSelect, table.viewDatabaseid);
 			}
 			return table.select;
 		});

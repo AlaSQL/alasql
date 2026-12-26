@@ -258,21 +258,92 @@ export default function install(alasql, internal) {
 	alasql.databasenum = 0;
 
 	/**
-	Schema version of all databases. Every schema change in any database increases it, so
-	cached statements, statements from alasql.compile() and views are compiled again
+	Version of the set of databases. ATTACH, DETACH and DROP DATABASE increase it, and then all
+	cached statements, statements from alasql.compile() and views are compiled again. A change
+	inside one database increases only the dbversion of that database (#2885)
 	@type {number}
 */
 	alasql.schemaVersion = 0;
 
 	/**
-	Record a schema change. All compiled code (the statement cache of every database, statements
-	from alasql.compile() and views) is compiled again on its next use. db.dbversion is still
-	increased for the database that changed, as user code reads and increases it too.
-	@param {object} [db] The database that changed, if it still exists
+	Record a schema change. Compiled code (the statement cache of every database, statements
+	from alasql.compile() and views) that read the database is compiled again on its next use.
+	User code reads and increases db.dbversion too.
+	@param {object} [db] The database that changed. Without it all compiled code is compiled again
 */
 	function schemaChanged(db) {
 		if (db) db.dbversion++;
-		alasql.schemaVersion++;
+		else alasql.schemaVersion++;
+	}
+
+	// Each database object has a number, as another database can get the same name and the same
+	// dbversion later. Compiled code keeps the number and not the database, which would hold the
+	// rows of a dropped database in memory.
+	var databaseNumbers = new WeakMap();
+	var lastDatabaseNumber = 0;
+
+	function databaseNumber(db) {
+		if (!db) return 0;
+		var number = databaseNumbers.get(db);
+		if (!number) {
+			number = ++lastDatabaseNumber;
+			databaseNumbers.set(db, number);
+		}
+		return number;
+	}
+
+	// The databases that the statement being compiled has read, each as it was at the first read
+	var reads;
+
+	/**
+	Say that the statement being compiled depends on the schema of a database. bind.table() does
+	it for every table reference
+	@param {string} databaseid Database identificator
+*/
+	function readsDatabase(databaseid) {
+		if (!reads || reads.some(read => read.databaseid === databaseid)) return;
+		var db = alasql.databases[databaseid];
+		reads.push({databaseid, number: databaseNumber(db), dbversion: db && db.dbversion});
+	}
+
+	/**
+	Compile a parsed statement that is kept for later runs, with what isCurrent() needs
+	@param {object} ast The parsed statement
+	@param {string} databaseid The database the statement runs in. It always counts as read
+	@param {object} [params] Parameters
+	@return {function} The compiled statement
+*/
+	function compileStatement(ast, databaseid, params) {
+		var outerReads = reads;
+		var ownReads = (reads = []);
+		var schemaVersion = alasql.schemaVersion;
+		try {
+			readsDatabase(databaseid);
+			var statement = ast.compile(databaseid, params);
+		} finally {
+			reads = outerReads;
+		}
+		if (statement) {
+			statement.schemaVersion = schemaVersion;
+			statement.reads = ownReads;
+		}
+		return statement;
+	}
+
+	/**
+	Can a statement from compileStatement() run as it is? Not after a schema change in one of the
+	databases it read
+	@param {function} statement The compiled statement
+	@return {boolean}
+*/
+	function isCurrent(statement) {
+		if (statement.schemaVersion !== alasql.schemaVersion) return false;
+		for (var read of statement.reads) {
+			var db = alasql.databases[read.databaseid];
+			if (databaseNumber(db) !== read.number) return false;
+			if (db && db.dbversion !== read.dbversion) return false;
+		}
+		return true;
 	}
 
 	/**
@@ -547,11 +618,7 @@ export default function install(alasql, internal) {
 		if (alasql.options.cache) {
 			let statement = db.sqlCache[hh];
 			// If database structure was not changed since last time return cache
-			if (
-				statement &&
-				db.dbversion === statement.dbversion &&
-				statement.schemaVersion === alasql.schemaVersion
-			) {
+			if (statement && isCurrent(statement)) {
 				// While a run of the statement is still going (a nested call or an unfinished
 				// asynchronous run), this call compiles its own copy instead of sharing it
 				// (#1953), unless the statement keeps no state of a run
@@ -591,13 +658,11 @@ export default function install(alasql, internal) {
 		if (1 === ast.statements.length) {
 			if (ast.statements[0].compile) {
 				// Compile and Execute
-				var statement = ast.statements[0].compile(databaseid, params);
+				var statement = compileStatement(ast.statements[0], databaseid, params);
 				if (!statement) {
 					return;
 				}
 				statement.sql = sql;
-				statement.dbversion = db.dbversion;
-				statement.schemaVersion = alasql.schemaVersion;
 
 				if (alasql.options.cache && !inUse) {
 					// Secure sqlCache size
@@ -730,14 +795,12 @@ export default function install(alasql, internal) {
 		if (1 !== ast.statements.length)
 			throw new Error('Cannot compile, because number of statements in SQL is not equal to 1');
 
-		var compiled = ast.statements[0].compile(databaseid);
-		var schemaVersion = alasql.schemaVersion;
+		var compiled = compileStatement(ast.statements[0], databaseid);
 
-		// Compile again when the schema of any database changed since the last compile
+		// Compile again when the schema of a database it reads changed since the last compile
 		var statement = function (params, cb) {
-			if (schemaVersion !== alasql.schemaVersion) {
-				compiled = ast.statements[0].compile(databaseid);
-				schemaVersion = alasql.schemaVersion;
+			if (!isCurrent(compiled)) {
+				compiled = compileStatement(ast.statements[0], databaseid);
 				Object.assign(statement, compiled);
 			}
 			// While a run of this statement is still going (a nested call or an unfinished
@@ -766,5 +829,5 @@ export default function install(alasql, internal) {
 		return statement;
 	};
 
-	internal.schemaChanged = schemaChanged;
+	Object.assign(internal, {schemaChanged, readsDatabase, compileStatement, isCurrent});
 }
