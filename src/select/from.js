@@ -47,7 +47,7 @@ export default function install(alasql, internal) {
 				table.viewSelect &&
 				(!table.select || table.selectSchemaVersion !== alasql.schemaVersion)
 			) {
-				table.select = table.viewSelect.compile(table.viewDatabaseid);
+				table.select = table.viewSelect.compile(table.viewDatabaseid, undefined, false);
 				table.selectSchemaVersion = alasql.schemaVersion;
 			}
 			return table.select;
