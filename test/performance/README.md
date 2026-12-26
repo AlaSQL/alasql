@@ -18,7 +18,7 @@ Options (see the top of `vs-npm.js`):
 - `--base=<path>` and `--target=<path>`: the two builds (defaults: npm latest and `dist/alasql.fs.js`). With `--base` set to develop's build, it checks a PR; with both the same, it shows the noise.
 - `--scale=<x>`: multiplies every loop in `bench.js` (0.5 runs half the queries; every case keeps at least 1 query per round and 3 rounds). `bench.js` reports in `queries` how many queries each case timed. Below 1 the score stays reliable but single cases do not, so dimensions are marked only from 25 percent.
 - `--runs=<n>` (default 3), `--runtime=bun`, `node` or `bun,node`, `--group=<name>`.
-- `--fail-above=<n>`: exit code 1 when the score is above n, for CI. `--json` prints the numbers.
+- `--fail-above=<n>`: exit code 1 when the score is above n, for CI. Also when nothing was measured, or when a timed case has no time for the tested build (it did not run, threw or gave a wrong answer). `--json` prints the numbers.
 
 It is not part of CI: on GitHub's shared runners the numbers are too noisy to fail a build on. Run it on a quiet machine.
 

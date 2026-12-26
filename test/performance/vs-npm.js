@@ -14,7 +14,8 @@
 	  --runs=<n>          runs per build and runtime, interleaved (default 3)
 	  --runtime=<list>    bun, node or bun,node (default: both when Bun is installed, else node)
 	  --group=<name>      only some groups (repeatable; default every group)
-	  --fail-above=<n>    exit with code 1 when the score is above n (for CI)
+	  --fail-above=<n>    exit with code 1 when the score is above n, when nothing was measured or
+	                      when a timed case has no time for the tested build (for CI)
 	  --target=<path>     the build to test (default dist/alasql.fs.js; nothing is built first)
 	  --base=<path>       compare against another build instead of npm latest (for example the
 	                      dist/alasql.fs.js of develop, to check a PR; or the same build, to see
@@ -111,12 +112,15 @@ const value = (label, rt, k) => {
 	return xs.length === RUNS ? median(xs) : null;
 };
 const ratios = {}; // rt -> [{key, group, r}]
+const lost = []; // timed cases without a time for the local build
 for (const rt of runtimes)
 	for (const c of cases) {
 		if (!timed.has(c.name) || !groups.includes(c.group)) continue;
 		const a = value('npm', rt, c.name);
 		const b = value('local', rt, c.name);
 		if (a > 0 && b > 0) (ratios[rt] ||= []).push({key: c.name, group: c.group, r: b / a});
+		// the tested build gave no time: it did not run, threw or gave a wrong answer
+		if (!(b > 0)) lost.push(`${rt} ${c.name}`);
 	}
 const geo = xs =>
 	xs.length ? Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length) : null;
@@ -205,4 +209,16 @@ if (opt.json) {
 		`\nThe score moves by about 2 between identical builds. A dimension at ${MARK} percent or more is marked${SCALE < 1 ? '; below scale 1 single cases get too few queries to compare' : ''}.`
 	);
 }
-if (opt['fail-above'] && score > +opt['fail-above']) process.exit(1);
+// The gate: a build that was not measured has not passed, whatever the score says
+if (opt['fail-above']) {
+	if (all.length === 0) {
+		log('FAIL nothing was measured');
+		process.exit(1);
+	}
+	if (lost.length > 0) {
+		log(`FAIL no time for ${lost.length} case${lost.length > 1 ? 's' : ''} of the tested build:`);
+		for (const name of lost) log('  ' + name);
+		process.exit(1);
+	}
+	if (score > +opt['fail-above']) process.exit(1);
+}
