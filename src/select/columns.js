@@ -64,6 +64,54 @@ export default function install(alasql, internal) {
 	internal.groupRowJS = groupColumnJS;
 
 	/*
+		A row is an object, so of the output columns that share a name only the last value stays.
+		MATRIX gives rows without names, and needs the value of each column (#2765). There every
+		column but the last of a name gets a key of its own in the row. The last one keeps the
+		name, so ORDER BY and HAVING read by it what they read in a row of objects. The keys have
+		a character that no name has, and MATRIX does not show them.
+
+		ownNames does it for the columns written in the select list, before the query is compiled,
+		and ownStarKeys for those that a * stands for.
+	*/
+	internal.ownNames = function (columns) {
+		const names = columns.map(col =>
+			col instanceof yy.Column && col.columnid === '*'
+				? undefined
+				: col.as || col.columnid || col.toString()
+		);
+		return columns.map((col, i) => {
+			if (names[i] === undefined || names.indexOf(names[i]) === names.lastIndexOf(names[i])) {
+				return col;
+			}
+			// A copy, as the parsed statement is not changed. The last one gets its name as an
+			// alias, as a grouped query writes a column without one under a name of its own (c:1)
+			const as = names.lastIndexOf(names[i]) === i ? names[i] : names[i] + '\0' + i;
+			return Object.assign(Object.create(Object.getPrototypeOf(col)), col, {as});
+		});
+	};
+
+	// values has an item for each of query.columns: the code of the value for a column of a *,
+	// and the place in ss for a column of the select list
+	function ownStarKeys(query, ss, values) {
+		const names = query.columns.map(column => column.columnid);
+		query.columns = query.columns.map((column, i) => {
+			const name = names[i];
+			const {value, at} = values[i] || {};
+			if (names.indexOf(name) === names.lastIndexOf(name)) return column;
+			const columnid = name + '\0*' + i;
+			const key = "'" + escapeq(columnid) + "':";
+			if (value !== undefined) {
+				ss.push(key + value);
+			} else if (at !== undefined && names.lastIndexOf(name) !== i) {
+				ss[at] = key + ss[at].slice(escapeq(name).length + 3);
+			} else {
+				return column;
+			}
+			return {...column, columnid};
+		});
+	}
+
+	/*
 //
 // Select compiler part for Alasql.js
 // Date: 03.11.2014
@@ -78,10 +126,11 @@ export default function install(alasql, internal) {
 	// Regular expression to match aggregate functions that require expression compilation
 	var re_aggrWithExpression = /^(SUM|MAX|MIN|FIRST|LAST|AVG|ARRAY|REDUCE|TOTAL)$/;
 
-	function compileSelectStar(query, aliases, joinstar) {
+	function compileSelectStar(query, aliases, joinstar, joins) {
 		var sp = '',
 			ss = [],
-			columnIds = {};
+			columnIds = {},
+			values = [];
 
 		aliases.forEach(function (alias) {
 			// console.log(query.aliases[alias]);
@@ -157,6 +206,7 @@ export default function install(alasql, internal) {
 							ss[columnIds[tcol.columnid].id] = columnIds[tcol.columnid].key + newValue;
 							columnIds[tcol.columnid].value = newValue;
 						}
+						values[query.columns.length] = {columnid: tcol.columnid, value: value};
 					}
 
 					query.selectColumns[escapedColumnId] = true;
@@ -209,7 +259,15 @@ export default function install(alasql, internal) {
 			//console.log(87,{s:ss.join(','),sp:sp});
 		});
 
-		return {s: ss.join(','), sp: sp};
+		// USING and NATURAL make one column of two, which has the value that the row has
+		const shared = new Set(
+			(joins || []).flatMap(jn => (jn.using || []).map(column => column.columnid))
+		);
+		values.forEach(item => {
+			if (shared.has(item.columnid)) item.value = columnIds[item.columnid].value;
+		});
+
+		return {s: ss.join(','), sp: sp, values: values};
 	}
 
 	// Helper function to check if an expression is an arrow operation and extract its path
@@ -249,10 +307,14 @@ export default function install(alasql, internal) {
 		var s = 'var r={';
 		var sp = '';
 		var ss = [];
+		// for ownStarKeys: where the value of each of query.columns is written
+		var values = [];
 
 		//console.log(42,87,this.columns);
 
 		this.columns.forEach(function (col) {
+			var at = ss.length;
+			var isStar = col instanceof yy.Column && col.columnid === '*';
 			if (col instanceof yy.Column) {
 				if (col.columnid === '*') {
 					if (col.func) {
@@ -264,14 +326,21 @@ export default function install(alasql, internal) {
 							"'],p,params,alasql);";
 					} else if (col.tableid) {
 						//Copy all, of every source the query calls by that name
-						var ret = compileSelectStar(query, internal.bind.starSources(col, query), false);
+						var ret = compileSelectStar(
+							query,
+							internal.bind.starSources(col, query),
+							false,
+							self.joins
+						);
+						Object.assign(values, ret.values);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
 						sp += ret.sp;
 					} else {
 						var aliases = internal.bind.starSources(col, query);
-						var ret = compileSelectStar(query, aliases, true); //query.aliases[alias].tableid);
+						var ret = compileSelectStar(query, aliases, true, self.joins); //query.aliases[alias].tableid);
+						Object.assign(values, ret.values);
 						if (ret.s) {
 							ss = ss.concat(ret.s);
 						}
@@ -575,7 +644,10 @@ export default function install(alasql, internal) {
 					query.xcolumns[coldef.columnid] = coldef;
 				}
 			}
+			if (!isStar && ss.length > at) values[query.columns.length - 1] = {at: at};
 		});
+		// The columns of a source without definitions are only known from its rows
+		if (query.ownKeys && query.groupStar && !query.dirtyColumns) ownStarKeys(query, ss, values);
 		s += ss.join(',') + '};' + sp;
 		return s;
 		//console.log(42,753,query.xcolumns, query.selectColumns);

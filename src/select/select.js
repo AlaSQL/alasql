@@ -182,7 +182,13 @@ export default function install(alasql, internal) {
 		}
 
 		// Compile SELECT statement
-		compile(databaseid, params) {
+		// ownKeys: whether output columns that share a name keep a value each (#2765). The outermost
+		// SELECT decides it, also for the parts of a set operation, and a view has rows of objects
+		compile(
+			databaseid,
+			params,
+			ownKeys = this.modifier === 'MATRIX' && !this.kind && !internal.bind.current()
+		) {
 			var db = alasql.databases[databaseid];
 
 			// FROM DUAL is the same as no FROM, unless the database has a table of that name (#2860)
@@ -190,17 +196,24 @@ export default function install(alasql, internal) {
 				var from = this.from;
 				this.from = undefined;
 				try {
-					return this.compile(databaseid, params);
+					return this.compile(databaseid, params, ownKeys);
 				} finally {
 					this.from = from;
 				}
 			}
+			// These find a column of the result by its name
+			ownKeys =
+				ownKeys &&
+				!(this.into || this.corresponding || this.removecolumns || this.pivot || this.unpivot);
+			var columns = this.columns;
+			if (ownKeys) this.columns = internal.ownNames(columns);
 			// The scope of this SELECT for bind.column, while it and its subqueries are compiled
 			internal.bind.enter(this, databaseid);
 			try {
-				return this.compileInScope(databaseid, params, db);
+				return this.compileInScope(databaseid, params, db, ownKeys);
 			} finally {
 				internal.bind.leave();
+				this.columns = columns;
 			}
 		}
 
@@ -251,7 +264,7 @@ export default function install(alasql, internal) {
 			}
 		}
 
-		compileInScope(databaseid, params, db) {
+		compileInScope(databaseid, params, db, ownKeys = false) {
 			// Create variable for query
 			var query = new Query();
 
@@ -262,6 +275,7 @@ export default function install(alasql, internal) {
 			query.explaination = [];
 			query.explid = 1;
 			query.modifier = this.modifier;
+			query.ownKeys = ownKeys;
 
 			query.database = db;
 			// The rows of a run are on the copy of that run (#2596). The compiled query shows an
@@ -383,13 +397,13 @@ export default function install(alasql, internal) {
 			// 9. Compile ordering function for UNION and UNIONALL
 			query.corresponding = this.corresponding; // If CORRESPONDING flag exists
 			if (this.union) {
-				query.unionfn = this.union.compile(databaseid);
+				query.unionfn = this.union.compile(databaseid, undefined, ownKeys);
 			} else if (this.unionall) {
-				query.unionallfn = this.unionall.compile(databaseid);
+				query.unionallfn = this.unionall.compile(databaseid, undefined, ownKeys);
 			} else if (this.except) {
-				query.exceptfn = this.except.compile(databaseid);
+				query.exceptfn = this.except.compile(databaseid, undefined, ownKeys);
 			} else if (this.intersect) {
-				query.intersectfn = this.intersect.compile(databaseid);
+				query.intersectfn = this.intersect.compile(databaseid, undefined, ownKeys);
 			}
 
 			// SELECT INTO
@@ -630,6 +644,7 @@ export default function install(alasql, internal) {
 			explaination: q.explaination,
 			explid: q.explid,
 			modifier: q.modifier,
+			ownKeys: q.ownKeys,
 			database: q.database,
 			data: q.data,
 			columnScope: q.columnScope,
