@@ -207,4 +207,40 @@ describe(`Test ${testId} - foreign keys use the referenced key`, function () {
 		assert.strictEqual(alasql('INSERT INTO dn1 VALUES (7), (8)'), 2);
 		assert.throws(() => alasql('INSERT INTO dn1 VALUES (1)'), /Foreign key "1" not found/);
 	});
+
+	it('O) An empty key column is not found by a text without a primary key', function () {
+		alasql('CREATE TABLE po (u STRING UNIQUE, a STRING, b STRING, UNIQUE (a, b))');
+		alasql('CREATE TABLE do1 (v STRING REFERENCES po(u))');
+		alasql('CREATE TABLE do2 (x STRING, y STRING, FOREIGN KEY (x, y) REFERENCES po (a, b))');
+		alasql('INSERT INTO po (a) VALUES ("k")');
+		alasql('INSERT INTO po SELECT * FROM ?', [[{u: null, a: 'n', b: null}]]);
+		for (const text of ['undefined', 'null']) {
+			assert.throws(
+				() => alasql('INSERT INTO do1 VALUES (?)', [text]),
+				new RegExp('Foreign key "' + text + '" not found in table "po"')
+			);
+		}
+		assert.throws(
+			() => alasql('INSERT INTO do2 VALUES ("k", "undefined")'),
+			/Foreign key "k, undefined" not found in table "po"/
+		);
+		assert.throws(
+			() => alasql('INSERT INTO do2 VALUES ("n", "null")'),
+			/Foreign key "n, null" not found in table "po"/
+		);
+		// A row that holds the text itself is found
+		alasql('CREATE TABLE po3 (u STRING UNIQUE)');
+		alasql('CREATE TABLE do3 (v STRING REFERENCES po3(u))');
+		alasql('INSERT INTO po3 VALUES ("undefined")');
+		assert.strictEqual(alasql('INSERT INTO do3 VALUES ("undefined")'), 1);
+	});
+
+	it('P) 4.x: with a primary key a text finds an empty key column (#3350)', function () {
+		alasql('CREATE TABLE pp1 (id INT PRIMARY KEY, u STRING UNIQUE)');
+		alasql('CREATE TABLE dpp1 (v STRING REFERENCES pp1(u))');
+		alasql('INSERT INTO pp1 (id) VALUES (1)');
+		alasql('INSERT INTO pp1 SELECT * FROM ?', [[{id: 2, u: null}]]);
+		assert.strictEqual(alasql('INSERT INTO dpp1 VALUES ("undefined")'), 1);
+		assert.strictEqual(alasql('INSERT INTO dpp1 VALUES ("null")'), 1);
+	});
 });

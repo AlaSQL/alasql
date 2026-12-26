@@ -246,6 +246,11 @@ function foreignKeyExists(fktable, rr) {
 			key.columns.every(col => columnids.includes(col.expression ? col.expression.columnid : col))
 		);
 	});
+	var hasValues = function (row) {
+		return columnids.every(function (columnid) {
+			return row[columnid] != null && String(row[columnid]) === String(rr[columnid]);
+		});
+	};
 	// ROLLBACK leaves a table with its keys as data only, without onrightfn
 	if (key && (hasPk || key.onrightfn)) {
 		// The key can hold only a prefix of the values, so compare the whole values (#2883)
@@ -257,14 +262,11 @@ function foreignKeyExists(fktable, rr) {
 			});
 		if (key === fktable.pk) return found;
 		// 4.x: a table with a primary key trusts its indexes, also for a row that has left
-		// table.data (v5.0.0, #3327)
-		if (found && (hasPk || fktable.data.includes(parent))) return true;
+		// table.data (v5.0.0, #3327), and lets the text 'undefined' or 'null' find a row with an
+		// empty key column (v5.0.0, #3350)
+		if (found && (hasPk || (hasValues(parent) && fktable.data.includes(parent)))) return true;
 	}
-	return fktable.data.some(function (row) {
-		return columnids.every(function (columnid) {
-			return row[columnid] != null && String(row[columnid]) === String(rr[columnid]);
-		});
-	});
+	return fktable.data.some(hasValues);
 }
 
 // The array of rows that the key indexes of a table were built from
