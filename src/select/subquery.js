@@ -13,8 +13,8 @@
 	IN and NOT IN run once per run when they read no outer row, also when they call such a
 	function, as in 4.x.
 	Outside a SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) IN and NOT IN are
-	kept and the other kinds run per call, as in 4.x, where they see the rows that the
-	statement has changed so far (#3145).
+	kept and the other kinds run per call, as in 4.x. UPDATE itself runs its uncorrelated
+	subqueries once, before the first row changes (#3145).
 
 	INSERT, CREATE VERTEX and CREATE EDGE in parentheses have no kind. The expression calls the
 	compiled statement.
