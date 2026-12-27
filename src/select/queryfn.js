@@ -56,6 +56,8 @@ export default function install(alasql, internal) {
 		}
 		function sourcefn(data, idx, query) {
 			if (insync || !cb) return queryfn2(data, idx, query);
+			// An expression that needed these rows synchronously has already failed (#3365).
+			if (query.ctx.cancelled) return;
 			try {
 				return queryfn2(data, idx, query);
 			} catch (e) {
