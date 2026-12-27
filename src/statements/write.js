@@ -139,16 +139,13 @@ function deleteEveryRow(table, ctx) {
 	UPDATE ?, DELETE FROM ? and INSERT INTO ? write to the array that a parameter holds. For
 	writeRows the array is the data of a table without columns, keys or triggers, and it belongs to
 	no database
-	@param {object} internal
 	@param {string} operation 'UPDATE', 'DELETE' or 'INSERT', for the error
 	@param {number|string} paramIndex
 	@param {function} compile Gives the statement function, which gets that table as its fourth
 	argument
 	@return {function} The compiled statement
 */
-export function writeToArray(internal, operation, paramIndex, compile) {
-	let statement, compiledFor;
-
+export function writeToArray(operation, paramIndex, compile) {
 	return function (params, cb) {
 		const data = params[paramIndex];
 		if (!Array.isArray(data)) {
@@ -174,12 +171,9 @@ export function writeToArray(internal, operation, paramIndex, compile) {
 		}
 
 		try {
-			// Compiled at the first run and not before, so that an error of the compile goes to cb too
-			const key = internal.compileKey();
-			if (compiledFor !== key) {
-				statement = compile();
-				compiledFor = key;
-			}
+			// 4.x: compiled on every run, so a table that JavaScript replaced, changed or deleted
+			// since the last run is seen (#3366)
+			const statement = compile();
 			return cb
 				? statement(params, finish, undefined, table)
 				: finish(statement(params, undefined, undefined, table));
@@ -192,7 +186,8 @@ export function writeToArray(internal, operation, paramIndex, compile) {
 }
 
 // INSERT and DELETE give a table a new array, and the caller's array gets the rows of it once the
-// statement has succeeded. 4.x: every row is written again, so an empty slot becomes undefined
+// statement has succeeded. 4.x: INSERT writes every row again and not only the new ones, so an
+// empty slot becomes undefined (#3367)
 function replaceRows(data, rows) {
 	data.length = 0;
 	for (const row of rows) data.push(row);

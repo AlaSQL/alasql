@@ -532,9 +532,6 @@ export default function install(alasql, internal) {
 		return sql + optionKey;
 	}
 
-	// Changes when a statement has to be compiled again: a schema change or one of the options
-	internal.compileKey = () => cacheKey(String(alasql.schemaVersion));
-
 	/**
  Run SQL statement on specific database
  */

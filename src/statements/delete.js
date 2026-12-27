@@ -34,7 +34,7 @@ export default function install(alasql, internal) {
 
 	yy.Delete.prototype.compile = function (databaseid) {
 		if (this.table instanceof yy.ParamValue) {
-			return writeToArray(internal, 'DELETE', this.table.param, () =>
+			return writeToArray('DELETE', this.table.param, () =>
 				compileDelete.call(this, databaseid || 'alasql')
 			);
 		}

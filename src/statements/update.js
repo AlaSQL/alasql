@@ -44,7 +44,7 @@ export default function install(alasql, internal) {
 
 	yy.Update.prototype.compile = function (databaseid) {
 		if (this.table instanceof yy.ParamValue) {
-			return writeToArray(internal, 'UPDATE', this.table.param, () =>
+			return writeToArray('UPDATE', this.table.param, () =>
 				compileUpdate.call(this, databaseid || 'alasql')
 			);
 		}

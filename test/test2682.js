@@ -118,6 +118,20 @@ describe('Test 2682 - UPDATE, DELETE and INSERT on an array given as a parameter
 		);
 	});
 
+	// 4.x: every row of the array is written again (#3367)
+	it('D) INSERT turns an empty slot of the array into undefined', function () {
+		[
+			['INSERT INTO ? VALUES (3)', [3]],
+			['INSERT INTO ? SET a = 3', {a: 3}],
+			['INSERT INTO ? SELECT 3 AS a', {a: 3}],
+		].forEach(function ([sql, added]) {
+			const rows = [{a: 1}, , {a: 2}];
+			assert.strictEqual(alasql(sql, [rows]), 1);
+			assert.ok(1 in rows);
+			assert.deepStrictEqual(rows, [{a: 1}, undefined, {a: 2}, added]);
+		});
+	});
+
 	it('E) INSERT SELECT', function () {
 		twice(
 			'INSERT INTO ? SELECT a, b FROM ? WHERE b > 1',
@@ -207,6 +221,52 @@ describe('Test 2682 - UPDATE, DELETE and INSERT on an array given as a parameter
 		assert.deepStrictEqual(second, [{b: 2}]);
 	});
 
+	// 4.x: the statement is compiled on every run (#3366)
+	[
+		{
+			change: 'replaced',
+			how() {
+				const table = new alasql.Table({columns: [{columnid: 'c'}]});
+				table.data = [{c: 7}];
+				alasql.tables.js2682 = table;
+			},
+			rows: [{c: 7}],
+		},
+		{
+			change: 'gave a column',
+			how() {
+				alasql.tables.js2682.columns.push({columnid: 'c'});
+				alasql.tables.js2682.data[0].c = 9;
+			},
+			rows: [{a: 1, b: 2, c: 9}],
+		},
+		{
+			change: 'deleted',
+			how() {
+				delete alasql.tables.js2682;
+			},
+			error: 'Table does not exist: js2682',
+		},
+	].forEach(function ({change, how, rows, error}) {
+		it('I) the next run sees a table that JavaScript ' + change, function () {
+			const sql = 'INSERT INTO ? SELECT * FROM js2682';
+			[() => params => alasql(sql, params), () => alasql.compile(sql)].forEach(function (make) {
+				alasql('DROP TABLE IF EXISTS js2682; CREATE TABLE js2682 (a INT, b INT)');
+				alasql('INSERT INTO js2682 VALUES (1, 2)');
+				const run = make();
+				const first = [];
+				run([first]);
+				assert.deepStrictEqual(first, [{a: 1, b: 2}]);
+
+				how();
+				const second = [];
+				if (error) assert.throws(() => run([second]), {message: error});
+				else run([second]);
+				assert.deepStrictEqual(second, rows || []);
+			});
+		});
+	});
+
 	it('J) runs of one statement inside each other', function () {
 		const sql = 'UPDATE ? SET a = NESTED2682(a)';
 		const inner = [{a: 1}];
@@ -238,6 +298,22 @@ describe('Test 2682 - UPDATE, DELETE and INSERT on an array given as a parameter
 		const third = [];
 		assert.strictEqual(await alasql.compile(sql).promise([third, 8]), 2);
 		assert.deepStrictEqual(third, [{a: 8}, {a: 9}]);
+	});
+
+	it('K) a compiled statement works after its database is dropped', function () {
+		[
+			['UPDATE ? SET a = 5', [{a: 5}]],
+			['DELETE FROM ?', []],
+			['INSERT INTO ? VALUES (2)', [{a: 1}, [2]]],
+			['INSERT INTO ? SELECT 2 AS a', [{a: 1}, {a: 2}]],
+		].forEach(function ([sql, after]) {
+			alasql('CREATE DATABASE gone2682; USE gone2682');
+			const compiled = alasql.compile(sql);
+			alasql('USE test' + test + '; DROP DATABASE gone2682');
+			const rows = [{a: 1}];
+			assert.strictEqual(compiled([rows]), 1);
+			assert.deepStrictEqual(rows, after);
+		});
 	});
 
 	it('L) no table is made for the array', function () {
