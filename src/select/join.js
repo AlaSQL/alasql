@@ -1,5 +1,11 @@
-import {arrayIntersect} from '../utils/helpers.js';
+import {arrayIntersect, escapeq} from '../utils/helpers.js';
 import {compileSource} from '../engine/source.js';
+
+// A view can expose a whole expression, including quotes, as a column name.
+function usingKey(source, columns) {
+	const alias = escapeq(source.alias || source.tableid);
+	return columns.map(col => `p['${alias}']['${escapeq(col.columnid)}']`).join('+"`"+');
+}
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -14,6 +20,26 @@ export default function install(alasql, internal) {
 	// SELECT Compile functions
 
 	/* global yy, alasql, arrayIntersect */
+
+	// Views have no declared table columns. Ask the same compiled SELECT that will
+	// supply their rows, without opening it or guessing names from the first row.
+	function naturalColumns(source, table, parents = []) {
+		if (!table.view || !source.statementOf) return table.columns;
+		const query = source.statementOf().query;
+		if (!query.dirtyColumns) return query.columns;
+
+		// A star over another view has only partial metadata. Expand it using the
+		// binder on a copy, leaving the cached SELECT's sources alone.
+		if (!table.viewSelect || parents.includes(table)) return;
+		const path = parents.concat(table);
+		const sources = query.sources.map(input => {
+			const nested = alasql.databases[input.databaseid]?.tables[input.tableid];
+			if (!nested?.view) return input;
+			return {...input, columns: naturalColumns(input, nested, path)};
+		});
+		const {keys} = internal.bind.outputs(table.viewSelect, {...query, sources});
+		return keys?.map(columnid => ({columnid}));
+	}
 
 	yy.Select.prototype.compileJoins = function (query) {
 		this.joins.forEach(jn => {
@@ -35,44 +61,41 @@ export default function install(alasql, internal) {
 
 			const alias = source.alias;
 
-			// Test NATURAL-JOIN
+			// The inferred USING list belongs to this compilation. The view's output
+			// may change before the next compilation of the same parsed statement.
+			let using = jn.using;
 			if (jn.natural) {
-				if (jn.using || jn.on) {
+				if (using || jn.on) {
 					throw new Error('NATURAL JOIN cannot have USING or ON clauses');
-				} else {
-					// source.joinmode == "INNER";
-					if (query.sources.length > 0) {
-						const prevSource = query.sources[query.sources.length - 1];
-						const prevTable = alasql.databases[prevSource.databaseid].tables[prevSource.tableid];
-						const table = alasql.databases[source.databaseid].tables[source.tableid];
-
-						if (prevTable && table) {
-							const c1 = prevTable.columns.map(col => col.columnid);
-							const c2 = table.columns.map(col => col.columnid);
-							jn.using = arrayIntersect(c1, c2).map(colid => ({columnid: colid}));
-						} else {
-							throw new Error(
-								'In this version of Alasql NATURAL JOIN ' +
-									'works for tables with predefined columns only'
-							);
-						}
+				}
+				if (query.sources.length > 0) {
+					const prevSource = query.sources[query.sources.length - 1];
+					const prevTable = alasql.databases[prevSource.databaseid].tables[prevSource.tableid];
+					const table = alasql.databases[source.databaseid].tables[source.tableid];
+					const left = prevTable && naturalColumns(prevSource, prevTable);
+					const right = table && naturalColumns(source, table);
+					if (!left || !right) {
+						throw new Error(
+							'In this version of Alasql NATURAL JOIN ' +
+								'works for tables with predefined columns only'
+						);
 					}
+
+					// SELECT * should copy exactly these columns from each view.
+					prevSource.columns = left;
+					source.columns = right;
+					const c1 = left.map(col => col.columnid);
+					const c2 = right.map(col => col.columnid);
+					using = arrayIntersect(c1, c2).map(columnid => ({columnid}));
 				}
 			}
 
-			if (jn.using) {
+			if (using) {
 				const prevSource = query.sources[query.sources.length - 1];
-				source.onleftfns = jn.using
-					.map(
-						col => "p['" + (prevSource.alias || prevSource.tableid) + "']['" + col.columnid + "']"
-					)
-					.join('+"`"+');
-
+				source.onleftfns = usingKey(prevSource, using);
 				source.onleftfn = new Function('p,params,alasql', 'let y;return ' + source.onleftfns);
 
-				source.onrightfns = jn.using
-					.map(col => "p['" + (source.alias || source.tableid) + "']['" + col.columnid + "']")
-					.join('+"`"+');
+				source.onrightfns = usingKey(source, using);
 				source.onrightfn = new Function('p,params,alasql', 'let y;return ' + source.onrightfns);
 				source.optimization = 'ix';
 			} else if (jn.on) {
