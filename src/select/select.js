@@ -779,7 +779,7 @@ export default function install(alasql, internal) {
 			const variable = into.variable;
 			query.intofn = function (result, params, cb) {
 				alasql.vars[variable] = result.rows;
-				return countedToGlobal(result.rows.length, cb);
+				return counted(result.rows.length, cb);
 			};
 		} else if (into instanceof yy.FuncValue) {
 			// An INTO function, with no, one or two arguments
@@ -811,7 +811,7 @@ export default function install(alasql, internal) {
 				query.intofn = function (result, params, cb) {
 					if (!params[param]) params[param] = [];
 					params[param] = result.rows;
-					return countedToGlobal(result.rows.length, cb);
+					return counted(result.rows.length, cb);
 				};
 			} else {
 				query.intofn = eachRow(function (r, params) {
@@ -822,18 +822,9 @@ export default function install(alasql, internal) {
 		}
 	}
 
-	/*
-		4.x: INTO @variable and INTO $name write the number of rows, and then what the callback
-		gives, to the global variable res (#3278). The rule is code, as it is the write to a
-		name that is not declared that reaches the global scope.
-	*/
-	let countedToGlobalfn;
-	function countedToGlobal(count, cb) {
-		// Made when it is first needed, so that AlaSQL loads where code from text is not allowed
-		if (!countedToGlobalfn) {
-			countedToGlobalfn = new Function('count,cb', 'res=count;if(cb) res = cb(res);return res;');
-		}
-		return countedToGlobalfn(count, cb);
+	// INTO @variable and INTO $name give the number of rows, or what the callback gives
+	function counted(count, cb) {
+		return cb ? cb(count) : count;
 	}
 
 	// A target that takes the rows one at a time. It gives the number of rows, also when the
