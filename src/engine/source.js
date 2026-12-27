@@ -3,14 +3,17 @@ import {returnTrue} from '../utils/helpers.js';
 // A source gives the rows of one run: open returns an array, or a promise of an array when the
 // rows come later. { open(args, async, query, idx) }
 
+export function asError(err) {
+	return err instanceof Error ? err : new Error(err);
+}
+
 export function reportError(err, query) {
-	const error = err instanceof Error ? err : new Error(err);
-	if (query && query.cb) query.cb(null, error);
-	else throw error;
+	if (query && query.cb) query.cb(null, asError(err));
+	else throw asError(err);
 }
 
 // The source behind each file function of alasql.from, so functionSource can open it without a
-// callback
+// callback. whileReading, when a source has it, gives what a statement returns until the rows are in
 const sources = new WeakMap();
 
 export function withSource(source, from) {
@@ -35,8 +38,8 @@ export function fromSource(source) {
 			return;
 		}
 
-		// An error thrown by cb is not caught here (#2652). It leaves the promise as an uncaught
-		// exception, as it did from the read callback of a file before.
+		// An error thrown by cb is not caught here. It leaves the promise as an uncaught exception,
+		// as it did from the read callback of a file before.
 		if (opened instanceof Promise) {
 			opened.then(done, fail).catch(e =>
 				queueMicrotask(() => {
@@ -50,69 +53,96 @@ export function fromSource(source) {
 	});
 }
 
-// queryfn still uses the callback and its return value. Keep that fifth argument here until
-// it calls open directly (#2652). Without it, open returns rows or a promise of rows.
-function datafn(query, params, cb, idx) {
-	return query.sources[idx].open(params, !!cb, query, idx, cb);
-}
-
 function rowsSource(rows) {
-	return (params, async, query, idx, cb) => {
-		const data = rows(params, query, idx);
-		return cb ? cb(data, idx, query) : data;
-	};
+	return (params, async, query, idx) => rows(params, query, idx);
 }
 
-// Engines and user functions own the return value of their callback API. Some return cb's
-// result, others return null or nothing. Forward the callback unchanged while queryfn uses it.
+/*
+	Storage engines and the functions of alasql.from answer through a callback. In 4.x the
+	statement ran inside that callback, so its result was what the callback gave back, and what
+	the function returned was what the statement returned. Most functions end with
+	return cb(rows). Some return null, nothing or the rows. An async function gives a promise of
+	what cb gave. The callback now gives an object to stand for the result, which has a then for
+	an async function, and any other return value is kept for runQuery (#3370).
+*/
 function callbackSource(read) {
-	return (params, async, query, idx, cb) => {
-		if (cb) return read(params, cb, idx, query);
-		return callbackRows(done => read(params, done, idx, query));
-	};
+	return (params, async, query, idx) =>
+		callbackRows((done, fail) => {
+			const result = {then: (resolve, reject) => query.outcome().then(resolve, reject)};
+			const value = read(
+				params,
+				(rows, err) => {
+					// Engines and table functions pass the source index as their second argument.
+					if (err instanceof Error) fail(err);
+					else done(rows);
+					return result;
+				},
+				idx,
+				query
+			);
+			if (value !== result) keepReturned(query, idx, value);
+		});
 }
 
-// A SELECT, a storage engine or a registered table function may answer through its callback
-// before or after returning. Only create a promise if the callback hasn't run yet.
+function keepReturned(query, idx, value) {
+	if (value === undefined && query.returned) value = query.returned.value;
+	query.returned = {value, last: idx === query.sources.length - 1};
+}
+
+// Something that answers through a callback, before or after it returns. Only create a promise
+// if it hasn't answered yet.
 function callbackRows(read) {
 	let answer, resolve, reject;
-	function done(rows, err) {
-		// Engines and table functions pass the source index as their second argument.
-		if (err instanceof Error) {
-			if (reject) return reject(err);
-			throw err;
-		}
-		if (resolve) return resolve(rows);
-		answer = {rows};
-		return rows;
+	read(
+		rows => (resolve ? resolve(rows) : (answer = answer || {rows})),
+		error => (reject ? reject(error) : (answer = answer || {error}))
+	);
+	if (!answer) {
+		return new Promise((res, rej) => {
+			resolve = res;
+			reject = rej;
+		});
 	}
-	read(done);
-	if (answer) return answer.rows;
-	return new Promise((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
+	if ('error' in answer) throw answer.error;
+	return answer.rows;
+}
+
+// What the SELECT of an APPLY gives for one outer row, or a promise of it when one of its
+// sources answers later
+export function statementRows(statement, params, outer) {
+	return callbackRows((done, fail) =>
+		statement(params, (data, err) => (err ? fail(err) : done(data)), outer)
+	);
 }
 
 // A SELECT read as a table gives its rows, whatever modifier it has of its own. The part that
 // the head of (part) UNION ... reads gets the outer row of the head.
 const asTable = {modifier: 'RECORDSET'};
 
-function selectSource(statementOf, ofHead) {
-	return (params, async, query, idx, cb) => {
-		const statement = statementOf();
-		const outer = ofHead ? query.oldscope : undefined;
-		const read = done =>
-			statement(params, (data, err) => done(data && data.data, err), outer, asTable);
-		if (!cb) return callbackRows(read);
-
-		let result;
-		read((rows, err) => {
-			if (err) return reportError(err, query);
-			result = cb(rows, idx, query);
+function selectSource(source, statementOf, ofHead) {
+	source.statementOf = statementOf;
+	return (params, async, query) =>
+		callbackRows((done, fail) => {
+			let insync = true;
+			const answer = (data, err) => {
+				if (!err) done(data && data.data);
+				// 4.x: see errorsToCallback
+				else if (insync) reportError(err, query);
+				else fail(asError(err));
+			};
+			statementOf()(params, answer, ofHead ? query.oldscope : undefined, asTable);
+			insync = false;
 		});
-		return result;
-	};
+}
+
+/*
+	4.x: when a statement has a callback and every source answers at once, an error is thrown and
+	not given to the callback. Only a SELECT without sources gives it to the callback, and so does
+	a SELECT that reads such a SELECT as its last source, which ran inside that callback (#2652).
+*/
+export function errorsToCallback(query) {
+	const last = query.sources[query.sources.length - 1];
+	return !last || (!!last.statementOf && errorsToCallback(last.statementOf().query));
 }
 
 function tableSource(alasql, source, join) {
@@ -128,7 +158,7 @@ function tableSource(alasql, source, join) {
 	}
 	if (table.view) {
 		// Compile the view on first use and again after a schema change.
-		return selectSource(() => {
+		return selectSource(source, () => {
 			const view = alasql.databases[databaseid].tables[tableid];
 			if (view.viewSelect && (!view.select || view.selectSchemaVersion !== alasql.schemaVersion)) {
 				view.select = view.viewSelect.compile(view.viewDatabaseid);
@@ -160,11 +190,15 @@ function functionSource(alasql, item) {
 	const read = (params, cb, idx, query) => call.call(query, query, params, cb, idx, alasql);
 	const byCallback = callbackSource(read);
 
-	return (params, async, query, idx, cb) => {
+	return (params, async, query, idx) => {
 		// The function can be replaced after the query was compiled, so look it up for each run
-		const source = !cb && sources.get(alasql.from[name]);
-		if (source) return source.open(read(params, undefined, idx, query), async, query, idx);
-		return byCallback(params, async, query, idx, cb);
+		const source = sources.get(alasql.from[name]);
+		if (!source) return byCallback(params, async, query, idx);
+		const rows = source.open(read(params, undefined, idx, query), async, query, idx);
+		if (rows instanceof Promise && source.whileReading) {
+			keepReturned(query, idx, source.whileReading());
+		}
+		return rows;
 	};
 }
 
@@ -179,7 +213,6 @@ export function compileSource(alasql, bind, query, item, ofHead) {
 		onmiddlefn: returnTrue,
 		srcwherefns: '',
 		srcwherefn: returnTrue,
-		datafn,
 	};
 
 	if (item instanceof yy.Apply) {
@@ -214,7 +247,7 @@ export function compileSource(alasql, bind, query, item, ofHead) {
 		const statement = input.compile(databaseid);
 		// Let SELECT * expand from the data when the subquery only knows some of its columns.
 		source.columns = statement.query.dirtyColumns ? [] : statement.query.columns;
-		source.open = selectSource(() => statement, ofHead);
+		source.open = selectSource(source, () => statement, ofHead);
 	} else if (input instanceof yy.Search) {
 		type = 'subsearch';
 		const search = input.compile(databaseid);

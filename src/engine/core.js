@@ -1,4 +1,5 @@
 import makeParser from '../generated/parser.js';
+import {errorsToCallback} from './source.js';
 
 export default function install(alasql, internal) {
 	var alasqlparser = makeParser(alasql);
@@ -673,31 +674,48 @@ export default function install(alasql, internal) {
 			alasql.use(databaseid);
 		}
 		var res = [];
+		var insync = true;
+		var finished = false;
+		var toCallback = false;
+
+		function finish(err) {
+			finished = true;
+			if (useid !== databaseid) {
+				alasql.use(useid);
+			}
+			if (!err) return cb(res);
+			if (!cb) throw err;
+			return cb(null, err);
+		}
 
 		function adrunone(data, err) {
 			// Stop at the first statement that reports an error (#3156)
-			if (err) {
-				if (useid !== databaseid) {
-					alasql.use(useid);
-				}
-				if (!cb) throw err;
-				return cb(null, err);
-			}
+			if (err) return finish(err);
 			if (data !== undefined) {
 				res.push(data);
 			}
 
 			var astatement = ast.statements.shift();
 			if (!astatement) {
-				if (useid !== databaseid) {
-					alasql.use(useid);
-				}
-				cb(res);
+				finish();
 				return;
 			}
 
+			try {
+				start(astatement);
+			} catch (error) {
+				// 4.x: while every statement has answered at once, an error that a statement throws
+				// is thrown here too, except after a SELECT that gives its own to the callback. Later
+				// nobody would catch it. An error that cb threw is not sent back to it
+				if ((insync && !toCallback) || finished) throw error;
+				finish(error);
+			}
+		}
+
+		function start(astatement) {
 			if (astatement.compile) {
 				var statement = astatement.compile(alasql.useid);
+				if (sharesRuns(statement) && errorsToCallback(statement.query)) toCallback = true;
 				statement(params, adrunone, scope);
 				if (alasql.options.progress !== false) {
 					alasql.options.progress(noqueries, idx++);
@@ -714,6 +732,7 @@ export default function install(alasql, internal) {
 		}
 
 		adrunone(); /** @todo Check, why data is empty here */
+		insync = false;
 	};
 
 	/**

@@ -1,5 +1,6 @@
 import {distinctIndexes, sortRows, sortRowsWith} from './orderby.js';
 import {cloneDeep, hash} from '../utils/helpers.js';
+import {errorsToCallback, reportError} from '../engine/source.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -30,65 +31,113 @@ export default function install(alasql, internal) {
 		return fn.query && !fn.query.modifier ? {modifier: modifier} : undefined;
 	}
 
-	function queryfn(query, oldscope, cb, A, B) {
-		query.sourceslen = query.sources.length;
+	/*
+		One run of a compiled SELECT. The steps are to open the sources, join their rows and finish
+		the result, and they are the same when the rows of a source come later, as from a file.
+
+		With a callback the run answers once, with cb(result) or cb(null, err), and an error that
+		the callback itself throws is not sent back to it. Without one an error is thrown, as is
+		most often an error while every source answers at once (see errorsToCallback).
+		shape(query, result) gives the result the form of its modifier.
+	*/
+	function runQuery(query, ctx, shape) {
+		const cb = ctx.cb;
+		let answered = false;
+		let opened = false;
+		let result;
+		// Settles with the run when a source or an APPLY answers later
+		let later;
+		// Whether the function behind a source waits for the run itself, see outcome
+		let taken = false;
+
 		// Generated code reads this.query both when this is the query and when it is a source
 		query.query = query;
-		query.A = A;
-		query.B = B;
-		query.cb = cb;
-		query.oldscope = oldscope;
+		query.scope = query.oldscope ? cloneDeep(query.oldscope) : {};
+		query.returned = undefined;
 
-		query.scope = oldscope ? cloneDeep(oldscope) : {};
+		// The target of INTO calls it as well, and a file function reports an error to it
+		query.cb = function (res, err) {
+			if (err) return fail(err);
+			res = shape(query, res);
+			answered = true;
+			if (cb) cb(res);
+			return res;
+		};
+		query.outcome = function () {
+			taken = true;
+			// A run that has answered with an error may still wait for a source that never answers
+			return later && !answered ? later : Promise.resolve(result);
+		};
 
-		// First - refresh data sources
-
-		// A source that answers later, as a file does, calls back outside this function, where a
-		// thrown error would be uncaught and a promise would never settle. Such an error goes to
-		// the callback instead; an error while every source answers at once is thrown as before (#3155)
-		let insync = true;
-		let called = false;
-		if (cb) {
-			query.cb = function () {
-				called = true;
-				return cb.apply(this, arguments);
-			};
+		function fail(err) {
+			if (answered) return;
+			if (!cb) throw err;
+			answered = true;
+			return cb(null, err || new Error(err));
 		}
-		function sourcefn(data, idx, query) {
-			if (insync || !cb) return queryfn2(data, idx, query);
+
+		function guard(step) {
 			try {
-				return queryfn2(data, idx, query);
-			} catch (e) {
-				if (called) throw e;
-				called = true;
-				return cb(null, e);
+				return step();
+			} catch (err) {
+				// An error of opening the sources comes before the last one has answered
+				if (answered || (!later && !(opened && errorsToCallback(query)))) throw err;
+				if (!later && query.sources.length > 0) return reportError(err, query);
+				return fail(err);
 			}
 		}
 
-		let result;
-		query.sources.forEach(function (source, idx) {
-			source.query = query;
-			// With the query as this, so a subquery in an argument of a table function finds this.queriesfn
-			var rs = source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
-			if (typeof rs !== 'undefined') {
-				result = rs;
-			}
-		});
-		insync = false;
-
-		if (query.sources.length == 0) {
-			try {
-				result = queryfn3(query);
-			} catch (e) {
-				if (cb) return cb(null, e);
-				else throw e;
-			}
+		// Does a step now, or when the rows it waits for are in
+		function after(rows, step) {
+			if (!rows) return guard(step);
+			later = rows.then(() => guard(step), fail);
+			return later;
 		}
+
+		result = guard(() =>
+			after(openSources(query), () => {
+				opened = true;
+				return after(joinSources(query), () => finishRows(query));
+			})
+		);
+		if (later) {
+			result = undefined;
+			// Nobody waits for the run, so what is still thrown is an uncaught exception
+			later.catch(err => {
+				if (!taken) {
+					queueMicrotask(() => {
+						throw err;
+					});
+				}
+			});
+		}
+
+		// 4.x: the statement returns what the function behind its last source returned
+		const returned = query.returned;
+		if (returned && (returned.last || result === undefined)) return returned.value;
 		return result;
 	}
-	function queryfn2(data, idx, query) {
-		let source = query.sources[idx];
-		source.data = data;
+
+	// Gives a promise when a source answers later
+	function openSources(query) {
+		const waits = [];
+		query.sources.forEach(function (source, idx) {
+			source.query = query;
+			const rows = source.open(query.params, true, query, idx);
+			if (rows instanceof Promise) {
+				const wait = rows.then(r => setRows(source, r));
+				// The next source can throw, and then nobody waits for this one
+				wait.catch(() => {});
+				waits.push(wait);
+			} else {
+				setRows(source, rows);
+			}
+		});
+		if (waits.length > 0) return Promise.all(waits);
+	}
+
+	function setRows(source, rows) {
+		source.data = rows;
 		if (typeof source.data === 'function') {
 			source.getfn = source.data;
 			source.dontcache = source.getfn.dontcache;
@@ -97,17 +146,10 @@ export default function install(alasql, internal) {
 			}
 			source.data = {};
 		}
-
-		query.sourceslen--;
-		if (query.sourceslen > 0) return;
-
-		return queryfn3(query);
 	}
 
-	function queryfn3(query) {
-		var scope = query.scope,
-			jlen;
-
+	// Gives a promise when the SELECT of an APPLY answers later
+	function joinSources(query) {
 		// Preindexation of data sources
 		preIndex(query);
 
@@ -116,9 +158,6 @@ export default function install(alasql, internal) {
 		if (query.orderkeysfn) query.orderkeys = [];
 		if (query.distinctonfn) query.distinctonkeys = [];
 		if (query.groupfn) query.partition = internal.group.start();
-
-		// Level of Joins
-		var h = 0;
 
 		// A join run in another order than FROM collects its rows here, see compileWhereJoins
 		if (query.joinsorted) {
@@ -134,36 +173,26 @@ export default function install(alasql, internal) {
 			});
 		}
 
-		// An APPLY whose SELECT reads a file answers later; the outer rows it was run for wait here,
-		// and the query finishes once all of them have their rows (#3238)
 		query.applywaits = [];
-		var walking = true;
-		query.applyanswered = function () {
-			if (walking || query.applywaits.some(wait => !('data' in wait))) return;
-			var waits = query.applywaits;
-			query.applywaits = [];
-			try {
-				for (var w = 0; w < waits.length; w++) {
-					if (waits[w].err) throw waits[w].err;
-					applyRows(query, waits[w].scope, waits[w].h, waits[w].data);
-				}
-				// An APPLY further on may wait in turn
-				if (query.applywaits.length === 0) queryfn4(query);
-			} catch (e) {
-				if (!query.cb) throw e;
-				query.cb(null, e);
-			}
-		};
+		doJoin(query, query.scope, 0);
+		return joinLateRows(query);
+	}
 
-		// Start walking over data
-		doJoin(query, scope, h);
-		walking = false;
-		if (query.applywaits.length > 0) return;
-		return queryfn4(query);
+	// An APPLY whose SELECT reads a file answers later. The outer rows it was run for wait in
+	// applywaits, and are joined once all of them have their rows (#3238)
+	function joinLateRows(query) {
+		const waits = query.applywaits;
+		if (waits.length === 0) return;
+		query.applywaits = [];
+		return Promise.all(waits.map(wait => wait.rows)).then(function (rows) {
+			waits.forEach((wait, i) => applyRows(query, wait.scope, wait.h, rows[i]));
+			// An APPLY further on may wait in turn
+			return joinLateRows(query);
+		});
 	}
 
 	// Everything after the join: grouping, set operations, order, limit and the result
-	function queryfn4(query) {
+	function finishRows(query) {
 		var jlen;
 
 		if (query.joinsorted) {
@@ -420,9 +449,7 @@ export default function install(alasql, internal) {
 			var result = {rows: query.data, columns: query.columns};
 			return query.intofn(result, query.params, query.cb);
 		}
-		var res = query.data;
-		if (query.cb) res = query.cb(query.data, query.A, query.B);
-		return res;
+		return query.cb(query.data);
 	}
 
 	// Limiting
@@ -658,5 +685,5 @@ export default function install(alasql, internal) {
 		}
 	};
 
-	internal.queryfn = queryfn;
+	internal.runQuery = runQuery;
 }
