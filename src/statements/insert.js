@@ -341,7 +341,11 @@ export default function install(alasql, internal) {
 				};
 			}
 		} else if (this.default) {
-			var defaultrowfn = new Function('db,params,alasql', 'return {' + table.defaultfns + '};');
+			// An array given as a parameter has no defaults
+			var defaultrowfn = new Function(
+				'db,params,alasql',
+				'return {' + (table.defaultfns || '') + '};'
+			);
 			// INSERT ... DEFAULT VALUES skips every rule and trigger, also with an insert function
 			var insertfn = function (db, params, alasql) {
 				var row = defaultrowfn.call(this, db, params, alasql);
