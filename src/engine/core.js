@@ -1,5 +1,5 @@
 import makeParser from '../generated/parser.js';
-import {errorsToCallback} from './source.js';
+import {asError, errorsToCallback} from './source.js';
 
 export default function install(alasql, internal) {
 	var alasqlparser = makeParser(alasql);
@@ -676,7 +676,9 @@ export default function install(alasql, internal) {
 		var res = [];
 		var insync = true;
 		var finished = false;
-		var toCallback = false;
+		var failed = false;
+		// Set when the statement that was started last is a SELECT that gives errors to its callback
+		var toCallback;
 
 		function finish(err) {
 			finished = true;
@@ -684,13 +686,19 @@ export default function install(alasql, internal) {
 				alasql.use(useid);
 			}
 			if (!err) return cb(res);
+			failed = true;
 			if (!cb) throw err;
 			return cb(null, err);
 		}
 
 		function adrunone(data, err) {
-			// Stop at the first statement that reports an error (#3156)
-			if (err) return finish(err);
+			// The next statement runs in the callback of the one before it
+			var inCallback = toCallback;
+			toCallback = undefined;
+
+			// Stop at the first statement that reports an error (#3156). A file it still reads can
+			// give another one after it
+			if (err) return failed ? undefined : finish(err);
 			if (data !== undefined) {
 				res.push(data);
 			}
@@ -705,17 +713,21 @@ export default function install(alasql, internal) {
 				start(astatement);
 			} catch (error) {
 				// 4.x: while every statement has answered at once, an error that a statement throws
-				// is thrown here too, except after a SELECT that gives its own to the callback. Later
-				// nobody would catch it. An error that cb threw is not sent back to it
-				if ((insync && !toCallback) || finished) throw error;
-				finish(error);
+				// is thrown here too, except after a SELECT that gives its own to the callback (#3372).
+				// Later nobody would catch it. An error that cb threw is not sent back to it
+				if ((insync && !inCallback) || finished) throw error;
+				finish(inCallback && inCallback.source ? asError(error) : error);
 			}
 		}
 
 		function start(astatement) {
 			if (astatement.compile) {
 				var statement = astatement.compile(alasql.useid);
-				if (sharesRuns(statement) && errorsToCallback(statement.query)) toCallback = true;
+				if (sharesRuns(statement)) {
+					var sources = statement.query.sources;
+					var source = sources[sources.length - 1];
+					if (errorsToCallback(source)) toCallback = {source};
+				}
 				statement(params, adrunone, scope);
 				if (alasql.options.progress !== false) {
 					alasql.options.progress(noqueries, idx++);

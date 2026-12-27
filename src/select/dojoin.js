@@ -1,5 +1,3 @@
-import {statementRows} from '../engine/source.js';
-
 export default function install(alasql, internal) {
 	//
 	// Join all lines over sources
@@ -34,13 +32,29 @@ export default function install(alasql, internal) {
 				}
 			}
 		} else if (query.sources[h].applyselect) {
-			const rows = statementRows(query.sources[h].applyselect, query.params, scope);
-			if (rows instanceof Promise) {
-				// The join walks on. These rows join the outer row they were read for once all are in
-				rows.catch(() => {});
-				query.applywaits.push({scope: Object.assign({}, scope), h, rows});
-			} else {
-				applyRows(query, scope, h, rows);
+			var source = query.sources[h];
+			var answered = false;
+			var wait;
+			source.applyselect(
+				query.params,
+				function (data, err) {
+					answered = true;
+					// A SELECT that reads a file answers after the join has walked on: its rows join
+					// the outer row it was run for once every such answer is in (#3238)
+					if (wait) {
+						wait.data = data;
+						wait.err = err;
+						query.applyanswered();
+					} else {
+						if (err) throw err;
+						applyRows(query, scope, h, data);
+					}
+				},
+				scope
+			);
+			if (!answered) {
+				wait = {scope: Object.assign({}, scope), h: h};
+				query.applywaits.push(wait);
 			}
 		} else {
 			// STEP 1

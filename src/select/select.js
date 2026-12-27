@@ -686,6 +686,7 @@ export default function install(alasql, internal) {
 			srcwherefn: s.srcwherefn,
 			columns: s.columns,
 			open: s.open,
+			runInside: s.runInside,
 			statementOf: s.statementOf,
 			onleftfns: s.onleftfns,
 			optimization: s.optimization,

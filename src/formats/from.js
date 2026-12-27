@@ -1,4 +1,4 @@
-import {asError, fromSource, withSource} from '../engine/source.js';
+import {fromSource, withSource} from '../engine/source.js';
 
 export default function install(alasql, internal) {
 	var getXLSX = internal.getXLSX;
@@ -189,9 +189,8 @@ export default function install(alasql, internal) {
 	// JSONL and NDJSON have always returned [] while the file is still being read
 	function orEmptyArray(source) {
 		const from = fromSource(source);
-		source.whileReading = () => [];
 		return withSource(source, function (arg, opts, cb, idx, query) {
-			return from(arg, opts, cb, idx, query) ?? source.whileReading();
+			return from(arg, opts, cb, idx, query) ?? [];
 		});
 	}
 
@@ -205,7 +204,7 @@ export default function install(alasql, internal) {
 			path,
 			async,
 			data => (now ? (answer = {data}) : resolve(data)),
-			error => (now ? (answer = {error: asError(error)}) : reject(asError(error)))
+			error => (now ? (answer = {error}) : reject(error))
 		);
 		now = false;
 

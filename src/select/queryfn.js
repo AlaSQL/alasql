@@ -33,27 +33,24 @@ export default function install(alasql, internal) {
 
 	/*
 		One run of a compiled SELECT. The steps are to open the sources, join their rows and finish
-		the result, and they are the same when the rows of a source come later, as from a file.
+		the result. A source gives its rows to arrive, at once or later as a file does, and the one
+		that is last goes on with the join.
 
-		With a callback the run answers once, with cb(result) or cb(null, err), and an error that
-		the callback itself throws is not sent back to it. Without one an error is thrown, as is
-		most often an error while every source answers at once (see errorsToCallback).
+		With a callback the run answers with cb(result) or cb(null, err), and an error that the
+		callback itself throws is not sent back to it. Without one an error is thrown, as is most
+		often an error while every source answers at once (see errorsToCallback).
 		shape(query, result) gives the result the form of its modifier.
 	*/
 	function runQuery(query, ctx, shape) {
 		const cb = ctx.cb;
+		// True while the sources are opened
+		let insync = true;
 		let answered = false;
-		let opened = false;
-		let result;
-		// Settles with the run when a source or an APPLY answers later
-		let later;
-		// Whether the function behind a source waits for the run itself, see outcome
-		let taken = false;
+		let missing = query.sources.length;
 
 		// Generated code reads this.query both when this is the query and when it is a source
 		query.query = query;
 		query.scope = query.oldscope ? cloneDeep(query.oldscope) : {};
-		query.returned = undefined;
 
 		// The target of INTO calls it as well, and a file function reports an error to it
 		query.cb = function (res, err) {
@@ -63,11 +60,6 @@ export default function install(alasql, internal) {
 			if (cb) cb(res);
 			return res;
 		};
-		query.outcome = function () {
-			taken = true;
-			// A run that has answered with an error may still wait for a source that never answers
-			return later && !answered ? later : Promise.resolve(result);
-		};
 
 		function fail(err) {
 			if (answered) return;
@@ -76,64 +68,71 @@ export default function install(alasql, internal) {
 			return cb(null, err || new Error(err));
 		}
 
-		function guard(step) {
+		// source is the one whose rows the step follows, if any
+		function guard(step, source) {
 			try {
 				return step();
 			} catch (err) {
-				// An error of opening the sources comes before the last one has answered
-				if (answered || (!later && !(opened && errorsToCallback(query)))) throw err;
-				if (!later && query.sources.length > 0) return reportError(err, query);
+				if (answered || (insync && !errorsToCallback(source))) throw err;
+				if (insync && source) return reportError(err, query);
 				return fail(err);
 			}
 		}
 
-		// Does a step now, or when the rows it waits for are in
-		function after(rows, step) {
-			if (!rows) return guard(step);
-			later = rows.then(() => guard(step), fail);
-			return later;
+		// 4.x: a function can call back more than once. Every call counts as a source, and each one
+		// after the last source runs the rest of the query again (#3371)
+		function arrive(source, rows) {
+			setRows(source, rows);
+			missing--;
+			if (missing <= 0) return guard(joinAndFinish, source);
 		}
 
-		result = guard(() =>
-			after(openSources(query), () => {
-				opened = true;
-				return after(joinSources(query), () => finishRows(query));
-			})
-		);
-		if (later) {
-			result = undefined;
-			// Nobody waits for the run, so what is still thrown is an uncaught exception
-			later.catch(err => {
-				if (!taken) {
-					queueMicrotask(() => {
-						throw err;
-					});
-				}
-			});
+		function joinAndFinish() {
+			let walking = true;
+			// An APPLY whose SELECT reads a file answers later. The outer rows it was run for wait
+			// here, and are joined once all of them have their rows (#3238)
+			query.applywaits = [];
+			query.applyanswered = () => {
+				if (!walking) guard(joinLateRows);
+			};
+			joinSources(query);
+			walking = false;
+			if (query.applywaits.length === 0) return finishRows(query);
 		}
 
-		// 4.x: the statement returns what the function behind its last source returned
-		const returned = query.returned;
-		if (returned && (returned.last || result === undefined)) return returned.value;
-		return result;
-	}
+		function joinLateRows() {
+			const waits = query.applywaits;
+			if (waits.some(wait => !('data' in wait))) return;
+			query.applywaits = [];
+			for (const wait of waits) {
+				if (wait.err) return fail(wait.err);
+				applyRows(query, wait.scope, wait.h, wait.data);
+			}
+			// An APPLY further on may wait in turn
+			if (query.applywaits.length === 0) finishRows(query);
+		}
 
-	// Gives a promise when a source answers later
-	function openSources(query) {
-		const waits = [];
+		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
-			const rows = source.open(query.params, true, query, idx);
-			if (rows instanceof Promise) {
-				const wait = rows.then(r => setRows(source, r));
-				// The next source can throw, and then nobody waits for this one
-				wait.catch(() => {});
-				waits.push(wait);
-			} else {
-				setRows(source, rows);
-			}
+			const value = source.runInside
+				? source.runInside(query.params, giveTo(source), idx, query)
+				: arrive(source, source.open(query.params, true, query, idx));
+			if (value !== undefined) result = value;
 		});
-		if (waits.length > 0) return Promise.all(waits);
+		if (query.sources.length === 0) result = guard(joinAndFinish);
+		insync = false;
+		return result;
+
+		// The callback of a function or an engine, which may give an error in place of rows
+		function giveTo(source) {
+			return function (rows, err) {
+				// They pass the source index as their second argument
+				if (!(err instanceof Error)) return arrive(source, rows);
+				if (insync) throw err;
+				return fail(err);
+			};
+		}
 	}
 
 	function setRows(source, rows) {
@@ -148,7 +147,6 @@ export default function install(alasql, internal) {
 		}
 	}
 
-	// Gives a promise when the SELECT of an APPLY answers later
 	function joinSources(query) {
 		// Preindexation of data sources
 		preIndex(query);
@@ -173,22 +171,7 @@ export default function install(alasql, internal) {
 			});
 		}
 
-		query.applywaits = [];
 		doJoin(query, query.scope, 0);
-		return joinLateRows(query);
-	}
-
-	// An APPLY whose SELECT reads a file answers later. The outer rows it was run for wait in
-	// applywaits, and are joined once all of them have their rows (#3238)
-	function joinLateRows(query) {
-		const waits = query.applywaits;
-		if (waits.length === 0) return;
-		query.applywaits = [];
-		return Promise.all(waits.map(wait => wait.rows)).then(function (rows) {
-			waits.forEach((wait, i) => applyRows(query, wait.scope, wait.h, rows[i]));
-			// An APPLY further on may wait in turn
-			return joinLateRows(query);
-		});
 	}
 
 	// Everything after the join: grouping, set operations, order, limit and the result
