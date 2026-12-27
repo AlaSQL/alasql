@@ -105,6 +105,8 @@ describe(`Test ${testId} - MATRIX with result columns that share a name`, functi
 	it('G) Rows as objects, also of a MATRIX read as a table, have one value for each name', function () {
 		assert.deepStrictEqual(alasql('SELECT 0 AS c, 27 AS c'), [{c: 27}]);
 		assert.deepStrictEqual(alasql('SELECT * FROM (MATRIX OF SELECT 0 AS c, 27 AS c)'), [{c: 27}]);
+		alasql('CREATE VIEW v AS MATRIX OF SELECT 0 AS c, 27 AS c');
+		assert.deepStrictEqual(alasql('SELECT * FROM v'), [{c: 27}]);
 	});
 
 	it('H) The statement can run again with other parameters', function () {
