@@ -144,6 +144,11 @@ export default function install(alasql, internal) {
 //alasql.userlib = alasql.fn;
 */
 
+	// The JavaScript of r, which reads the value of s as y, or no value when s is null or undefined
+	function unlessNull(s, r) {
+		return `(y=${s},y==null?undefined:${r})`;
+	}
+
 	var stdlib = (alasql.stdlib = {});
 	var stdfn = (alasql.stdfn = {});
 
@@ -172,7 +177,7 @@ export default function install(alasql, internal) {
 		return `((typeof ${a} === "undefined" || ${a} === null) ? ${b} : ${a})`;
 	};
 	stdlib.INSTR = function (s, p) {
-		return `((${s}).indexOf(${p}) + 1)`;
+		return unlessNull(s, `y.indexOf(${p})+1`);
 	};
 
 	//stdlib.LEN = stdlib.LENGTH = function(s) {return '('+s+'+"").length';};
@@ -190,13 +195,13 @@ export default function install(alasql, internal) {
 	// Returns a character expression after it removes leading blanks.
 	// see https://docs.microsoft.com/en-us/sql/t-sql/functions/ltrim-transact-sql
 	stdlib.LTRIM = function (s) {
-		return und(s, 'y.replace(/^[ ]+/,"")');
+		return unlessNull(s, 'y.replace(/^[ ]+/,"")');
 	};
 
 	// Returns a character string after truncating all trailing spaces.
 	// see https://docs.microsoft.com/en-us/sql/t-sql/functions/rtrim-transact-sql
 	stdlib.RTRIM = function (s) {
-		return und(s, 'y.replace(/[ ]+$/,"")');
+		return unlessNull(s, 'y.replace(/[ ]+$/,"")');
 	};
 
 	stdlib.MAX = stdlib.GREATEST = function () {
@@ -219,8 +224,8 @@ export default function install(alasql, internal) {
 		stdlib.SUBSTR =
 		stdlib.MID =
 			function (a, b, c) {
-				if (arguments.length == 2) return und(a, 'y.substr(' + b + '-1)');
-				else if (arguments.length == 3) return und(a, 'y.substr(' + b + '-1,' + c + ')');
+				if (arguments.length == 2) return unlessNull(a, 'y.substr(' + b + '-1)');
+				else if (arguments.length == 3) return unlessNull(a, 'y.substr(' + b + '-1,' + c + ')');
 			};
 
 	stdfn.REGEXP_LIKE = function (a, b, c) {
@@ -277,7 +282,7 @@ export default function install(alasql, internal) {
 	};
 
 	stdlib.TRIM = function (s) {
-		return und(s, 'y.trim()');
+		return unlessNull(s, 'y.trim()');
 	};
 
 	stdlib.UPPER = stdlib.UCASE = function (s) {
