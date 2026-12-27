@@ -190,7 +190,8 @@ export function writeToArray(operation, paramIndex, compile) {
 // empty slot becomes undefined (#3367)
 function replaceRows(data, rows) {
 	data.length = 0;
-	for (const row of rows) data.push(row);
+	// By index, as for...of takes longer here for a long array on Node
+	for (let i = 0; i < rows.length; i++) data.push(rows[i]);
 }
 
 /*
