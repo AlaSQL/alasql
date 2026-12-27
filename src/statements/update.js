@@ -53,6 +53,7 @@ export default function install(alasql, internal) {
 
 		databaseid = internal.bind.table(this.table, databaseid).databaseid;
 		var tableid = this.table.tableid;
+		const isParam = this.table.isParam;
 
 		// A subquery can be in SET as well as in WHERE (#3140)
 		if (this.queries) {
@@ -105,7 +106,7 @@ export default function install(alasql, internal) {
 
 			//		console.log(db.engineid);
 			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
-			if (db.engineid && alasql.engines[db.engineid].updateTable) {
+			if (!isParam && db.engineid && alasql.engines[db.engineid].updateTable) {
 				//			console.log('updateTable');
 				return alasql.engines[db.engineid].updateTable(
 					databaseid,
@@ -117,7 +118,7 @@ export default function install(alasql, internal) {
 				);
 			}
 
-			if (alasql.options.autocommit && db.engineid) {
+			if (!isParam && alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 			}
 
@@ -133,7 +134,7 @@ export default function install(alasql, internal) {
 				output: !!self.output,
 			});
 
-			if (alasql.options.autocommit && db.engineid) {
+			if (!isParam && alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 			}
 

@@ -43,6 +43,7 @@ export default function install(alasql, internal) {
 		const ref = internal.bind.table(this.table, databaseid);
 		databaseid = ref.databaseid;
 		var tableid = this.table.tableid;
+		const isParam = this.table.isParam;
 		var statement;
 		var db = ref.db;
 
@@ -60,7 +61,7 @@ export default function install(alasql, internal) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
 				var where = r => wherefn.call(run, r, params, alasql);
 
-				if (db.engineid && alasql.engines[db.engineid].deleteFromTable) {
+				if (!isParam && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
 					return alasql.engines[db.engineid].deleteFromTable(
 						databaseid,
 						tableid,
@@ -71,6 +72,7 @@ export default function install(alasql, internal) {
 				}
 
 				if (
+					!isParam &&
 					alasql.options.autocommit &&
 					db.engineid &&
 					(db.engineid == 'LOCALSTORAGE' || db.engineid == 'FILESTORAGE')
@@ -88,6 +90,7 @@ export default function install(alasql, internal) {
 				var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 				if (
+					!isParam &&
 					alasql.options.autocommit &&
 					db.engineid &&
 					(db.engineid == 'LOCALSTORAGE' || db.engineid == 'FILESTORAGE')
@@ -101,13 +104,13 @@ export default function install(alasql, internal) {
 			};
 		} else {
 			statement = function (params, cb) {
-				if (db.engineid && alasql.engines[db.engineid].deleteFromTable) {
+				if (!isParam && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
 					return alasql.engines[db.engineid].deleteFromTable(databaseid, tableid, null, params, cb);
 				}
 
 				// Any engine with loadTableData and saveTableData can hold the table, also one
 				// registered by the user, so the engine is not limited by name here
-				if (alasql.options.autocommit && db.engineid) {
+				if (!isParam && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
@@ -115,7 +118,7 @@ export default function install(alasql, internal) {
 				table.dirty = true;
 				var written = writeRows(table, 'delete', null, {output: !!self.output});
 
-				if (alasql.options.autocommit && db.engineid) {
+				if (!isParam && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 				}
 

@@ -88,6 +88,7 @@ export default function install(alasql, internal) {
 		var db = ref.db;
 		//	console.log(self);
 		var tableid = self.into.tableid;
+		const isParam = self.into.isParam;
 		var table = db.tables[tableid];
 
 		if (!table) {
@@ -298,7 +299,7 @@ export default function install(alasql, internal) {
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
 			selectfn = this.select.compile(databaseid);
-			if (db.engineid && alasql.engines[db.engineid].intoTable) {
+			if (!isParam && db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
 					var aa = selectfn(params);
 					var res = alasql.engines[db.engineid].intoTable(
@@ -380,7 +381,12 @@ export default function install(alasql, internal) {
 		//    console.log(1,s);
 		//    	console.log(s33);
 
-		if (db.engineid && alasql.engines[db.engineid].intoTable && alasql.options.autocommit) {
+		if (
+			!isParam &&
+			db.engineid &&
+			alasql.engines[db.engineid].intoTable &&
+			alasql.options.autocommit
+		) {
 			var statement = function (params, cb) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
 				if (!rowsfn) {
@@ -396,7 +402,7 @@ export default function install(alasql, internal) {
 				//console.log(databaseid);
 				var db = alasql.databases[databaseid];
 
-				if (alasql.options.autocommit && db.engineid) {
+				if (!isParam && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
@@ -404,7 +410,7 @@ export default function install(alasql, internal) {
 				function insertRows(rows) {
 					var res = insertfn.call(run, db, params, alasql, rows);
 
-					if (alasql.options.autocommit && db.engineid) {
+					if (!isParam && alasql.options.autocommit && db.engineid) {
 						alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 					}
 					return alasql.options.nocount ? undefined : res;
