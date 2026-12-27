@@ -235,7 +235,7 @@ export default function install(alasql, internal) {
 			if (this.joins) {
 				for (const jn of this.joins) {
 					// a source without a name and without a table fails here, as it did
-					void (jn.as || jn.table.tableid);
+					void (jn.as || jn.json || jn.table.tableid);
 					if (jn.table) {
 						const ref = internal.bind.table(jn.table, databaseid);
 						if (ref.db === undefined) {
@@ -244,7 +244,7 @@ export default function install(alasql, internal) {
 						if (ref.db.tables[jn.table.tableid] === undefined) {
 							throw new Error('Table does not exist: ' + jn.table.tableid);
 						}
-					} else if (!(jn.select || jn.param || jn.func)) {
+					} else if (!(jn.select || jn.param || jn.func || jn.variable || jn.json)) {
 						throw new Error('Unknown type of FROM clause');
 					}
 				}
@@ -695,6 +695,7 @@ export default function install(alasql, internal) {
 			srcwherefns: s.srcwherefns,
 			srcwherefn: s.srcwherefn,
 			columns: s.columns,
+			open: s.open,
 			datafn: s.datafn,
 			onleftfns: s.onleftfns,
 			optimization: s.optimization,
