@@ -119,6 +119,9 @@ export default function install(alasql, internal) {
 
 		// INSERT INTO table VALUES
 		if (this.values) {
+			// One tuple cannot read a preceding row. Keep the generator for multiple tuples
+			// and for VALUES ?, where a single parameter can supply any number of rows.
+			const singleTuple = this.values.length === 1 && Array.isArray(this.values[0]);
 			if (this.queries) {
 				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
@@ -256,7 +259,7 @@ export default function install(alasql, internal) {
 					s += 'a.$id=db.counter++;';
 					s += 'db.objects[a.$id]=a;';
 				}
-				s += 'yield a;';
+				s += singleTuple ? 'return [a];' : 'yield a;';
 				if (rowsparam) {
 					s += '}';
 				}
@@ -264,7 +267,7 @@ export default function install(alasql, internal) {
 
 			rowsfn = new Function(
 				'db, params, alasql',
-				'var y;var a,x;' + dirty + 'return (function*(){' + s + '}).call(this);'
+				'var y;var a,x;' + dirty + (singleTuple ? s : 'return (function*(){' + s + '}).call(this);')
 			);
 			// 4.x: whether the rows go through the insert of the table is fixed here, when the
 			// statement compiles
