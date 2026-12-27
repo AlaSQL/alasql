@@ -73,7 +73,12 @@ export default function install(alasql) {
 					var origRef = self[refProp];
 					var stmt;
 					try {
-						self[refProp] = new yy.Table({tableid: tmpid, databaseid: db.databaseid});
+						// Only the write target is in memory. A SELECT can still read stored tables.
+						self[refProp] = new yy.Table({
+							tableid: tmpid,
+							databaseid: db.databaseid,
+							isParam: true,
+						});
 						stmt = self.compile(databaseid);
 					} finally {
 						self[refProp] = origRef;
