@@ -5,7 +5,7 @@ import {RunContext} from '../engine/runcontext.js';
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var Query = alasql.Query;
-	var queryfn = internal.queryfn;
+	var runQuery = internal.runQuery;
 	/*
 //
 // Select run-time part for Alasql.js
@@ -248,7 +248,7 @@ export default function install(alasql, internal) {
 			if (this.joins) {
 				for (const jn of this.joins) {
 					// a source without a name and without a table fails here, as it did
-					void (jn.as || jn.table.tableid);
+					void (jn.as || jn.json || jn.table.tableid);
 					if (jn.table) {
 						const ref = internal.bind.table(jn.table, databaseid);
 						if (ref.db === undefined) {
@@ -257,7 +257,7 @@ export default function install(alasql, internal) {
 						if (ref.db.tables[jn.table.tableid] === undefined) {
 							throw new Error('Table does not exist: ' + jn.table.tableid);
 						}
-					} else if (!(jn.select || jn.param || jn.func)) {
+					} else if (!(jn.select || jn.param || jn.func || jn.variable || jn.json)) {
 						throw new Error('Unknown type of FROM clause');
 					}
 				}
@@ -424,142 +424,8 @@ export default function install(alasql, internal) {
 				if (typeof run.offsetParam !== 'undefined') {
 					run.ctx.offset = params ? params[run.offsetParam] : undefined;
 				}
-				// Note the callback function has the data and error reversed due to existing code in promiseExec which has the
-				// err and data swapped.  This trickles down into alasql.exec and further. Rather than risk breaking the whole thing,
-				// the (data, err) standard is maintained here.
-				var res1 = queryfn(run, oldscope, function (res, err) {
-					if (err) {
-						if (cb) {
-							return cb(null, err);
-						}
-						throw err;
-					}
-					if (run.rownums.length > 0) {
-						for (var i = 0, ilen = res.length; i < ilen; i++) {
-							for (var j = 0, jlen = run.rownums.length; j < jlen; j++) {
-								res[i][run.rownums[j]] = i + 1;
-							}
-						}
-					}
-
-					// Handle GROUP_ROW_NUMBER() and ROW_NUMBER() OVER (PARTITION BY ...) - restart numbering when grouping column(s) change
-					if (run.grouprownums && run.grouprownums.length > 0) {
-						for (var j = 0, jlen = run.grouprownums.length; j < jlen; j++) {
-							var config = run.grouprownums[j];
-							var partitionColumns;
-
-							// Determine which columns to partition by
-							if (config.partitionColumns && config.partitionColumns.length > 0) {
-								// Use explicit PARTITION BY columns
-								partitionColumns = config.partitionColumns;
-							} else {
-								// Fall back to first column for GROUP_ROW_NUMBER()
-								var columnKeys = Object.keys(res[0] || {});
-								partitionColumns = [columnKeys[0]];
-							}
-
-							var prevValues = null;
-							var rowNum = 0;
-
-							for (var i = 0, ilen = res.length; i < ilen; i++) {
-								// Get current partition key (combination of all partition columns)
-								var currentValues = partitionColumns
-									.map(function (col) {
-										return res[i][col];
-									})
-									.join('|');
-
-								// Reset counter when partition changes
-								if (i === 0 || currentValues !== prevValues) {
-									rowNum = 1;
-								} else {
-									rowNum++;
-								}
-
-								res[i][config.as] = rowNum;
-								prevValues = currentValues;
-							}
-						}
-					}
-
-					// Handle window aggregate functions - COUNT/MAX/MIN/SUM/AVG with OVER (PARTITION BY ...)
-					if (run.windowaggrs && run.windowaggrs.length > 0) {
-						for (var j = 0, jlen = run.windowaggrs.length; j < jlen; j++) {
-							var config = run.windowaggrs[j];
-							var partitions = {};
-
-							// Group rows by partition
-							for (var i = 0, ilen = res.length; i < ilen; i++) {
-								var partitionKey =
-									config.partitionColumns && config.partitionColumns.length > 0
-										? config.partitionColumns
-												.map(function (col) {
-													return res[i][col];
-												})
-												.join('|')
-										: '__all__';
-
-								if (!partitions[partitionKey]) partitions[partitionKey] = [];
-								partitions[partitionKey].push(i);
-							}
-
-							// Calculate and assign aggregate for each partition
-							for (var partitionKey in partitions) {
-								var rowIndices = partitions[partitionKey];
-								var values = [];
-								var colId = config.expression && config.expression.columnid;
-
-								// Collect values from partition rows
-								if (config.aggregatorid !== 'COUNT' || (colId && colId !== '*')) {
-									for (var k = 0; k < rowIndices.length; k++) {
-										var val = res[rowIndices[k]][colId];
-										if (val != null) values.push(val);
-									}
-								}
-
-								// Calculate aggregate
-								var aggregateValue;
-								switch (config.aggregatorid) {
-									case 'COUNT':
-										aggregateValue = colId && colId !== '*' ? values.length : rowIndices.length;
-										break;
-									case 'SUM':
-										aggregateValue = values.reduce(function (sum, v) {
-											return sum + v;
-										}, 0);
-										break;
-									case 'AVG':
-										aggregateValue =
-											values.length > 0
-												? values.reduce(function (sum, v) {
-														return sum + v;
-													}, 0) / values.length
-												: null;
-										break;
-									case 'MAX':
-										aggregateValue = values.length > 0 ? Math.max.apply(null, values) : null;
-										break;
-									case 'MIN':
-										aggregateValue = values.length > 0 ? Math.min.apply(null, values) : null;
-										break;
-								}
-
-								// Assign aggregate value to all rows in partition
-								for (var k = 0; k < rowIndices.length; k++) {
-									res[rowIndices[k]][config.as] = aggregateValue;
-								}
-							}
-						}
-					}
-
-					var res2 = modify(run, res);
-
-					if (cb) {
-						cb(res2);
-					}
-					return res2;
-				});
-				return res1;
+				run.oldscope = oldscope;
+				return runQuery(run, run.ctx, shapeResult);
 			};
 
 			statement.query = query;
@@ -614,6 +480,130 @@ export default function install(alasql, internal) {
 	function sameAliases(a, b) {
 		if (!Array.isArray(a) || !Array.isArray(b)) return (a && a.as) == (b && b.as);
 		return a.every((item, i) => (item && item.as) == (b[i] && b[i].as));
+	}
+
+	// The finished rows of a run, with the columns that number and count them, in the shape its
+	// modifier asks for. The result of INTO comes here too, and is mostly a number.
+	function shapeResult(run, res) {
+		if (run.rownums.length > 0) {
+			for (var i = 0, ilen = res.length; i < ilen; i++) {
+				for (var j = 0, jlen = run.rownums.length; j < jlen; j++) {
+					res[i][run.rownums[j]] = i + 1;
+				}
+			}
+		}
+
+		// Handle GROUP_ROW_NUMBER() and ROW_NUMBER() OVER (PARTITION BY ...) - restart numbering when grouping column(s) change
+		if (run.grouprownums && run.grouprownums.length > 0) {
+			for (var j = 0, jlen = run.grouprownums.length; j < jlen; j++) {
+				var config = run.grouprownums[j];
+				var partitionColumns;
+
+				// Determine which columns to partition by
+				if (config.partitionColumns && config.partitionColumns.length > 0) {
+					// Use explicit PARTITION BY columns
+					partitionColumns = config.partitionColumns;
+				} else {
+					// Fall back to first column for GROUP_ROW_NUMBER()
+					var columnKeys = Object.keys(res[0] || {});
+					partitionColumns = [columnKeys[0]];
+				}
+
+				var prevValues = null;
+				var rowNum = 0;
+
+				for (var i = 0, ilen = res.length; i < ilen; i++) {
+					// Get current partition key (combination of all partition columns)
+					var currentValues = partitionColumns
+						.map(function (col) {
+							return res[i][col];
+						})
+						.join('|');
+
+					// Reset counter when partition changes
+					if (i === 0 || currentValues !== prevValues) {
+						rowNum = 1;
+					} else {
+						rowNum++;
+					}
+
+					res[i][config.as] = rowNum;
+					prevValues = currentValues;
+				}
+			}
+		}
+
+		// Handle window aggregate functions - COUNT/MAX/MIN/SUM/AVG with OVER (PARTITION BY ...)
+		if (run.windowaggrs && run.windowaggrs.length > 0) {
+			for (var j = 0, jlen = run.windowaggrs.length; j < jlen; j++) {
+				var config = run.windowaggrs[j];
+				var partitions = {};
+
+				// Group rows by partition
+				for (var i = 0, ilen = res.length; i < ilen; i++) {
+					var partitionKey =
+						config.partitionColumns && config.partitionColumns.length > 0
+							? config.partitionColumns
+									.map(function (col) {
+										return res[i][col];
+									})
+									.join('|')
+							: '__all__';
+
+					if (!partitions[partitionKey]) partitions[partitionKey] = [];
+					partitions[partitionKey].push(i);
+				}
+
+				// Calculate and assign aggregate for each partition
+				for (var partitionKey in partitions) {
+					var rowIndices = partitions[partitionKey];
+					var values = [];
+					var colId = config.expression && config.expression.columnid;
+
+					// Collect values from partition rows
+					if (config.aggregatorid !== 'COUNT' || (colId && colId !== '*')) {
+						for (var k = 0; k < rowIndices.length; k++) {
+							var val = res[rowIndices[k]][colId];
+							if (val != null) values.push(val);
+						}
+					}
+
+					// Calculate aggregate
+					var aggregateValue;
+					switch (config.aggregatorid) {
+						case 'COUNT':
+							aggregateValue = colId && colId !== '*' ? values.length : rowIndices.length;
+							break;
+						case 'SUM':
+							aggregateValue = values.reduce(function (sum, v) {
+								return sum + v;
+							}, 0);
+							break;
+						case 'AVG':
+							aggregateValue =
+								values.length > 0
+									? values.reduce(function (sum, v) {
+											return sum + v;
+										}, 0) / values.length
+									: null;
+							break;
+						case 'MAX':
+							aggregateValue = values.length > 0 ? Math.max.apply(null, values) : null;
+							break;
+						case 'MIN':
+							aggregateValue = values.length > 0 ? Math.min.apply(null, values) : null;
+							break;
+					}
+
+					// Assign aggregate value to all rows in partition
+					for (var k = 0; k < rowIndices.length; k++) {
+						res[rowIndices[k]][config.as] = aggregateValue;
+					}
+				}
+			}
+		}
+
+		return modify(run, res);
 	}
 
 	/**
@@ -710,7 +700,9 @@ export default function install(alasql, internal) {
 			srcwherefns: s.srcwherefns,
 			srcwherefn: s.srcwherefn,
 			columns: s.columns,
-			datafn: s.datafn,
+			open: s.open,
+			runInside: s.runInside,
+			statementOf: s.statementOf,
 			onleftfns: s.onleftfns,
 			optimization: s.optimization,
 			applyselect: s.applyselect,
