@@ -19,7 +19,8 @@ import {
 	and keys of tablerules.js, the write to table.data, the key and other indexes, and the AFTER
 	triggers. writeRows calls the functions the table has, so a table without them, or with
 	functions of its own, gets what they do. The statements build the rows, with their defaults,
-	and storage engines write rows their own way, in the statements.
+	and storage engines write rows their own way, in the statements. An array given as a parameter
+	is written as the data of a table without any of this (writeToArray).
 */
 
 const alreadyExists = {
@@ -132,6 +133,69 @@ function deleteEveryRow(table, ctx) {
 	for (const ix in table.indices) table.indices[ix] = {};
 
 	return {count, output};
+}
+
+/**
+	UPDATE ?, DELETE FROM ? and INSERT INTO ? write to the array that a parameter holds. For
+	writeRows the array is the data of a table without columns, keys or triggers, and it belongs to
+	no database
+	@param {object} internal
+	@param {string} operation 'UPDATE', 'DELETE' or 'INSERT', for the error
+	@param {number|string} paramIndex
+	@param {function} compile Gives the statement function, which gets that table as its fourth
+	argument
+	@return {function} The compiled statement
+*/
+export function writeToArray(internal, operation, paramIndex, compile) {
+	let statement, compiledFor;
+
+	return function (params, cb) {
+		const data = params[paramIndex];
+		if (!Array.isArray(data)) {
+			const err = new Error(operation + ' requires an array for parameter ' + paramIndex);
+			if (cb) return cb(null, err);
+			throw err;
+		}
+
+		const table = {data};
+		let finished = false;
+
+		function finish(res, err) {
+			finished = true;
+			try {
+				if (!err && table.data !== data) replaceRows(data, table.data);
+			} catch (error) {
+				res = null;
+				err = error;
+			}
+			if (cb) return cb(res, err);
+			if (err) throw err;
+			return res;
+		}
+
+		try {
+			// Compiled at the first run and not before, so that an error of the compile goes to cb too
+			const key = internal.compileKey();
+			if (compiledFor !== key) {
+				statement = compile();
+				compiledFor = key;
+			}
+			return cb
+				? statement(params, finish, undefined, table)
+				: finish(statement(params, undefined, undefined, table));
+		} catch (err) {
+			// An error that cb threw is not reported to cb
+			if (finished) throw err;
+			return finish(null, err);
+		}
+	};
+}
+
+// INSERT and DELETE give a table a new array, and the caller's array gets the rows of it once the
+// statement has succeeded. 4.x: every row is written again, so an empty slot becomes undefined
+function replaceRows(data, rows) {
+	data.length = 0;
+	for (const row of rows) data.push(row);
 }
 
 /*

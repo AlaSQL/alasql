@@ -7,3 +7,5 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+
+alasql.yy.compileParamValue # removed, UPDATE, DELETE and INSERT on ? make no temporary table (#2682)
