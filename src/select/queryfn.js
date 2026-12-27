@@ -54,8 +54,13 @@ export default function install(alasql, internal) {
 				return cb.apply(this, arguments);
 			};
 		}
+		let result;
 		function sourcefn(data, idx, query) {
-			if (insync || !cb) return queryfn2(data, idx, query);
+			if (insync || !cb) {
+				const res = queryfn2(data, idx, query);
+				if (res !== undefined) result = res;
+				return res;
+			}
 			try {
 				return queryfn2(data, idx, query);
 			} catch (e) {
@@ -65,14 +70,10 @@ export default function install(alasql, internal) {
 			}
 		}
 
-		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			// With the query as this, so a subquery in an argument of a table function finds this.queriesfn
-			var rs = source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
-			if (typeof rs !== 'undefined') {
-				result = rs;
-			}
+			source.datafn.call(query, query, query.params, sourcefn, idx, alasql);
 		});
 		insync = false;
 

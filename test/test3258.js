@@ -212,17 +212,17 @@ describe('Test 3258 - opening sources in FROM and JOIN', function () {
 		}
 	});
 
-	it('preserves a registered function’s return value and the timing of its callback', async function () {
+	it('returns the result and keeps the timing of a registered function’s callback', async function () {
 		const answers = [];
 		const done = rows => answers.push(rows);
-		assert.strictEqual(alasql('SELECT COLUMN id FROM VOID3258(1)', [], done), undefined);
+		assert.deepStrictEqual(alasql('SELECT COLUMN id FROM VOID3258(1)', [], done), [1]);
 		assert.deepStrictEqual(answers, [[1]]);
 		await new Promise(resolve => {
 			const result = alasql('SELECT COLUMN id FROM LATER3258(2, 1)', [], rows => {
 				done(rows);
 				resolve();
 			});
-			assert.strictEqual(result, null);
+			assert.strictEqual(result, undefined);
 			assert.deepStrictEqual(answers, [[1]]);
 		});
 		assert.deepStrictEqual(answers, [[1], [2]]);
