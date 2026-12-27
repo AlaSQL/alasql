@@ -1,5 +1,5 @@
 import {RunContext} from '../engine/runcontext.js';
-import {writeRows, outputRows} from './write.js';
+import {writeRows, writeToArray, outputRows} from './write.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -33,17 +33,21 @@ export default function install(alasql, internal) {
 	};
 
 	yy.Delete.prototype.compile = function (databaseid) {
-		var self = this;
-
-		// Handle ParamValue (anonymous data table) - wrap execution
 		if (this.table instanceof yy.ParamValue) {
-			return yy.compileParamValue(this.table.param, 'DELETE', true, databaseid, self, 'table');
+			return writeToArray('DELETE', this.table.param, () =>
+				compileDelete.call(this, databaseid || 'alasql')
+			);
 		}
+		return compileDelete.call(this, databaseid);
+	};
+
+	// The statement function gets the table to write to in target when that is an array (writeToArray)
+	function compileDelete(databaseid) {
+		var self = this;
 
 		const ref = internal.bind.table(this.table, databaseid);
 		databaseid = ref.databaseid;
 		var tableid = this.table.tableid;
-		const isParam = this.table.isParam;
 		var statement;
 		var db = ref.db;
 
@@ -57,11 +61,11 @@ export default function install(alasql, internal) {
 				'var y;return (' + this.where.toJS('r', '') + ')'
 			);
 
-			statement = function (params, cb) {
+			statement = function (params, cb, scope, target) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
 				var where = r => wherefn.call(run, r, params, alasql);
 
-				if (!isParam && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
+				if (!target && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
 					return alasql.engines[db.engineid].deleteFromTable(
 						databaseid,
 						tableid,
@@ -72,7 +76,7 @@ export default function install(alasql, internal) {
 				}
 
 				if (
-					!isParam &&
+					!target &&
 					alasql.options.autocommit &&
 					db.engineid &&
 					(db.engineid == 'LOCALSTORAGE' || db.engineid == 'FILESTORAGE')
@@ -80,7 +84,7 @@ export default function install(alasql, internal) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
-				var table = db.tables[tableid];
+				var table = target || db.tables[tableid];
 				var written = writeRows(table, 'delete', where, {
 					alasql: alasql,
 					databaseid: databaseid,
@@ -90,7 +94,7 @@ export default function install(alasql, internal) {
 				var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 				if (
-					!isParam &&
+					!target &&
 					alasql.options.autocommit &&
 					db.engineid &&
 					(db.engineid == 'LOCALSTORAGE' || db.engineid == 'FILESTORAGE')
@@ -103,22 +107,22 @@ export default function install(alasql, internal) {
 				return res;
 			};
 		} else {
-			statement = function (params, cb) {
-				if (!isParam && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
+			statement = function (params, cb, scope, target) {
+				if (!target && db.engineid && alasql.engines[db.engineid].deleteFromTable) {
 					return alasql.engines[db.engineid].deleteFromTable(databaseid, tableid, null, params, cb);
 				}
 
 				// Any engine with loadTableData and saveTableData can hold the table, also one
 				// registered by the user, so the engine is not limited by name here
-				if (!isParam && alasql.options.autocommit && db.engineid) {
+				if (!target && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
-				var table = db.tables[tableid];
+				var table = target || db.tables[tableid];
 				table.dirty = true;
 				var written = writeRows(table, 'delete', null, {output: !!self.output});
 
-				if (!isParam && alasql.options.autocommit && db.engineid) {
+				if (!target && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 				}
 
@@ -130,7 +134,7 @@ export default function install(alasql, internal) {
 		}
 
 		return statement;
-	};
+	}
 
 	yy.Delete.prototype.execute = function (databaseid, params, cb) {
 		return this.compile(databaseid)(params, cb);
