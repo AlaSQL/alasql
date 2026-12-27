@@ -88,7 +88,9 @@ export default function install(alasql, internal) {
 		}
 		if (select.joins) {
 			for (const jn of select.joins) {
-				add(jn.as || (jn.table && jn.table.tableid), jn.table, !!jn.as);
+				// A JSON literal carries its alias on the literal itself.
+				const alias = jn.as || (jn.json && jn.json.as);
+				add(alias || (jn.table && jn.table.tableid), jn.table, !!alias);
 			}
 		}
 		sources.forEach((s, i) => {

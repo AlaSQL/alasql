@@ -1,6 +1,5 @@
 export default function install(alasql) {
 	var alasqlparser = alasql.parser;
-	var nextParamTableId = 0;
 	/*
 //
 // Parser helper for Alasql.js
@@ -29,62 +28,6 @@ export default function install(alasql) {
 		// Option for case sensitive
 		casesensitive: alasql.options.casesensitive,
 		Base,
-
-		// Helper for ParamValue handling in UPDATE/DELETE/INSERT
-		compileParamValue: function (paramIndex, operation, needsSync, databaseid, self, refProp) {
-			return function (params, cb) {
-				var data = params[paramIndex];
-				if (!Array.isArray(data)) {
-					var err = new Error(operation + ' requires an array for parameter ' + paramIndex);
-					if (cb) return cb(null, err);
-					throw err;
-				}
-
-				var db = alasql.databases[databaseid || 'alasql'];
-				var tmpid;
-				do {
-					tmpid = '__p' + paramIndex + '_' + nextParamTableId++;
-				} while (db.tables[tmpid]);
-				var table = new alasql.Table({tableid: tmpid});
-				table.data = data;
-				db.tables[tmpid] = table;
-				var finished = false;
-
-				function finish(res, err) {
-					finished = true;
-					try {
-						// Some writes replace the table's array. Copy its rows back before notifying the caller.
-						if (!err && needsSync && table.data !== data) {
-							data.length = 0;
-							for (var row of table.data) data.push(row);
-						}
-					} catch (error) {
-						res = null;
-						err = error;
-					} finally {
-						delete db.tables[tmpid];
-					}
-					if (cb) return cb(res, err);
-					if (err) throw err;
-					return res;
-				}
-
-				try {
-					var origRef = self[refProp];
-					var stmt;
-					try {
-						self[refProp] = new yy.Table({tableid: tmpid, databaseid: db.databaseid});
-						stmt = self.compile(databaseid);
-					} finally {
-						self[refProp] = origRef;
-					}
-					return cb ? stmt(params, finish) : finish(stmt(params));
-				} catch (err) {
-					if (finished) throw err;
-					return finish(null, err);
-				}
-			};
-		},
 	};
 
 	function setOperationOf(select) {
