@@ -581,7 +581,7 @@ case 223:
  this.$ = { joinmode: $$[$0] } ; 
 break;
 case 224:
- this.$ = {joinmode: $$[$0-1], natural:true} ; 
+ this.$ = {joinmode: $$[$0], natural:true} ; 
 break;
 case 225: case 226:
  this.$ = "INNER"; 

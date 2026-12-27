@@ -86,6 +86,9 @@ export default function install(alasql, internal) {
 					.map(function (jn) {
 						var ss;
 						ss = ' ';
+						if (jn.natural) {
+							ss += 'NATURAL ';
+						}
 						if (jn.joinmode) {
 							ss += jn.joinmode + ' ';
 						}
