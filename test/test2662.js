@@ -235,12 +235,16 @@ describe(`Test ${testId} - foreign keys use the referenced key`, function () {
 		assert.strictEqual(alasql('INSERT INTO do3 VALUES ("undefined")'), 1);
 	});
 
-	it('P) 4.x: with a primary key a text finds an empty key column (#3350)', function () {
+	it('P) An empty key column is not found by a text with a primary key (#3350)', function () {
 		alasql('CREATE TABLE pp1 (id INT PRIMARY KEY, u STRING UNIQUE)');
 		alasql('CREATE TABLE dpp1 (v STRING REFERENCES pp1(u))');
 		alasql('INSERT INTO pp1 (id) VALUES (1)');
 		alasql('INSERT INTO pp1 SELECT * FROM ?', [[{id: 2, u: null}]]);
-		assert.strictEqual(alasql('INSERT INTO dpp1 VALUES ("undefined")'), 1);
-		assert.strictEqual(alasql('INSERT INTO dpp1 VALUES ("null")'), 1);
+		for (const text of ['undefined', 'null']) {
+			assert.throws(
+				() => alasql('INSERT INTO dpp1 VALUES (?)', [text]),
+				new RegExp('Foreign key "' + text + '" not found in table "pp1"')
+			);
+		}
 	});
 });

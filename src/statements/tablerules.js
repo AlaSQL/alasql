@@ -254,17 +254,14 @@ function foreignKeyExists(fktable, rr) {
 	// ROLLBACK leaves a table with its keys as data only, without onrightfn
 	if (key && (hasPk || key.onrightfn)) {
 		// The key can hold only a prefix of the values, so compare the whole values (#2883)
+		// A row with an empty key column is stored under the text 'undefined' or 'null', and is
+		// not the row of that text (#3350)
 		var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
-		var found =
-			!!parent &&
-			columnids.every(function (columnid) {
-				return String(parent[columnid]) === String(rr[columnid]);
-			});
+		var found = !!parent && hasValues(parent);
 		if (key === fktable.pk) return found;
 		// 4.x: a table with a primary key trusts its indexes, also for a row that has left
-		// table.data (v5.0.0, #3327), and lets the text 'undefined' or 'null' find a row with an
-		// empty key column (v5.0.0, #3350)
-		if (found && (hasPk || (hasValues(parent) && fktable.data.includes(parent)))) return true;
+		// table.data (v5.0.0, #3327)
+		if (found && (hasPk || fktable.data.includes(parent))) return true;
 	}
 	return fktable.data.some(hasValues);
 }
