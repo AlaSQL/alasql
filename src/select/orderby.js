@@ -1,14 +1,93 @@
-export default function install(alasql) {
+import {escapeq} from '../utils/helpers.js';
+
+// Keep the first row of each DISTINCT value, and so its sort keys, as SQLite does.
+// A Map, unlike an object, keeps integer-like keys in input order for a stable sort.
+export function distinctIndexes(rows, keyOf) {
+	const first = new Map();
+	rows.forEach((row, i) => {
+		const key = keyOf(row);
+		if (!first.has(key)) first.set(key, i);
+	});
+	return Array.from(first.values());
+}
+
+// Shared with compileToJS, which embeds this function in the generated statement.
+export function sortRows(rows, keys, compare) {
+	// A function passed to .OrderBy() compares the rows themselves.
+	if (!keys) return rows.sort(compare);
+	// Each entry ends with the row. Only the preceding keys take part in comparisons.
+	return keys.sort(compare).map(entry => entry[entry.length - 1]);
+}
+
+// Sorts the rows as sortRows does and moves a second array, with one item per row, the same way.
+export function sortRowsWith(rows, keys, compare, beside) {
+	const entries = keys || rows;
+	const at = rows.map((row, i) => i).sort((a, b) => compare(entries[a], entries[b]));
+	return {rows: at.map(i => rows[i]), beside: at.map(i => beside[i])};
+}
+
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
+
+	// Does the expression read what the row of a set operation does not have: a column written
+	// as source.column, or an aggregate?
+	function readsBeyondRow(node) {
+		var found = false;
+		node.walk(function (n) {
+			if ((n instanceof yy.Column && n.tableid) || n instanceof yy.AggrValue) found = true;
+		});
+		return found;
+	}
+
+	/*
+		The function that makes the sort keys of one row, from what bind.order says each ORDER BY
+		item refers to. It is the same for a plain query, a grouped query and a set operation.
+		The function sees the source row (p) or the group (g), and the output row (r). The rows
+		of a set operation have no source: there an expression reads the output row, with the
+		names of its columns as columns.
+
+		A number that points into a * is the key at that position of an output row. The keys are
+		known here when every source of the query declares its columns. Else they are the keys of
+		the first output row of the run, kept on the run (this) and used for every row.
+	*/
+	function compileOrderKeys(resolved, outs, place, query) {
+		var names = false;
+		var keys = resolved.map(function (to) {
+			if (to.output !== undefined) return "r['" + escapeq(to.output) + "']";
+			if (to.star !== undefined) {
+				if (outs.keys) {
+					return to.star < outs.keys.length
+						? "r['" + escapeq(outs.keys[to.star]) + "']"
+						: 'undefined';
+				}
+				names = true;
+				return 'r[n[' + to.star + ']]';
+			}
+			if (to.group !== undefined) return internal.group.nameJS(query.group, to.group);
+			if (place === 'grouped') {
+				return internal.group.rewrite(to.expression, query, 'order').toJS('g', '');
+			}
+			if (place === 'set') {
+				// The row of a set operation has no source and no group. An expression that reads
+				// one has no value, and the item no effect
+				return readsBeyondRow(to.expression) ? 'undefined' : to.expression.toJS('r', '');
+			}
+			return to.expression.toJS('p', query.defaultTableid, query.columnScope);
+		});
+		// Carry the row in the last slot to avoid a second allocation per sort entry.
+		keys.push('r');
+		return new Function(
+			(place === 'grouped' ? 'g' : 'p') + ',r,params,alasql',
+			'var y;' +
+				(place === 'grouped' ? query.group.prelude : '') +
+				(names ? 'var n=this.ordernames||(this.ordernames=Object.keys(r));' : '') +
+				'return [' +
+				keys.join(',') +
+				']'
+		);
+	}
+
 	yy.Select.prototype.compileOrder = function (query, params) {
-		var self = this;
-		self.orderColumns = [];
-		// A position counts in the columns of the first SELECT, also when the head of
-		// (part) UNION ... reads that SELECT as its source
-		var columns = self.columns;
-		for (var select = self; select.parenthesised; select = select.from[0]) {
-			columns = select.from[0].columns;
-		}
 		if (this.order) {
 			//			console.log(990, this.order);
 			if (
@@ -35,54 +114,21 @@ export default function install(alasql) {
 				};
 			}
 
-			var s = '';
-			var sk = '';
-			this.order.forEach(function (ord, idx) {
-				// console.log(ord instanceof yy.Expression);
-				// console.log(ord.toJS('a',''));
-				// console.log(ord.expression instanceof yy.Column);
-
-				if (ord.expression instanceof yy.NumValue) {
-					// Validate that column number is at least 1
-					if (ord.expression.value < 1) {
-						throw new Error(
-							`Invalid column number ${ord.expression.value}. Column numbers must be at least 1.`
-						);
-					}
-
-					var v = columns[ord.expression.value - 1];
-					// Check if we're dealing with SELECT * case
-					var hasWildcard =
-						columns.length === 1 && columns[0] instanceof yy.Column && columns[0].columnid === '*';
-
-					if (hasWildcard) {
-						// With SELECT *, use positional ordering (resolved at runtime)
-						// Skip validation as we don't know the column count at compile time
-						v = {_useColumnIndex: true, columnIndex: ord.expression.value - 1};
-					} else {
-						// With explicit columns, validate the column number
-						if (ord.expression.value > columns.length) {
-							throw new Error(
-								`You are trying to order by column number ${ord.expression.value} but you have only selected ${columns.length} columns.`
-							);
-						}
-						// Also check if the resolved column is a wildcard (shouldn't happen but be safe)
-						if (v instanceof yy.Column && v.columnid === '*') {
-							v = {_useColumnIndex: true, columnIndex: ord.expression.value - 1};
-						}
-					}
-				} else if (ord.expression instanceof yy.StringValue) {
-					// Treat quoted strings in ORDER BY as column references
-					var v = new yy.Column({columnid: ord.expression.value});
-				} else {
-					var v = ord.expression;
-				}
-				self.orderColumns.push(v);
-
-				var key = '$$$' + idx;
+			// In a set operation ORDER BY reads the combined rows, after the operation
+			var place =
+				this.union || this.unionall || this.except || this.intersect
+					? 'set'
+					: this.group || query.selectGroup.length > 0
+						? 'grouped'
+						: 'plain';
+			var outs = internal.bind.outputs(this, query);
+			var resolved = [];
+			var items = [];
+			this.order.forEach(function (ord) {
+				resolved.push(internal.bind.order(ord, outs, place, params));
 
 				// Date conversion - get columnid based on expression type
-				var dg = '';
+				var valueOf = false;
 				var columnid;
 				if (ord.expression instanceof yy.Column) {
 					columnid = ord.expression.columnid;
@@ -93,7 +139,7 @@ export default function install(alasql) {
 				}
 				if (columnid) {
 					if (alasql.options.valueof) {
-						dg = '.valueOf()';
+						valueOf = true;
 					} else if (query.xcolumns[columnid]) {
 						var dbtypeid = query.xcolumns[columnid].dbtypeid;
 						if (
@@ -103,81 +149,34 @@ export default function install(alasql) {
 							dbtypeid == 'STRING' ||
 							dbtypeid == 'NUMBER'
 						)
-							dg = '.valueOf()';
+							valueOf = true;
 					}
 				}
 
-				if (ord.nullsOrder) {
-					if (ord.nullsOrder == 'FIRST') {
-						s += "if((a['" + key + "'] != null) && (b['" + key + "'] == null)) return 1;";
-					} else if (ord.nullsOrder == 'LAST') {
-						s += "if((a['" + key + "'] == null) && (b['" + key + "'] != null)) return 1;";
-					}
-					s += "if((a['" + key + "'] == null) == (b['" + key + "'] == null)) {";
-					sk += '}';
-				}
-
-				var va = "(a['" + key + "']||'')" + dg;
-				var vb = "(b['" + key + "']||'')" + dg;
-				// COLLATE NOCASE ignores case in text; numbers and other values compare as they are
-				if (ord.nocase) {
-					va = '(typeof (y=' + va + ")=='string'?y.toUpperCase():y)";
-					vb = '(typeof (y=' + vb + ")=='string'?y.toUpperCase():y)";
-				}
-				s += 'if(' + va + (ord.direction == 'ASC' ? '>' : '<') + vb + ')return 1;';
-				s += 'if(' + va + '==' + vb + '){';
-				//console.log(37,s);
-
-				/*
-if(false) {
-//console.log(ord.expression, ord.expression instanceof yy.NumValue);
-			if(ord.expression instanceof yy.NumValue) {
-				ord.expression = self.columns[ord.expression.value-1];
-//console.log(ord.expression);
-				ord.expression = new yy.Column({columnid:ord.expression.nick});
-			};
-
-			if(ord.expression instanceof yy.Column) {
-				var columnid = ord.expression.columnid;
-				if(query.xcolumns[columnid]) {
-					var dbtypeid = query.xcolumns[columnid].dbtypeid;
-					if( dbtypeid == 'DATE' || dbtypeid == 'DATETIME' || dbtypeid == 'DATETIME2') dg = '.valueOf()';
-					// TODO Add other types mapping
-				} else {
-					if(alasql.options.valueof) dg = '.valueOf()'; // TODO Check
-				}
-				// COLLATE NOCASE
-				if(ord.nocase) dg += '.toUpperCase()';
-
-				s += 'if((a[\''+columnid+"']||'')"+dg+(ord.direction == 'ASC'?'>':'<')+'(b[\''+columnid+"']||'')"+dg+')return 1;';
-				s += 'if((a[\''+columnid+"']||'')"+dg+'==(b[\''+columnid+"']||'')"+dg+'){';
-
-			} else {
-				dg = '.valueOf()';
-				// COLLATE NOCASE
-				if(ord.nocase) dg += '.toUpperCase()';
-				s += 'if(('+ord.toJS('a','')+"||'')"+dg+(ord.direction == 'ASC'?'>(':'<(')+ord.toJS('b','')+"||'')"+dg+')return 1;';
-				s += 'if(('+ord.toJS('a','')+"||'')"+dg+'==('+ord.toJS('b','')+"||'')"+dg+'){';
-			}
-
-//			if(columnid == '_') {
-//				s += 'if(a'+dg+(ord.direction == 'ASC'?'>':'<')+'b'+dg+')return 1;';
-//				s += 'if(a'+dg+'==b'+dg+'){';
-//			} else {
-			// TODO Add date comparision
-//				// s += 'if(a[\''+columnid+"']"+dg+(ord.direction == 'ASC'?'>':'<')+'b[\''+columnid+"']"+dg+')return 1;';
-//				// s += 'if(a[\''+columnid+"']"+dg+'==b[\''+columnid+"']"+dg+'){';
-//			}
-
-}
-*/
-				sk += '}';
+				items.push({
+					direction: ord.direction,
+					nullsOrder: ord.nullsOrder,
+					nocase: ord.nocase,
+					valueOf: valueOf,
+				});
 			});
-			s += 'return 0;';
-			s += sk + 'return -1';
+			var s = internal.compare.v4.orderJS(items, function (side, i) {
+				return side + '[' + i + ']';
+			});
 			query.orderfns = s;
-			//console.log('ORDERBY',s);
-			return new Function('a,b', 'var y;' + s);
+			var orderfn = new Function('a,b', 'var y;' + s);
+			var keysfn = compileOrderKeys(resolved, outs, place, query);
+			if (place === 'set') query.setorderkeysfn = keysfn;
+			else query.orderkeysfn = keysfn;
+			if (place === 'grouped') {
+				// for compileToJS, which sorts source rows with these keys (group.byName)
+				query.group.orderkeysOfRow = function () {
+					return internal.group.byName(query.group, function () {
+						return compileOrderKeys(resolved, outs, place, query);
+					});
+				};
+			}
+			return orderfn;
 		}
 	};
 }

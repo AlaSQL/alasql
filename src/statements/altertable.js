@@ -1,3 +1,5 @@
+import {addSchemaColumn, schemaColumn} from './tablerules.js';
+
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
 	var yy = alasql.yy;
@@ -142,6 +144,9 @@ export default function install(alasql, internal) {
 
 			table.columns.push(col);
 			table.xcolumns[columnid] = col;
+			// 4.x: the new column gets none of its rules: NOT NULL, DEFAULT, PRIMARY KEY, UNIQUE,
+			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, #3290)
+			if (table.schema) addSchemaColumn(table, col);
 
 			table.data.forEach(rowChange(this));
 
@@ -162,6 +167,13 @@ export default function install(alasql, internal) {
 			col.dbsize = this.modifycolumn.dbsize;
 			col.dbprecision = this.modifycolumn.dbprecision;
 			col.dbenum = this.modifycolumn.dbenum;
+			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, #3291)
+			var entry = schemaColumn(col);
+			if (entry) {
+				entry.dbtypeid = col.dbtypeid;
+				entry.dbsize = col.dbsize;
+				entry.dbprecision = col.dbprecision;
+			}
 
 			return 1;
 		}
@@ -183,11 +195,15 @@ export default function install(alasql, internal) {
 				for (var j = 0; j < table.columns.length; j++) {
 					if (table.columns[j].columnid == columnid) {
 						table.columns[j].columnid = tocolumnid;
+						var entry = schemaColumn(table.columns[j]);
+						if (entry) entry.columnid = tocolumnid;
 					}
 				}
 
 				table.xcolumns[tocolumnid] = table.xcolumns[columnid];
 				delete table.xcolumns[columnid];
+				// 4.x: the keys, checks, foreign keys, DEFAULT, ON UPDATE and IDENTITY of the table
+				// keep the old name, in the rules and in the schema (v5.0.0, #3292)
 
 				table.data.forEach(rowChange(this));
 				return table.data.length;
@@ -202,7 +218,9 @@ export default function install(alasql, internal) {
 			for (var j = 0; j < table.columns.length; j++) {
 				if (table.columns[j].columnid == columnid) {
 					found = true;
-					table.columns.splice(j, 1);
+					var dropped = table.columns.splice(j, 1)[0];
+					var entry = schemaColumn(dropped);
+					if (entry) table.schema.columns.splice(table.schema.columns.indexOf(entry), 1);
 					break;
 				}
 			}
@@ -214,6 +232,8 @@ export default function install(alasql, internal) {
 			}
 
 			delete table.xcolumns[columnid];
+			// 4.x: the rules of the table that read the column stay, in the rules and in the
+			// schema (v5.0.0, #3293)
 
 			table.data.forEach(rowChange(this));
 

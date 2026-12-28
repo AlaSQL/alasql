@@ -1,5 +1,5 @@
-import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
+import {writeRows, writeToArray, outputRows} from './write.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -43,24 +43,24 @@ export default function install(alasql, internal) {
 	};
 
 	yy.Update.prototype.compile = function (databaseid) {
-		var self = this;
-		//	console.log(this);
-
-		// Handle ParamValue (anonymous data table) - wrap execution
 		if (this.table instanceof yy.ParamValue) {
-			return yy.compileParamValue(this.table.param, 'UPDATE', false, databaseid, self, 'table');
+			return writeToArray('UPDATE', this.table.param, () =>
+				compileUpdate.call(this, databaseid || 'alasql')
+			);
 		}
+		return compileUpdate.call(this, databaseid);
+	};
+
+	// The statement function gets the table to write to in target when that is an array (writeToArray)
+	function compileUpdate(databaseid) {
+		var self = this;
 
 		databaseid = internal.bind.table(this.table, databaseid).databaseid;
 		var tableid = this.table.tableid;
 
 		// A subquery can be in SET as well as in WHERE (#3140)
 		if (this.queries) {
-			this.queriesfn = this.queries.map(function (q) {
-				var nq = q.compile(databaseid);
-				nq.query.modifier = 'RECORDSET';
-				return nq;
-			});
+			this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 		}
 
 		if (this.where) {
@@ -69,7 +69,8 @@ export default function install(alasql, internal) {
 		}
 
 		// Construct update function
-		var table = alasql.databases[databaseid].tables[tableid];
+		var table =
+			this.table instanceof yy.ParamValue ? {} : alasql.databases[databaseid].tables[tableid];
 		var s = table.onupdatefns || '';
 		s += ';';
 		this.columns.forEach(function (col) {
@@ -93,26 +94,21 @@ export default function install(alasql, internal) {
 				if (!setrun) {
 					setrun = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
 					setqueries.forEach(function (idx) {
-						var queryfn = self.queriesfn[idx];
-						if (queryfn.query.isCorrelated) return;
-						var res = queryfn(params, null, r);
-						setrun.queriesfn[idx] = Object.assign(() => res, {query: queryfn.query});
+						var value = self.queriesfn[idx].get(run.ctx, r);
+						setrun.queriesfn[idx] = {get: () => value};
 					});
 				}
 				return setfn.call(setrun, r, params, alasql);
 			};
 		}
 
-		var statement = function (params, cb) {
+		var statement = function (params, cb, scope, target) {
 			var db = alasql.databases[databaseid];
 			var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
 			var where = wherefn && (r => wherefn.call(run, r, params, alasql));
 			var assign = makeAssign(run, params);
 
-			//		console.log(db.engineid);
-			//		console.log(db.engineid && alasql.engines[db.engineid].updateTable);
-			if (db.engineid && alasql.engines[db.engineid].updateTable) {
-				//			console.log('updateTable');
+			if (!target && db.engineid && alasql.engines[db.engineid].updateTable) {
 				return alasql.engines[db.engineid].updateTable(
 					databaseid,
 					tableid,
@@ -123,81 +119,33 @@ export default function install(alasql, internal) {
 				);
 			}
 
-			if (alasql.options.autocommit && db.engineid) {
+			if (!target && alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 			}
 
-			var table = db.tables[tableid];
+			var table = target || db.tables[tableid];
 			if (!table) {
 				throw new Error("Table '" + tableid + "' not exists");
 			}
 			// INSERT and DELETE mark the table dirty too, so a JOIN does not reuse a stale cached index (#2919)
 			table.dirty = true;
-			var numrows = 0;
-			var updatedRows = [];
-			for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-				if (!where || where(table.data[i])) {
-					// Track row state for OUTPUT clause (DELETED.*)
-					var oldRow = self.output ? cloneDeep(table.data[i]) : null;
+			var written = writeRows(table, 'update', where, {
+				assign: assign,
+				params: params,
+				output: !!self.output,
+			});
 
-					if (table.update) {
-						table.update(assign, i, params);
-					} else {
-						assign(table.data[i]);
-					}
-
-					// Track updated row for OUTPUT clause (INSERTED.*)
-					if (self.output) {
-						updatedRows.push({
-							deleted: oldRow,
-							inserted: cloneDeep(table.data[i]),
-						});
-					}
-
-					numrows++;
-				}
-			}
-
-			if (alasql.options.autocommit && db.engineid) {
+			if (!target && alasql.options.autocommit && db.engineid) {
 				alasql.engines[db.engineid].saveTableData(databaseid, tableid);
 			}
 
-			var res = numrows;
-
-			// Handle OUTPUT clause
-			if (self.output) {
-				var output = [];
-				for (var i = 0; i < updatedRows.length; i++) {
-					var deleted = updatedRows[i].deleted;
-					var inserted = updatedRows[i].inserted;
-					var outputRow = {};
-					self.output.columns.forEach(function (col) {
-						if (col.columnid === '*') {
-							// For *, use INSERTED values
-							for (var key in inserted) {
-								setOwn(outputRow, key, inserted[key]);
-							}
-						} else {
-							var colname = col.as || col.columnid;
-							// Check tableid to determine which version to use
-							if (col.tableid === 'DELETED') {
-								outputRow[colname] = deleted[col.columnid];
-							} else {
-								// Default to INSERTED
-								outputRow[colname] = inserted[col.columnid];
-							}
-						}
-					});
-					output.push(outputRow);
-				}
-				res = output;
-			}
+			var res = self.output ? outputRows(self.output, written.output) : written.count;
 
 			if (cb) cb(res);
 			return res;
 		};
 		return statement;
-	};
+	}
 
 	yy.Update.prototype.execute = function (databaseid, params, cb) {
 		return this.compile(databaseid)(params, cb);

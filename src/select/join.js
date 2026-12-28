@@ -1,9 +1,8 @@
-import {escapeq, returnTrue, arrayIntersect} from '../utils/helpers.js';
+import {arrayIntersect} from '../utils/helpers.js';
+import {compileSource} from '../engine/source.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
-	var subqueryDatafn = internal.subqueryDatafn;
-	var viewDatafn = internal.viewDatafn;
 	/*
 //
 // Select compiler part for Alasql.js
@@ -14,13 +13,10 @@ export default function install(alasql, internal) {
 
 	// SELECT Compile functions
 
-	/* global yy, alasql, returnTrue, arrayIntersect */
+	/* global yy, alasql, arrayIntersect */
 
 	yy.Select.prototype.compileJoins = function (query) {
-		const self = this;
-
 		this.joins.forEach(jn => {
-			let tq, ps, source;
 			// Handle CROSS JOIN (SQLite-compatible behavior)
 			// SQLite allows CROSS JOIN with ON/USING clauses, treating them as INNER JOIN
 			if (jn.joinmode === 'CROSS') {
@@ -31,152 +27,10 @@ export default function install(alasql, internal) {
 				jn.joinmode = 'INNER';
 			}
 
+			const source = compileSource(alasql, internal.bind, query, jn);
 			if (jn instanceof yy.Apply) {
-				source = {
-					alias: jn.as,
-					applymode: jn.applymode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-					columns: [], // TODO check this
-				};
-				source.applyselect = jn.select.compile(query.database.databaseid);
-				source.columns = source.applyselect.query.columns;
-
-				source.datafn = function (query, params, cb, idx, alasql) {
-					let res;
-					if (cb) res = cb(res, idx, query);
-					return res;
-				};
-
 				query.sources.push(source);
-
 				return;
-			}
-
-			if (jn.table) {
-				tq = jn.table;
-				source = {
-					alias: jn.as || tq.tableid,
-					databaseid: internal.bind.table(tq, query.database.databaseid).databaseid,
-					tableid: tq.tableid,
-					joinmode: jn.joinmode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-					columns: [],
-				};
-
-				if (!alasql.databases[source.databaseid].tables[source.tableid]) {
-					throw new Error(
-						"Table '" + source.tableid + "' is not exists in database '" + source.databaseid + "'"
-					);
-				}
-
-				source.columns = alasql.databases[source.databaseid].tables[source.tableid].columns;
-
-				if (alasql.options.autocommit && alasql.databases[source.databaseid].engineid) {
-					source.datafn = function (query, params, cb, idx, alasql) {
-						return alasql.engines[alasql.databases[source.databaseid].engineid].fromTable(
-							source.databaseid,
-							source.tableid,
-							cb,
-							idx,
-							query
-						);
-					};
-				} else if (alasql.databases[source.databaseid].tables[source.tableid].view) {
-					source.datafn = viewDatafn(source);
-				} else {
-					source.datafn = function (query, params, cb, idx, alasql) {
-						let res = alasql.databases[source.databaseid].tables[source.tableid].data;
-						if (cb) res = cb(res, idx, query);
-						return res;
-					};
-				}
-
-				query.aliases[source.alias] = {
-					tableid: tq.tableid,
-					databaseid: internal.bind.table(tq, query.database.databaseid).databaseid,
-				};
-			} else if (jn.select) {
-				tq = jn.select;
-				source = {
-					alias: jn.as,
-					joinmode: jn.joinmode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-					columns: [],
-				};
-
-				source.subquery = tq.compile(query.database.databaseid);
-				if (typeof source.subquery.query.modifier === 'undefined') {
-					source.subquery.query.modifier = 'RECORDSET'; // Subqueries always return recordsets
-				}
-				source.columns = source.subquery.query.columns;
-
-				source.datafn = subqueryDatafn(source);
-				query.aliases[source.alias] = {type: 'subquery'};
-			} else if (jn.param) {
-				source = {
-					alias: jn.as,
-					joinmode: jn.joinmode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-				};
-				const jnparam = jn.param.param;
-				ps = "let res=alasql.prepareFromData(params['" + escapeq(jnparam) + "']";
-				if (jn.array) ps += ',true';
-				ps += '); if(cb) res=cb(res, idx, query); return res';
-
-				source.datafn = new Function('query,params,cb,idx, alasql', ps);
-				query.aliases[source.alias] = {type: 'paramvalue'};
-			} else if (jn.variable) {
-				source = {
-					alias: jn.as,
-					joinmode: jn.joinmode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-				};
-				ps = "let res=alasql.prepareFromData(alasql.vars['" + jn.variable + "']";
-				if (jn.array) ps += ', true';
-				ps += '); if(cb)res=cb(res, idx, query);return res';
-
-				source.datafn = new Function('query,params,cb,idx, alasql', ps);
-				query.aliases[source.alias] = {type: 'varvalue'};
-			} else if (jn.func) {
-				source = {
-					alias: jn.as,
-					joinmode: jn.joinmode,
-					onmiddlefn: returnTrue,
-					srcwherefns: '', // for optimization
-					srcwherefn: returnTrue,
-				};
-
-				let s = 'let res=alasql.from[' + JSON.stringify(jn.func.funcid.toUpperCase()) + '](';
-
-				const args = jn.func.args;
-				if (args && args.length > 0) {
-					if (args[0]) {
-						s += args[0].toJS('query.oldscope') + ', ';
-					} else {
-						s += 'null, ';
-					}
-					if (args[1]) {
-						s += args[1].toJS('query.oldscope') + ', ';
-					} else {
-						s += 'null, ';
-					}
-				} else {
-					s += 'null, null, ';
-				}
-				s += 'cb, idx, query); return res';
-				source.datafn = new Function('query, params, cb, idx, alasql', s);
-
-				query.aliases[source.alias] = {type: 'funcvalue'};
 			}
 
 			const alias = source.alias;
