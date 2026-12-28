@@ -231,104 +231,103 @@ export default function install(alasql, internal) {
 		// Remove distinct values
 		doDistinct(query);
 
-		// UNION / UNION ALL
 		if (query.unionallfn) {
-			// TODO Simplify this part of program
-			var ud, nd;
-			if (query.corresponding) {
-				ud = query.unionallfn(query.params, undefined, query.oldscope);
-			} else {
-				nd = query.unionallfn(
-					query.params,
-					undefined,
-					query.oldscope,
-					as(query.unionallfn, 'RECORDSET')
-				);
-				ud = [];
-				ilen = nd.data.length;
-				for (var i = 0; i < ilen; i++) {
-					var r = {};
-					if (query.columns.length) {
-						jlen = Math.min(query.columns.length, nd.columns.length);
-						for (var j = 0; j < jlen; j++) {
-							r[query.columns[j].columnid] = nd.data[i][nd.columns[j].columnid];
-						}
-					} else {
-						jlen = nd.columns.length;
-						for (var j = 0; j < jlen; j++) {
-							r[nd.columns[j].columnid] = nd.data[i][nd.columns[j].columnid];
-						}
-					}
-					ud.push(r);
+			return runPart(
+				query,
+				query.unionallfn,
+				query.corresponding ? undefined : as(query.unionallfn, 'RECORDSET'),
+				function (nd) {
+					var ud = query.corresponding ? nd : setOperationRows(query, nd, true);
+					query.data = query.data.concat(ud);
+					return finishOrdered(query);
 				}
-			}
-			query.data = query.data.concat(ud);
+			);
 		} else if (query.unionfn) {
-			if (query.corresponding) {
-				ud = query.unionfn(query.params, undefined, query.oldscope, as(query.unionfn, 'ARRAY'));
-			} else {
-				nd = query.unionfn(query.params, undefined, query.oldscope, as(query.unionfn, 'RECORDSET'));
-				ud = [];
-				ilen = nd.data.length;
-				for (var i = 0; i < ilen; i++) {
-					r = {};
-					if (query.columns.length) {
-						jlen = Math.min(query.columns.length, nd.columns.length);
-						for (var j = 0; j < jlen; j++) {
-							r[query.columns[j].columnid] = nd.data[i][nd.columns[j].columnid];
-						}
-					} else {
-						jlen = nd.columns.length;
-						for (var j = 0; j < jlen; j++) {
-							r[nd.columns[j].columnid] = nd.data[i][nd.columns[j].columnid];
-						}
-					}
-					ud.push(r);
+			return runPart(
+				query,
+				query.unionfn,
+				as(query.unionfn, query.corresponding ? 'ARRAY' : 'RECORDSET'),
+				function (nd) {
+					var ud = query.corresponding ? nd : setOperationRows(query, nd, true);
+					query.data = compare.union(query.data, ud);
+					return finishOrdered(query);
 				}
-			}
-
-			query.data = compare.union(query.data, ud);
+			);
 		} else if (query.exceptfn) {
-			if (query.corresponding) {
-				var ud = query.exceptfn(
-					query.params,
-					undefined,
-					query.oldscope,
-					as(query.exceptfn, 'ARRAY')
-				);
-			} else {
-				var nd = query.exceptfn(
-					query.params,
-					undefined,
-					query.oldscope,
-					as(query.exceptfn, 'RECORDSET')
-				);
-				var ud = [];
-				for (var i = 0, ilen = nd.data.length; i < ilen; i++) {
-					ud.push(setOperationRow(query, nd, nd.data[i]));
+			return runPart(
+				query,
+				query.exceptfn,
+				as(query.exceptfn, query.corresponding ? 'ARRAY' : 'RECORDSET'),
+				function (nd) {
+					var ud = query.corresponding ? nd : setOperationRows(query, nd);
+					query.data = compare.except(query.data, ud);
+					return finishOrdered(query);
 				}
-			}
-
-			query.data = compare.except(query.data, ud);
+			);
 		} else if (query.intersectfn) {
-			if (query.corresponding) {
-				ud = query.intersectfn(query.params, undefined, query.oldscope);
-			} else {
-				nd = query.intersectfn(
-					query.params,
-					undefined,
-					query.oldscope,
-					as(query.intersectfn, 'RECORDSET')
-				);
-				ud = [];
-				ilen = nd.data.length;
-				for (i = 0; i < ilen; i++) {
-					ud.push(setOperationRow(query, nd, nd.data[i]));
+			return runPart(
+				query,
+				query.intersectfn,
+				query.corresponding ? undefined : as(query.intersectfn, 'RECORDSET'),
+				function (nd) {
+					var ud = query.corresponding ? nd : setOperationRows(query, nd);
+					query.data = compare.intersect(query.data, ud);
+					return finishOrdered(query);
 				}
-			}
-
-			query.data = compare.intersect(query.data, ud);
+			);
 		}
+		return finishOrdered(query);
+	}
+
+	function runPart(query, partfn, modifier, then) {
+		var sync = true;
+		var early;
+		var value = partfn(
+			query.params,
+			function (res, err) {
+				if (err) return query.cb(null, err);
+				if (sync) {
+					early = res;
+					return;
+				}
+				try {
+					return then(res);
+				} catch (e) {
+					return query.cb(null, e);
+				}
+			},
+			query.oldscope,
+			modifier
+		);
+		sync = false;
+		if (value === undefined) value = early;
+		if (value !== undefined) return then(value);
+	}
+
+	function setOperationRows(query, nd, keepOrder) {
+		var ud = [];
+		for (var i = 0, ilen = nd.data.length; i < ilen; i++) {
+			var row = nd.data[i];
+			if (!keepOrder) {
+				ud.push(setOperationRow(query, nd, row));
+				continue;
+			}
+			var r = {};
+			var columns = query.columns.length ? query.columns : nd.columns;
+			for (var j = 0, jlen = Math.min(columns.length, nd.columns.length); j < jlen; j++) {
+				r[columns[j].columnid] = row[nd.columns[j].columnid];
+			}
+			ud.push(r);
+		}
+		return ud;
+	}
+
+	function finishOrdered(query) {
+		var jlen;
+		var ilen;
+		var i;
+		var j;
+		var r;
 
 		// Ordering
 		if (query.orderfn) {
