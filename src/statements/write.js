@@ -138,7 +138,7 @@ function deleteEveryRow(table, ctx) {
 /**
 	UPDATE ?, DELETE FROM ? and INSERT INTO ? write to the array that a parameter holds. For
 	writeRows the array is the data of a table without columns, keys or triggers, and it belongs to
-	no database
+	no database. For INSERT that table starts empty, and only the new rows are pushed to the array
 	@param {string} operation 'UPDATE', 'DELETE' or 'INSERT', for the error
 	@param {number|string} paramIndex
 	@param {function} compile Gives the statement function, which gets that table as its fourth
@@ -154,13 +154,17 @@ export function writeToArray(operation, paramIndex, compile) {
 			throw err;
 		}
 
-		const table = {data};
+		const table = {data: operation === 'INSERT' ? [] : data};
 		let finished = false;
 
 		function finish(res, err) {
 			finished = true;
 			try {
-				if (!err && table.data !== data) replaceRows(data, table.data);
+				if (!err && table.data !== data) {
+					// DELETE gives its table a new array with the rows it keeps
+					if (operation === 'DELETE') data.length = 0;
+					pushRows(data, table.data);
+				}
 			} catch (error) {
 				res = null;
 				err = error;
@@ -185,11 +189,9 @@ export function writeToArray(operation, paramIndex, compile) {
 	};
 }
 
-// INSERT and DELETE give a table a new array, and the caller's array gets the rows of it once the
-// statement has succeeded. 4.x: INSERT writes every row again and not only the new ones, so an
-// empty slot becomes undefined (#3367)
-function replaceRows(data, rows) {
-	data.length = 0;
+// The caller's array gets the rows once the statement has succeeded, so an error while INSERT
+// builds its rows or OUTPUT leaves the array as it was
+function pushRows(data, rows) {
 	// By index, as for...of takes longer here for a long array on Node
 	for (let i = 0; i < rows.length; i++) data.push(rows[i]);
 }
