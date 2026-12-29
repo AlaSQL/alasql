@@ -382,20 +382,14 @@ export default function install(alasql, internal) {
 		}
 		var res;
 
-		if (data instanceof ArrayBuffer) {
-			var arr = fixdata(data);
-			var workbook = X.read(btoa(arr), {
-				type: 'base64',
-				...alasql.options.excel,
-				...opts,
-			});
-		} else {
-			var workbook = X.read(data, {
-				type: 'binary',
-				...alasql.options.excel,
-				...opts,
-			});
-		}
+		// A file picked in a browser arrives as an ArrayBuffer, not as a binary string.
+		// Old versions of SheetJS can only read it as a Uint8Array.
+		var isBuffer = data instanceof ArrayBuffer;
+		var workbook = X.read(isBuffer ? new Uint8Array(data) : data, {
+			type: isBuffer ? 'array' : 'binary',
+			...alasql.options.excel,
+			...opts,
+		});
 
 		// Check if we should process multiple sheets
 		var shouldProcessMultipleSheets =
@@ -439,19 +433,6 @@ export default function install(alasql, internal) {
 		return res;
 	}
 
-	/**
-	 * see https://github.com/SheetJS/js-xlsx/blob/5ae6b1965bfe3764656a96f536b356cd1586fec7/README.md
-	 * for example of using readAsArrayBuffer under `Parsing Workbooks`
-	 */
-	function fixdata(data) {
-		var o = '',
-			l = 0,
-			w = 10240;
-		for (; l < data.byteLength / w; ++l)
-			o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w, l * w + w)));
-		o += String.fromCharCode.apply(null, new Uint8Array(data.slice(l * w)));
-		return o;
-	}
 	function getHeaderText(text) {
 		// if casesensitive option is set to false and there is a text value return lowercase value of text
 		if (text && alasql.options.casesensitive === false) {

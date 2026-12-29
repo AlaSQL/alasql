@@ -539,12 +539,6 @@ export default function install(alasql) {
 		});
 	});
 
-	if (!Array.isArray) {
-		Array.isArray = function (arg) {
-			return Object.prototype.toString.call(arg) === '[object Array]';
-		};
-	}
-
 	/**
   Excel:convert number to Excel column, like 1 => 'A'
   @param {integer} i Column number, starting with 0
