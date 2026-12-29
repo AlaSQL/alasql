@@ -429,7 +429,13 @@ export default function install(alasql, internal) {
 
 		// INTO: the target reads the finished result and gives what the statement returns
 		if (query.intofn) {
-			var result = {rows: query.data, columns: query.columns};
+			var columns = query.columns;
+			// The compiler knows only some of the columns, as in SELECT *, a+b AS t FROM ? (#199).
+			// When it knows none the list stays empty, and the target reads the names from the rows
+			if (query.dirtyColumns && columns.length > 0) {
+				columns = internal.resultColumns(query, query.data);
+			}
+			var result = {rows: query.data, columns: columns};
 			return query.intofn(result, query.params, query.cb);
 		}
 		return query.cb(query.data);
