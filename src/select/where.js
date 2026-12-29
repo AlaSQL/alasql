@@ -205,7 +205,7 @@ export default function install(alasql, internal) {
 				return query.sources[idx];
 			});
 			// 4.x keeps the row order of a query without ORDER BY, which was the FROM order: the join
-			// collects its rows with each source's position in FROM and hands them on sorted (queryfn3)
+			// collects its rows with each source's position in FROM and hands them on sorted (finishRows)
 			query.sources.forEach(function (source, k) {
 				source.fromidx = order[k];
 			});
