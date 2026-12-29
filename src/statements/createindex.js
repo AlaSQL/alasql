@@ -87,14 +87,25 @@ export default function install(alasql, internal) {
 			}
 		} else {
 			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
-			var hh = hash(rightfns);
-			table.inddefs[indexid] = {rightfns: rightfns, hh: hh};
-			table.indices[hh] = {};
+			// Keep only the parameters read by the key. The caller may reuse the params object.
+			const indexdef = {rightfns};
+			for (const column of this.columns) {
+				column.expression.walk(node => {
+					if (node instanceof yy.ParamValue) {
+						if (!indexdef.params) indexdef.params = Object.create(null);
+						indexdef.params[node.param] = params[node.param];
+					}
+				});
+			}
+			// The same expression can be indexed with different parameter values.
+			const hh = hash(indexdef.params ? indexid + ':' + rightfns : rightfns);
+			indexdef.hh = hh;
+			table.inddefs[indexid] = indexdef;
 
 			var ix = (table.indices[hh] = {});
 			if (table.data.length > 0) {
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					var addr = rightfn(table.data[i], params, alasql);
+					var addr = rightfn(table.data[i], indexdef.params, alasql);
 					if (!ix[addr]) {
 						ix[addr] = [];
 					}
