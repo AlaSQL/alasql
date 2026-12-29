@@ -12,6 +12,7 @@ describe(`Test ${testId} - A schema change compiles only the statements that rea
 	const classes = ['Select', 'Insert', 'Update', 'Delete'];
 	const compile = {};
 	let compiles = 0;
+	let previousJoinstar;
 
 	// Count the statements that are compiled. A subquery is part of the statement around it
 	before(function () {
@@ -36,6 +37,8 @@ describe(`Test ${testId} - A schema change compiles only the statements that rea
 
 	// a is in use. Statements read a.t and b.s, which have the same row, and only test C reads c.r
 	beforeEach(function () {
+		previousJoinstar = alasql.options.joinstar;
+		alasql.options.joinstar = 'overwrite';
 		alasql(`create database ${a}; create database ${b}; create database ${c}; use ${a}`);
 		alasql('create table t (x int); insert into t values (1)');
 		alasql(`create table ${b}.s (x int); insert into ${b}.s values (1)`);
@@ -43,6 +46,7 @@ describe(`Test ${testId} - A schema change compiles only the statements that rea
 	});
 
 	afterEach(function () {
+		alasql.options.joinstar = previousJoinstar;
 		alasql('use alasql');
 		alasql(`drop database if exists ${a}`);
 		alasql(`drop database if exists ${b}`);
