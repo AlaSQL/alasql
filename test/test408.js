@@ -224,6 +224,36 @@ describe('Test 408 - DATEADD() and DATEDIFF()', function () {
 		done();
 	});
 
+	it('7. DATEADD() uses the last day of a month that is too short', function () {
+		var dateAdd = function (period, interval, y, m, d) {
+			var sql = 'VALUE OF SELECT DATEADD(' + period + ',' + interval + ',?)';
+			return alasql(sql, [new Date(y, m - 1, d, 13, 10)]);
+		};
+		var res = [
+			dateAdd('month', 1, 2027, 1, 31),
+			dateAdd('month', 1, 2028, 1, 31),
+			dateAdd('month', -1, 2027, 3, 31),
+			dateAdd('month', 11, 2027, 3, 30),
+			dateAdd('quarter', 1, 2027, 3, 31),
+			dateAdd('year', 1, 2028, 2, 29),
+			dateAdd('year', 4, 2028, 2, 29),
+			dateAdd('month', 1, 2027, 2, 28),
+			dateAdd('day', 1, 2027, 1, 31),
+		];
+
+		assert.deepStrictEqual(res, [
+			new Date(2027, 1, 28, 13, 10),
+			new Date(2028, 1, 29, 13, 10),
+			new Date(2027, 1, 28, 13, 10),
+			new Date(2028, 1, 29, 13, 10),
+			new Date(2027, 5, 30, 13, 10),
+			new Date(2029, 1, 28, 13, 10),
+			new Date(2032, 1, 29, 13, 10),
+			new Date(2027, 2, 28, 13, 10),
+			new Date(2027, 1, 1, 13, 10),
+		]);
+	});
+
 	it('99. DROP DATABASE', function (done) {
 		alasql.options.modifier = undefined;
 		alasql('DROP DATABASE test408');
