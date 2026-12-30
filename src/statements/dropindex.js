@@ -15,7 +15,8 @@ export default function install(alasql) {
 		return 'DROP INDEX ' + (this.ifexists ? 'IF EXISTS ' : '') + this.indexid;
 	};
 
-	// DROP TABLE
+	// 4.x: DROP INDEX removes nothing. A UNIQUE index stays in table.uk and in table.schema, and
+	// its name stays in db.indices (v5.0.0, #3294)
 	yy.DropIndex.prototype.compile = function (db) {
 		var indexid = this.indexid;
 		var ifexists = this.ifexists;

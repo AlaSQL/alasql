@@ -10,7 +10,7 @@ export default function install(alasql, internal) {
 			// Then apply where and select
 			if (query.wherefn(scope, query.params, alasql)) {
 				if (query.joinrows) {
-					// The position of each source's row, in FROM order, to sort by in queryfn3
+					// The position of each source's row, in FROM order, to sort by in finishRows
 					var at = [];
 					for (var k = 0; k < query.sources.length; k++) {
 						at[query.sources[k].fromidx] = query.joinat[k];
@@ -20,7 +20,14 @@ export default function install(alasql, internal) {
 					// If there is a GROUP BY then pipe to grouping function
 					query.groupfn(scope, query.params, alasql);
 				} else {
-					query.data.push(query.selectfn(scope, query.params, alasql));
+					const row = query.selectfn(scope, query.params, alasql);
+					query.data.push(row);
+					if (query.distinctonfn) {
+						query.distinctonkeys.push(query.distinctonfn(scope, row, query.params, alasql));
+					}
+					if (query.orderkeysfn) {
+						query.orderkeys.push(query.orderkeysfn(scope, row, query.params, alasql));
+					}
 					if (query.firstRow) query.stopped = true;
 				}
 			}

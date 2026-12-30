@@ -229,10 +229,11 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 			[data, data]
 		);
 
+		// The ORDER BY is for the whole result, and an expression sorts it (#3147)
 		assert.deepStrictEqual(res, [
-			{a: 3, b: 'z'},
 			{a: 1, b: 'x'},
 			{a: 2, b: 'y'},
+			{a: 3, b: 'z'},
 		]);
 	});
 

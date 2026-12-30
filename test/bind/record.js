@@ -14,9 +14,10 @@
 	                                           per row among its sources in the code (#2604)
 	  undefined                                no source can have it
 	  an error "exists in two source tables"   ambiguous
-	  c['a'], g['a'], c                        no source: the row is the context itself (a
-	                                           SELECT without FROM, ORDER BY on the result) or
-	                                           a group. There is nothing to compare, and the
+	  c['a'], c                                no source: the row is the context itself (a
+	                                           SELECT without FROM, ORDER BY on the result).
+	  g.keys[0], any other code for g          no source: a group.
+	                                           In both there is nothing to compare, and the
 	                                           reference is counted as "no source today".
 
 	The same answer means the same source, or the same list of sources for a per-row decision.
@@ -60,6 +61,10 @@ function today(js, err, context) {
 			? {kind: 'ambiguous'}
 			: {kind: 'error', text: err.message};
 	}
+	// A column in an item of a grouped query reads the group: a key, the first row of the
+	// group under SELECT *, or nothing (rewriteForGroup, #2647). Only in HAVING it can read a
+	// SELECT around this one, see below
+	if (context === 'g' && !/^\(this\.scope\[/.test(js)) return {kind: 'no source', how: 'a group'};
 	if (js === 'undefined') return {kind: 'none'};
 	if (js === context) return {kind: 'no source', how: 'the row itself'};
 	const c = escape(context);
@@ -80,10 +85,7 @@ function today(js, err, context) {
 		return list.length === 1 ? {kind: 'source', source: list[0]} : {kind: 'any', any: list};
 	}
 	if (new RegExp(`^${c}\\['((?:[^'\\\\]|\\\\.)*)'\\]$`).test(js)) {
-		return {
-			kind: 'no source',
-			how: context === 'g' ? 'a group' : 'a key of the context ' + context,
-		};
+		return {kind: 'no source', how: 'a key of the context ' + context};
 	}
 	return {kind: 'other', text: js};
 }
