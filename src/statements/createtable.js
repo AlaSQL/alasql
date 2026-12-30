@@ -1,22 +1,14 @@
-import {cloneDeep, hash, setOwn} from '../utils/helpers.js';
+import {hash} from '../utils/helpers.js';
 import {
+	startSchema,
+	addSchemaColumn,
+	compileTableRules,
+	checkOrder,
+	columnPrefixToJS,
 	startKeyIndexes,
-	syncKeyIndexes,
 	rebuildKeyIndexes,
-	checkRow,
-	keyConflict,
-	rowToReplace,
-	indexRow,
-	unindexRow,
-	keysBeforeUpdate,
-	keysAfterUpdate,
-	reindexRow,
 } from './tablerules.js';
-
-const alreadyExists = {
-	pk: 'Cannot insert record, because it already exists in primary key index',
-	uk: 'Cannot insert record, because it already exists in unique index',
-};
+import {insertRow, updateRow, deleteRow} from './write.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -58,40 +50,6 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-	// Whether the referenced table has a row with the key values in rr. In a table with a primary
-	// key, the index of the key with the named columns is used. Otherwise the named columns are
-	// searched, as SQL-92 allows a foreign key to a UNIQUE column (#2779, #3153)
-	function foreignKeyExists(fktable, rr) {
-		var columnids = Object.keys(rr);
-		var hasPk = fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0;
-		var key =
-			hasPk &&
-			[fktable.pk].concat(fktable.uk || []).find(function (key) {
-				return (
-					key.columns.length === columnids.length &&
-					// the columns of UNIQUE (a, b) are expressions
-					key.columns.every(col =>
-						columnids.includes(col.expression ? col.expression.columnid : col)
-					)
-				);
-			});
-		if (key) {
-			// The key can hold only a prefix of the values, so compare the whole values (#2883)
-			var parent = fktable.uniqs[key.hh][key.onrightfn(rr)];
-			var found =
-				!!parent &&
-				columnids.every(function (columnid) {
-					return String(parent[columnid]) === String(rr[columnid]);
-				});
-			if (found || key === fktable.pk) return found;
-		}
-		return fktable.data.some(function (row) {
-			return columnids.every(function (columnid) {
-				return row[columnid] != null && String(row[columnid]) === String(rr[columnid]);
-			});
-		});
-	}
-
 	yy.CreateTable = function (params) {
 		return Object.assign(this, params);
 	};
@@ -114,18 +72,6 @@ export default function install(alasql, internal) {
 
 		return s;
 	};
-
-	/**
- JS for a column of an index, or with a prefix length for its first `prefix` characters,
- as in MySQL's a(N) (#406)
- */
-	function columnPrefixToJS(columnid, prefix) {
-		var col = 'r[' + JSON.stringify(columnid) + ']';
-		if (prefix === undefined) {
-			return col;
-		}
-		return '(' + col + '==null?' + col + ':String(' + col + ').substr(0,' + prefix + '))';
-	}
 
 	/**
  Inside CREATE TABLE and CREATE INDEX a double-quoted string that names a column of the table is
@@ -209,8 +155,14 @@ export default function install(alasql, internal) {
 			table.isclass = true;
 		}
 
-		var ss = []; // DEFAULT function components
-		var uss = []; // ON UPDATE function components
+		// Each rule is added to the schema and built at once, in the order of the definition
+		var schema = startSchema(table, tableid);
+		var build = function () {
+			compileTableRules(table, alasql, internal);
+		};
+
+		var defaults = [];
+		var onupdate = [];
 		if (columns) {
 			columns.forEach(function (col) {
 				var dbtypeid = col.dbtypeid;
@@ -232,48 +184,42 @@ export default function install(alasql, internal) {
 					identity: col.identity,
 				};
 				if (col.identity) {
-					table.identities[col.columnid] = {
-						value: +col.identity.value,
+					schema.identity.push({
+						columnid: col.columnid,
+						seed: +col.identity.value,
 						step: +col.identity.step,
-					};
+					});
+					build();
 				}
 				if (col.check) {
-					table.checks.push({
-						id: col.check.constrantid,
-						fn: new Function(
-							'r,params,alasql',
-							'var y;return ' + quotedColumns(col.check.expression, columnids).toJS('r', '')
-						),
+					schema.checks.push({
+						order: checkOrder(schema),
+						name: undefined,
+						expression: quotedColumns(col.check.expression, columnids),
+						column: col.columnid,
 					});
+					build();
 				}
 
 				if (col.default) {
-					ss.push(JSON.stringify('' + col.columnid) + ':' + col.default.toJS('r', ''));
+					defaults.push({columnid: col.columnid, expression: col.default});
 				}
 
-				// Check for primary key
 				if (col.primarykey) {
-					var pk = (table.pk = {});
-					pk.columns = [col.columnid];
-					pk.onrightfns = `r[${JSON.stringify(col.columnid)}]`;
-					pk.onrightfn = new Function('r', 'var y;return ' + pk.onrightfns);
-					pk.hh = hash(pk.onrightfns);
-					table.uniqs[pk.hh] = {};
+					schema.pk = {columns: [col.columnid], prefixes: [undefined], name: undefined};
+					build();
 				}
 
-				// UNIQUE clause
 				if (col.unique) {
-					var uk = {};
-					table.uk = table.uk || [];
-					table.uk.push(uk);
-					uk.columns = [col.columnid];
-					uk.onrightfns = `r[${JSON.stringify(col.columnid)}]`;
-					uk.onrightfn = new Function('r', 'var y;return ' + uk.onrightfns);
-					uk.hh = hash(uk.onrightfns);
-					table.uniqs[uk.hh] = {};
+					schema.uniques.push({
+						columns: [col.columnid],
+						expressions: null,
+						name: undefined,
+						column: col.columnid,
+					});
+					build();
 				}
 
-				// UNIQUE clause
 				if (col.foreignkey) {
 					var fk = col.foreignkey.table;
 					// The check uses the named column when the referenced table has it (#3153),
@@ -295,82 +241,59 @@ export default function install(alasql, internal) {
 						tableid: fk.tableid,
 						columnid: fkcolumnid,
 					};
-					var fkfn = function (r) {
-						var rr = {};
-						var val = r[col.columnid];
-						// Only check foreign key if value is not null, undefined, or NaN
-						if (val != null && !(typeof val === 'number' && isNaN(val))) {
-							rr[fkcolumnid] = val;
-							// Get the table when checking, as storage engines can replace the table object
-							var fkdb = internal.bind.table(fk, databaseid).db;
-							var fktable = fkdb.tables[fk.tableid];
-							if (!foreignKeyExists(fktable, rr)) {
-								throw new Error(
-									'Foreign key "' + val + '" not found in table "' + fk.tableid + '"'
-								);
-							}
-						}
-						return true;
-					};
-					table.checks.push({fn: fkfn, fk: true});
+					schema.foreignKeys.push({
+						order: checkOrder(schema),
+						columns: [col.columnid],
+						table: {databaseid: fk.databaseid || databaseid, tableid: fk.tableid},
+						refColumns: [fkcolumnid],
+						name: undefined,
+						column: col.columnid,
+					});
+					build();
 				}
 
 				if (col.onupdate) {
-					uss.push(`r[${JSON.stringify(col.columnid)}]=` + col.onupdate.toJS('r', ''));
+					onupdate.push({columnid: col.columnid, expression: col.onupdate});
 				}
 
 				table.columns.push(newcol);
 				table.xcolumns[newcol.columnid] = newcol;
+				addSchemaColumn(table, newcol);
 			});
 		}
-		table.defaultfns = ss.join(',');
-		table.onupdatefns = uss.join(';');
+		schema.defaults = defaults;
+		schema.onupdate = onupdate;
+		build();
 
 		constraints.forEach(function (con) {
-			var checkfn;
-
 			if (con.type === 'PRIMARY KEY') {
 				if (table.pk) {
 					throw new Error('Primary key already exists');
 				}
-				var pk = (table.pk = {});
-				pk.columns = con.columns;
-				pk.onrightfns = pk.columns
-					.map(function (columnid, i) {
-						return columnPrefixToJS(columnid, con.prefixes && con.prefixes[i]);
-					})
-					.join("+'`'+");
-				pk.onrightfn = new Function('r', 'var y;return ' + pk.onrightfns);
-				pk.hh = hash(pk.onrightfns);
-				table.uniqs[pk.hh] = {};
+				schema.pk = {columns: con.columns, prefixes: con.prefixes, name: con.constraintid};
+				build();
 				// Mark columns with primarykey property
-				pk.columns.forEach(function (columnid) {
+				table.pk.columns.forEach(function (columnid) {
 					if (table.xcolumns[columnid]) {
 						table.xcolumns[columnid].primarykey = true;
 					}
 				});
 			} else if (con.type === 'CHECK') {
-				checkfn = new Function(
-					'r,params,alasql',
-					'var y;return ' + quotedColumns(con.expression, columnids).toJS('r', '')
-				);
+				schema.checks.push({
+					order: checkOrder(schema),
+					name: con.constraintid,
+					expression: quotedColumns(con.expression, columnids),
+				});
+				build();
 			} else if (con.type === 'UNIQUE') {
-				var uk = {};
-				table.uk = table.uk || [];
-				table.uk.push(uk);
-				uk.columns = con.columns;
-				uk.onrightfns = uk.columns
-					.map(function (expr) {
-						return indexColumnToJS(expr.expression, table);
-					})
-					.join("+'`'+");
-				// The key can call functions that compile to alasql.*, as UNIQUE (ROUND(a)) does (#2876)
-				var ukfn = new Function('r,params,alasql', 'var y;return ' + uk.onrightfns);
-				uk.onrightfn = function (r, params) {
-					return ukfn(r, params, alasql);
-				};
-				uk.hh = hash(uk.onrightfns);
-				table.uniqs[uk.hh] = {};
+				schema.uniques.push({
+					columns: con.columns.map(function (expr) {
+						return expr.expression instanceof yy.Column ? expr.expression.columnid : null;
+					}),
+					expressions: con.columns,
+					name: con.constraintid,
+				});
+				build();
 			} else if (con.type === 'INDEX') {
 				// Register the index the way CREATE INDEX does, so INSERT keeps it up to date
 				var rightfns = con.columns
@@ -418,45 +341,14 @@ export default function install(alasql, internal) {
 					}
 				});
 
-				checkfn = function (r) {
-					var rr = {};
-
-					//Composite foreign keys
-					fk.fkcolumns.forEach(function (colFk, i) {
-						var val = r[fk.columns[i]];
-						// Only include non-null, non-undefined, non-NaN values
-						if (val != null && !(typeof val === 'number' && isNaN(val))) {
-							rr[colFk] = val;
-						}
-					});
-
-					if (Object.keys(rr).length === 0) {
-						//all values of foreign key was null
-						return true;
-					}
-					if (Object.keys(rr).length !== fk.columns.length) {
-						throw new Error('Invalid foreign key on table ' + tableid);
-					}
-					//reset fkTable as we need an up to date uniqs
-					var fkdb = internal.bind.table(fk, databaseid).db;
-					var fktable = fkdb.tables[fk.tableid];
-					if (!foreignKeyExists(fktable, rr)) {
-						var keyValues = fk.columns.map(function (col) {
-							return r[col];
-						});
-						throw new Error(
-							'Foreign key "' + keyValues.join(', ') + '" not found in table "' + fk.tableid + '"'
-						);
-					}
-					return true;
-				};
-			}
-			if (checkfn) {
-				table.checks.push({
-					fn: checkfn,
-					id: con.constraintid,
-					fk: con.type === 'FOREIGN KEY',
+				schema.foreignKeys.push({
+					order: checkOrder(schema),
+					columns: fk.columns,
+					table: {databaseid: fk.databaseid || databaseid, tableid: fk.tableid},
+					refColumns: fk.fkcolumns,
+					name: con.constraintid,
 				});
+				build();
 			}
 		});
 
@@ -481,171 +373,17 @@ export default function install(alasql, internal) {
 
 		startKeyIndexes(table);
 
+		// The rows of one table, one at a time, through the steps of writeRows.
+		// 4.x: the row triggers run in the database of CREATE TABLE (#3325), and the other indexes
+		// read the params of CREATE TABLE (#3326)
+		const home = {alasql, databaseid, params};
+
 		table.insert = function (r, orreplace, ignore) {
-			var oldinserted = alasql.inserted;
-			alasql.inserted = [r];
-
-			var table = this;
-
-			// orreplace and ignore are mutually exclusive - orreplace takes precedence
-			if (orreplace && ignore) {
-				ignore = false;
-			}
-
-			/*
-		// IDENTINY or AUTO_INCREMENT
-		// if(table.identities && table.identities.length>0) {
-		// 	table.identities.forEach(function(ident){
-		// 		r[ident.columnid] = ident.value;
-		// 	});
-		// }
-*/
-			// Trigger prevent functionality
-			var prevent = false;
-			for (var tr in table.beforeinsert) {
-				var trigger = table.beforeinsert[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (tr in table.insteadofinsert) {
-				escape = true;
-				trigger = table.insteadofinsert[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			if (escape) return;
-
-			//console.log(262,r);
-			//console.log(263,table.identities)
-			for (var columnid in table.identities) {
-				var ident = table.identities[columnid];
-				//			console.log(ident);
-				// Only auto-assign identity value if not explicitly provided or if NULL
-				if (typeof r[columnid] === 'undefined' || r[columnid] === null) {
-					r[columnid] = ident.value;
-				}
-				//			console.log(ident);
-			}
-			//console.log(270,r);
-
-			checkRow(table, r, {}, alasql);
-			syncKeyIndexes(table);
-
-			var toreplace;
-			if (orreplace) {
-				toreplace = rowToReplace(table, r);
-			} else {
-				var conflict = keyConflict(table, r);
-				if (conflict && ignore) {
-					alasql.inserted = oldinserted;
-					return false; // Silently skip insertion and indicate it was skipped
-				}
-				if (conflict) throw new Error(alreadyExists[conflict.kind]);
-			}
-
-			if (toreplace) {
-				// Do UPDATE!!!
-				//			console.log();
-				table.update(
-					function (t) {
-						for (var f in r) setOwn(t, f, r[f]);
-					},
-					table.data.indexOf(toreplace),
-					params
-				);
-			} else {
-				table.data.push(r);
-
-				// Final change before insert
-
-				// Update indices
-
-				for (var columnid in table.identities) {
-					var ident = table.identities[columnid];
-					//			console.log(ident);
-					// Only increment if we used the auto-generated value
-					// If user provided explicit value >= current counter, update counter
-					if (
-						typeof r[columnid] !== 'undefined' &&
-						r[columnid] !== null &&
-						+r[columnid] >= ident.value
-					) {
-						ident.value = +r[columnid] + ident.step;
-					} else {
-						ident.value += ident.step;
-					}
-					//			console.log(ident);
-				}
-
-				indexRow(table, r);
-
-				// Update regular indices (non-unique)
-				if (table.inddefs) {
-					for (var indexid in table.inddefs) {
-						var indexdef = table.inddefs[indexid];
-						var hh = indexdef.hh;
-						if (table.indices[hh]) {
-							var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
-								r,
-								params,
-								alasql
-							);
-							if (!table.indices[hh][addr]) {
-								table.indices[hh][addr] = [];
-							}
-							table.indices[hh][addr].push(r);
-						}
-					}
-				}
-			}
-
-			// Trigger prevent functionality
-			for (var tr in table.afterinsert) {
-				var trigger = table.afterinsert[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			alasql.inserted = oldinserted;
+			return insertRow.call(this, r, orreplace, ignore, home);
 		};
 
 		table.delete = function (index) {
-			var table = this;
-			var r = table.data[index];
-
-			// Prevent trigger
-			var prevent = false;
-			for (var tr in table.beforedelete) {
-				var trigger = table.beforedelete[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return false;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (var tr in table.insteadofdelete) {
-				escape = true;
-				var trigger = table.insteadofdelete[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, r);
-				}
-			}
-			if (escape) return;
-
-			syncKeyIndexes(table);
-			unindexRow(table, r);
+			return deleteRow.call(this, index, home);
 		};
 
 		table.deleteall = function () {
@@ -654,52 +392,7 @@ export default function install(alasql, internal) {
 		};
 
 		table.update = function (assignfn, i, params) {
-			var table = this;
-			// TODO: Analyze the speed
-			var r = cloneDeep(this.data[i]);
-
-			syncKeyIndexes(table);
-			var keys = keysBeforeUpdate(table, r, params);
-
-			assignfn(r, params, alasql);
-
-			// Prevent trigger
-			var prevent = false;
-			for (var tr in table.beforeupdate) {
-				var trigger = table.beforeupdate[tr];
-				if (trigger) {
-					if (alasql.executeTrigger(trigger, databaseid, this.data[i], r) === false) {
-						prevent = prevent || true;
-					}
-				}
-			}
-			if (prevent) return false;
-
-			// Trigger prevent functionality
-			var escape = false;
-			for (var tr in table.insteadofupdate) {
-				escape = true;
-				var trigger = table.insteadofupdate[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
-				}
-			}
-			if (escape) return;
-
-			checkRow(table, r, params, alasql);
-
-			if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
-			reindexRow(table, r);
-
-			this.data[i] = r;
-
-			// Trigger prevent functionality
-			for (var tr in table.afterupdate) {
-				var trigger = table.afterupdate[tr];
-				if (trigger) {
-					alasql.executeTrigger(trigger, databaseid, this.data[i], r);
-				}
-			}
+			return updateRow.call(this, assignfn, i, params, home);
 		};
 
 		var res;
