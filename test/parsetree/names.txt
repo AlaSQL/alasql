@@ -155,7 +155,6 @@ table              column table alias tablealias create where orderby insert upd
 tables             column table alias tablealias create where orderby insert update
 textstring         column:other table alias tablealias create where orderby insert update
 then               column table alias tablealias create where orderby insert update
-timeout            column table alias tablealias create where orderby insert update
 timestampdiff      column table alias tablealias create where orderby insert update
 to                 column table alias tablealias create where orderby insert update
 top                column table alias tablealias create where orderby insert update
