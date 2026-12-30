@@ -21,3 +21,4 @@ test804.js    # alasql.use only
 test806.js    # alasql.parse only
 test810.js    # builds yy nodes directly
 test816.js    # alasql.parse only
+test963.js    # reads types/alasql.d.ts and package.json only

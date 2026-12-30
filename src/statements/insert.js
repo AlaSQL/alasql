@@ -1,5 +1,6 @@
-import {cloneDeep, setOwn, setOwnJS} from '../utils/helpers.js';
+import {cloneDeep} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
+import {writeRows, writeToArray, outputRows} from './write.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -75,19 +76,25 @@ export default function install(alasql, internal) {
 	};
 
 	yy.Insert.prototype.compile = function (databaseid) {
-		var self = this;
-
-		// Handle ParamValue (anonymous data table) - wrap execution
-		if (self.into instanceof yy.ParamValue) {
-			return yy.compileParamValue(self.into.param, 'INSERT', true, databaseid, self, 'into');
+		if (this.into instanceof yy.ParamValue) {
+			return writeToArray('INSERT', this.into.param, () =>
+				compileInsert.call(this, databaseid || 'alasql')
+			);
 		}
+		return compileInsert.call(this, databaseid);
+	};
+
+	// The statement function gets the table to write to in target when that is an array (writeToArray)
+	function compileInsert(databaseid) {
+		var self = this;
 
 		const ref = internal.bind.table(self.into, databaseid);
 		databaseid = ref.databaseid;
 		var db = ref.db;
 		//	console.log(self);
 		var tableid = self.into.tableid;
-		var table = db.tables[tableid];
+		var toArray = self.into instanceof yy.ParamValue;
+		var table = toArray ? {} : db.tables[tableid];
 
 		if (!table) {
 			throw "Table '" + tableid + "' could not be found";
@@ -104,20 +111,16 @@ export default function install(alasql, internal) {
 		// Check, if this dirty flag is required
 		var s = '';
 		var sw = '';
-		var s = "db.tables['" + tableid + "'].dirty=true;";
-		// aa = array to accumulate inserted rows (used for OUTPUT clause and concat to table.data)
-		var s3 = 'var a,aa=[],x;';
+		var dirty = toArray ? '' : "db.tables['" + tableid + "'].dirty=true;";
 
-		var s33;
+		// rowsfn gives the rows of VALUES one at a time, so each row can read the rows before it
+		var rowsfn;
+		var selectfn;
 
 		// INSERT INTO table VALUES
 		if (this.values) {
 			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(databaseid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			//		console.log(1);
@@ -230,118 +233,79 @@ export default function install(alasql, internal) {
 				}
 				//console.log(ss);
 
-				if (db.tables[tableid].defaultfns) {
-					ss.unshift(db.tables[tableid].defaultfns);
+				if (table.defaultfns) {
+					ss.unshift(table.defaultfns);
 				}
-				if (sw) {
+				// VALUES ? with an array of records inserts each record (#696)
+				var rowsparam = sw && values instanceof yy.ParamValue;
+				if (rowsparam) {
+					s += 'var pa=' + sw + ';';
+					s +=
+						'if(!(Array.isArray(pa)&&pa.every(function(r){return r!==null&&typeof r==="object"})))pa=[pa];';
+					s += 'for(var pi=0;pi<pa.length;pi++){a=pa[pi];';
+				} else if (sw) {
 					s += 'a=' + sw + ';';
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
 
 				// If this is a class
-				if (db.tables[tableid].isclass) {
-					s += "var db=alasql.databases['" + databaseid + "'];";
+				if (table.isclass) {
+					s += "db=alasql.databases['" + databaseid + "'];";
 					s += 'a.$class="' + tableid + '";';
 					s += 'a.$id=db.counter++;';
 					s += 'db.objects[a.$id]=a;';
 				}
-				//			s += 'db.tables[\''+tableid+'\'].insert(r);';
-				if (db.tables[tableid].insert) {
-					s += "var db=alasql.databases['" + databaseid + "'];";
-					s +=
-						"var inserted=db.tables['" +
-						tableid +
-						"'].insert(a," +
-						(self.orreplace ? 'true' : 'false') +
-						',' +
-						(self.ignore ? 'true' : 'false') +
-						');';
-					// Track successful inserts (insert returns false when ignored)
-					if (self.ignore) {
-						s += 'if(inserted!==false){';
-					}
-					// Also push to aa for OUTPUT clause
-					if (self.output) {
-						s += 'aa.push(a);';
-					} else if (self.ignore) {
-						// For ignore mode without output, track successful insertions
-						s += 'aa.push(a);';
-					}
-					if (self.ignore) {
-						s += '}';
-					}
-				} else {
-					s += 'aa.push(a);';
+				s += 'yield a;';
+				if (rowsparam) {
+					s += '}';
 				}
 			});
 
-			s33 = s3 + s;
+			rowsfn = new Function(
+				'db, params, alasql',
+				'var y;var a,x;' + dirty + 'return (function*(){' + s + '}).call(this);'
+			);
+			// 4.x: whether the rows go through the insert of the table is fixed here, when the
+			// statement compiles
+			var hasinsert = !!table.insert;
+			// The id of the last row of a class, as its INSERT gives
+			var returnsid = !!(table.isclass && hasinsert);
 
-			if (db.tables[tableid].insert) {
-				//			s += 'alasql.databases[\''+databaseid+'\'].tables[\''+tableid+'\'].insert(r);';
-			} else {
-				s +=
-					"alasql.databases['" +
-					databaseid +
-					"'].tables['" +
-					tableid +
-					"'].data=" +
-					"alasql.databases['" +
-					databaseid +
-					"'].tables['" +
-					tableid +
-					"'].data.concat(aa);";
-			}
-
-			// Handle OUTPUT clause
-			if (self.output) {
-				s += 'var output = [];';
-				s += 'for(var i=0;i<aa.length;i++){';
-				s += 'var r = aa[i];';
-				s += 'var outputRow = {};';
-				// Process each output column
-				self.output.columns.forEach(function (col) {
-					if (col.columnid === '*') {
-						// For *, expand all properties
-						s += 'for(var key in r){ ' + setOwnJS('outputRow', 'key', 'r[key]') + ' }';
-					} else {
-						var colname = col.as || col.columnid;
-						// Direct property access for simple columns
-						s += "outputRow['" + colname + "']=r['" + col.columnid + "'];";
-					}
+			var insertfn = function (db, params, alasql, res, target) {
+				var rows = rowsfn.call(this, db, params, alasql);
+				var a;
+				if (returnsid) {
+					rows = (function* (all) {
+						for (a of all) yield a;
+					})(rows);
+				}
+				// 4.x: without an insert every row is built before the table is found
+				if (!hasinsert) rows = Array.from(rows);
+				var into = target || alasql.databases[databaseid].tables[tableid];
+				var written = writeRows(into, 'insert', rows, {
+					output: !!self.output,
+					// 4.x: the table is found again for each row (#3307)
+					insert:
+						hasinsert &&
+						function (r) {
+							return alasql.databases[databaseid].tables[tableid].insert(
+								r,
+								!!self.orreplace,
+								!!self.ignore
+							);
+						},
 				});
-				s += 'output.push(outputRow);';
-				s += '}';
-				s += 'return output;';
-			} else if (db.tables[tableid].insert) {
-				if (db.tables[tableid].isclass) {
-					s += 'return a.$id;';
-				} else {
-					// For IGNORE mode, return count of actually inserted rows
-					if (self.ignore) {
-						s += 'return aa.length;';
-					} else {
-						s += 'return ' + self.values.length;
-					}
-				}
-			} else {
-				// For IGNORE mode, return count of actually inserted rows
-				if (self.ignore) {
-					s += 'return aa.length;';
-				} else {
-					s += 'return ' + self.values.length;
-				}
-			}
-
-			//console.log(186,s3+s);
-			var insertfn = new Function('db, params, alasql', 'var y;' + s3 + s);
+				if (self.output) return outputRows(self.output, written.output);
+				if (returnsid) return a.$id;
+				return written.count;
+			};
 
 			// INSERT INTO table SELECT
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
-			var selectfn = this.select.compile(databaseid);
-			if (db.engineid && alasql.engines[db.engineid].intoTable) {
+			selectfn = this.select.compile(databaseid);
+			if (!toArray && db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
 					var aa = selectfn(params);
 					var res = alasql.engines[db.engineid].intoTable(
@@ -361,53 +325,38 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
-				var insertfn = function (db, params, alasql) {
-					var res = selectfn(params).data;
-					var insertedRows = [];
-					if (db.tables[tableid].insert) {
+				var insertfn = function (db, params, alasql, res, target) {
+					var written = writeRows(target || db.tables[tableid], 'insert', res, {
+						output: !!self.output,
+						countSkipped: true,
 						// If insert() function exists (issue #92)
-						for (var i = 0, ilen = res.length; i < ilen; i++) {
-							var r = cloneDeep(res[i]);
+						insert:
+							!target &&
+							!!db.tables[tableid].insert &&
+							function (r) {
+								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+							},
+						fill: function (row) {
+							var r = cloneDeep(row);
 							defaultfn(r, db, params, alasql);
-							db.tables[tableid].insert(r, self.orreplace, self.ignore);
-							insertedRows.push(r);
-						}
-					} else {
-						insertedRows = res;
-						db.tables[tableid].data = db.tables[tableid].data.concat(res);
-					}
-
-					// Handle OUTPUT clause
-					if (self.output) {
-						var output = [];
-						for (var i = 0; i < insertedRows.length; i++) {
-							var r = insertedRows[i];
-							var outputRow = {};
-							self.output.columns.forEach(function (col) {
-								if (col.columnid === '*') {
-									// For *, expand all properties
-									for (var key in r) {
-										setOwn(outputRow, key, r[key]);
-									}
-								} else {
-									var colname = col.as || col.columnid;
-									// Direct property access for simple columns
-									outputRow[colname] = r[col.columnid];
-								}
-							});
-							output.push(outputRow);
-						}
-						return output;
-					}
+							return r;
+						},
+					});
+					if (self.output) return outputRows(self.output, written.output);
 
 					if (alasql.options.nocount) return;
-					else return res.length;
+					else return written.count;
 				};
 			}
 		} else if (this.default) {
-			var insertfns =
-				"db.tables['" + tableid + "'].data.push({" + table.defaultfns + '});return 1;';
-			var insertfn = new Function('db,params,alasql', insertfns);
+			// 4.x: an array has no defaultfns, and its row gets a key named undefined (#3362)
+			var defaultrowfn = new Function('db,params,alasql', 'return {' + table.defaultfns + '};');
+			// INSERT ... DEFAULT VALUES skips every rule and trigger, also with an insert function
+			var insertfn = function (db, params, alasql, res, target) {
+				var row = defaultrowfn.call(this, db, params, alasql);
+				writeRows(target || db.tables[tableid], 'insert', [row], {push: true});
+				return 1;
+			};
 		} else if (this.setcolumns) {
 			// INSERT INTO table SET column = value - convert to VALUES equivalent
 			// Build column list and value expression list from SET columns
@@ -426,7 +375,7 @@ export default function install(alasql, internal) {
 
 			try {
 				// Reuse VALUES compilation logic by recursively calling compile
-				var compiledFn = yy.Insert.prototype.compile.call(this, databaseid);
+				var compiledFn = compileInsert.call(this, databaseid);
 				return compiledFn;
 			} finally {
 				// Always restore original state
@@ -440,44 +389,75 @@ export default function install(alasql, internal) {
 		//    console.log(1,s);
 		//    	console.log(s33);
 
-		if (db.engineid && alasql.engines[db.engineid].intoTable && alasql.options.autocommit) {
+		if (
+			!toArray &&
+			db.engineid &&
+			alasql.engines[db.engineid].intoTable &&
+			alasql.options.autocommit
+		) {
 			var statement = function (params, cb) {
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var aa = new Function('db,params,alasql', 'var y;' + s33 + 'return aa;').call(
-					run,
-					db,
-					params,
-					alasql
-				);
-				//			console.log(s33);
+				if (!rowsfn) {
+					throw new Error('INSERT DEFAULT VALUES is not supported for a table of a storage engine');
+				}
+				var aa = Array.from(rowsfn.call(run, db, params, alasql));
 				var res = alasql.engines[db.engineid].intoTable(db.databaseid, tableid, aa, null, cb);
 				//			if(cb) cb(res);
 				return res;
 			};
 		} else {
-			var statement = function (params, cb) {
+			var statement = function (params, cb, scope, target) {
 				//console.log(databaseid);
 				var db = alasql.databases[databaseid];
 
-				if (alasql.options.autocommit && db.engineid) {
+				if (!target && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].loadTableData(databaseid, tableid);
 				}
 
 				var run = {queriesfn: self.queriesfn, ctx: new RunContext(params, db, cb)};
-				var res = insertfn.call(run, db, params, alasql);
+				function insertRows(rows) {
+					var res = insertfn.call(run, db, params, alasql, rows, target);
 
-				if (alasql.options.autocommit && db.engineid) {
-					alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					if (!target && alasql.options.autocommit && db.engineid) {
+						alasql.engines[db.engineid].saveTableData(databaseid, tableid);
+					}
+					return alasql.options.nocount ? undefined : res;
 				}
-				//		var res = insertfn(db, params);
-				if (alasql.options.nocount) res = undefined;
+
+				var res;
+				if (selectfn && cb) {
+					// Until the SELECT returns, errors are thrown as in 4.x. Only a source that answers
+					// later, as a file does, reports its errors to cb
+					var insync = true;
+					var called = false;
+					selectfn(params, function (recordset, err) {
+						// An error thrown from here comes back from the SELECT: pass it on, never report twice
+						if (called) throw err;
+						called = true;
+						if (err) {
+							if (insync) throw err;
+							return cb(null, err);
+						}
+						try {
+							res = insertRows(recordset.data);
+						} catch (error) {
+							if (insync) throw error;
+							return cb(null, error);
+						}
+						cb(res);
+					});
+					insync = false;
+					return res;
+				}
+
+				res = insertRows(selectfn ? selectfn(params).data : undefined);
 				if (cb) cb(res);
 				return res;
 			};
 		}
 
 		return statement;
-	};
+	}
 
 	yy.Insert.prototype.execute = function (databaseid, params, cb) {
 		return this.compile(databaseid)(params, cb);

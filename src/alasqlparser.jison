@@ -1160,6 +1160,8 @@ NullsOrder
 OrderExpression
 	: Expression
 		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}) }
+	| Expression NullsOrder
+		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}); yy.extend($$, $2) }
 	| Expression DIRECTION
 		{ $$ = new yy.Expression({expression: $1, direction:$2.toUpperCase()}) }
 	| Expression DIRECTION NullsOrder
@@ -1294,7 +1296,7 @@ Expression
 /*	| AT LPAR Json RPAR
 		{ $$ = new yy.Json({value:$3}); }
 */	| LPAR Select RPAR
-		{ $$ = yy.addQuery($2); }
+		{ $$ = yy.addQuery($2, 'SCALAR'); }
 	| LPAR Insert RPAR
 		{ $$ = yy.addQuery($2); }
 	| LPAR (CreateVertex|CreateEdge) RPAR
@@ -1527,7 +1529,7 @@ VarValue
 
 ExistsValue
 	: EXISTS LPAR Select RPAR
-		{ $$ = new yy.ExistsValue({value: yy.addQuery($3)}); }
+		{ $$ = new yy.ExistsValue({value: yy.addQuery($3, 'EXISTS')}); }
 	;
 
 ArrayValue
@@ -1663,7 +1665,7 @@ Op
 		{ $$ = new yy.Op({left:$1, op:'!===' , right:$3}); }
 
 	| Expression CondOp AllSome LPAR Select RPAR
-		{ $$ = new yy.Op({left:$1, op:$2 , allsome:$3, right: yy.addQuery($5)}); }
+		{ $$ = new yy.Op({left:$1, op:$2 , allsome:$3, right: yy.addQuery($5, 'ALL')}); }
 
 	| Expression CondOp AllSome LPAR ExprList RPAR
 		{
@@ -1716,10 +1718,10 @@ Op
 		{ $$ = new yy.UniOp({right: $2}); }
 
 	| Expression IN LPAR Select RPAR
-		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right: yy.addQuery($4)})); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right: yy.addQuery($4, 'IN')})); }
 
 	| Expression NOT IN LPAR Select RPAR
-		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right: yy.addQuery($5)})); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right: yy.addQuery($5, 'IN')})); }
 
 	| Expression IN LPAR ExprList RPAR
 		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right:$4})); }
