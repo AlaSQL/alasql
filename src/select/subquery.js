@@ -13,8 +13,8 @@
 	IN and NOT IN run once per run when they read no outer row, also when they call such a
 	function, as in 4.x.
 	Outside a SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) IN and NOT IN are
-	kept and the other kinds run per call, as in 4.x, where they see the rows that the
-	statement has changed so far (#3145).
+	kept and the other kinds run per call, as in 4.x. UPDATE itself runs its uncorrelated
+	subqueries once, before the first row changes (#3145).
 
 	INSERT, CREATE VERTEX and CREATE EDGE in parentheses have no kind. The expression calls the
 	compiled statement.
@@ -54,11 +54,30 @@ export default function install(alasql, internal) {
 
 		// The rows of one run for the outer row
 		run(ctx, outer) {
-			return this.statement(ctx.params, undefined, outer, {
+			// An engine can call back at once without returning the callback's result.
+			// Only the callback tells us whether the rows are ready for the expression.
+			const child = ctx.child(outer);
+			let result, error;
+			function done(rows, err) {
+				result = rows;
+				error = err;
+			}
+			child.cb = done;
+			const returned = this.statement(ctx.params, undefined, outer, {
 				modifier: 'RECORDSET',
-				ctx: ctx.child(outer),
+				ctx: child,
 				firstRow: this.firstRow,
 			});
+			if (error) throw error;
+			if (result === undefined) {
+				// 4.x: a function can return its rows and never call back (#3370)
+				if (Array.isArray(returned)) return returned;
+				child.cancelled = true;
+				throw new Error(
+					'A subquery in an expression cannot read an asynchronous source. Read the rows first and pass them as a parameter.'
+				);
+			}
+			return result;
 		}
 
 		// What the expression reads

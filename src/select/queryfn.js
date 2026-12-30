@@ -25,10 +25,11 @@ export default function install(alasql, internal) {
 		return r;
 	}
 
-	// The modifier a part of UNION, EXCEPT or INTERSECT runs with when it has none of its own.
+	// The modifier a part of UNION, EXCEPT or INTERSECT runs with. A modifier written on the
+	// part (SELECT VALUE ...) is not used there, as the set operation needs its rows (#3193).
 	// It is given to the run of the part, not written on its compiled query (#2596)
 	function as(fn, modifier) {
-		return fn.query && !fn.query.modifier ? {modifier: modifier} : undefined;
+		return fn.query ? {modifier: modifier} : undefined;
 	}
 
 	/*
@@ -82,6 +83,8 @@ export default function install(alasql, internal) {
 		// 4.x: a function can call back more than once. Every call counts as a source, and each one
 		// after the last source runs the rest of the query again (#3371)
 		function arrive(source, rows) {
+			// An expression that needed these rows at once has already failed (#3365)
+			if (ctx.cancelled) return;
 			setRows(source, rows);
 			missing--;
 			if (missing <= 0) return guard(joinAndFinish, source);
@@ -236,7 +239,12 @@ export default function install(alasql, internal) {
 			// TODO Simplify this part of program
 			var ud, nd;
 			if (query.corresponding) {
-				ud = query.unionallfn(query.params, undefined, query.oldscope);
+				ud = query.unionallfn(
+					query.params,
+					undefined,
+					query.oldscope,
+					as(query.unionallfn, 'ARRAY')
+				);
 			} else {
 				nd = query.unionallfn(
 					query.params,
@@ -312,7 +320,12 @@ export default function install(alasql, internal) {
 			query.data = compare.except(query.data, ud);
 		} else if (query.intersectfn) {
 			if (query.corresponding) {
-				ud = query.intersectfn(query.params, undefined, query.oldscope);
+				ud = query.intersectfn(
+					query.params,
+					undefined,
+					query.oldscope,
+					as(query.intersectfn, 'ARRAY')
+				);
 			} else {
 				nd = query.intersectfn(
 					query.params,

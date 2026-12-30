@@ -169,7 +169,7 @@ export default function install(alasql, internal) {
 		}
 	};
 	stdlib.IFNULL = function (a, b) {
-		return `((typeof ${a} === "undefined" || ${a} === null) ? ${b} : ${a})`;
+		return `((${a}) ?? (${b}))`;
 	};
 	stdlib.INSTR = function (s, p) {
 		return `((${s}).indexOf(${p}) + 1)`;
@@ -234,7 +234,7 @@ export default function install(alasql, internal) {
 
 	// Here we uses undefined instead of null
 	stdlib.ISNULL = stdlib.NULLIF = function (a, b) {
-		return '(' + a + '==' + b + '?undefined:' + a + ')';
+		return `((a, b) => (a == b ? undefined : a))(${a}, ${b})`;
 	};
 
 	stdlib.POWER = function (a, b) {

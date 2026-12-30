@@ -190,7 +190,7 @@ describe('Test 3164 - Subqueries compiled to one form with a kind and correlatio
 		);
 	});
 
-	it('43. UPDATE still runs a scalar and an EXISTS subquery per row (#3145)', function () {
+	it('43. UPDATE runs a scalar and an EXISTS subquery before the first row changes (#3145)', function () {
 		alasql('CREATE TABLE s (b INT); INSERT INTO s VALUES (1),(2),(3),(4)');
 		alasql('UPDATE s SET b = 10 WHERE b >= (SELECT MAX(b) FROM s) - 2');
 		alasql('CREATE TABLE e (b INT); INSERT INTO e VALUES (1),(2),(3)');
@@ -198,8 +198,8 @@ describe('Test 3164 - Subqueries compiled to one form with a kind and correlatio
 		assert.deepStrictEqual(
 			[alasql('SELECT COLUMN b FROM s'), alasql('SELECT COLUMN b FROM e')],
 			[
-				[1, 10, 3, 4],
-				[0, 2, 3],
+				[1, 10, 10, 10],
+				[0, 0, 0],
 			]
 		);
 	});
