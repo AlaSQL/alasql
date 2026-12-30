@@ -1,6 +1,6 @@
 import {distinctIndexes, sortRows, sortRowsWith} from './orderby.js';
 import {cloneDeep, hash} from '../utils/helpers.js';
-import {errorsToCallback, reportError} from '../engine/source.js';
+import {asError, errorsToCallback, reportError} from '../engine/source.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -116,7 +116,7 @@ export default function install(alasql, internal) {
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			const value = source.runInside
-				? source.runInside(query.params, giveTo(source), idx, query)
+				? runInside(source, idx)
 				: arrive(source, source.open(query.params, true, query, idx));
 			if (value !== undefined) result = value;
 		});
@@ -124,14 +124,26 @@ export default function install(alasql, internal) {
 		insync = false;
 		return result;
 
-		// The callback of a function or an engine, which may give an error in place of rows
-		function giveTo(source) {
-			return function (rows, err) {
+		// Runs a function or an engine, which may give an error in place of rows to its callback
+		function runInside(source, idx) {
+			let called = false;
+			function giveRows(rows, err) {
+				called = true;
 				// They pass the source index as their second argument
 				if (!(err instanceof Error)) return arrive(source, rows);
 				if (insync) throw err;
 				return fail(err);
-			};
+			}
+
+			const value = source.runInside(query.params, giveRows, idx, query);
+			// Without a callback the caller gets the promise of an async function itself
+			if (!cb || answered || !value || typeof value.then !== 'function') return value;
+			return value.then(undefined, err => {
+				if (!answered) return fail(asError(err));
+				// An error that cb threw is not sent back to it. If this function never called back,
+				// another source has reported its error before
+				if (called) throw err;
+			});
 		}
 	}
 
