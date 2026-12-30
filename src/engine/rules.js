@@ -28,6 +28,9 @@ export default function install(alasql, internal) {
 		// What REPLACE does with the columns of the old row that are not given: 'row' clears them, as
 		// the new row is written in full, and 'v4' keeps them
 		replaceColumns: 'row',
+		// Where the rows of one INSERT go when a trigger replaces the table: 'once' keeps the table
+		// the statement started with, and 'v4' finds the table again for each row
+		insertTable: 'once',
 	};
 
 	// Counts the changes. It is part of the key of the statement cache (cacheKey in core.js)
