@@ -371,7 +371,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('I) ALTER TABLE MODIFY COLUMN changes the type and NOT NULL', function () {
+	it('I) ALTER TABLE MODIFY COLUMN changes the type only (4.x)', function () {
 		check([
 			['CREATE TABLE i1 (id INT PRIMARY KEY, v INT)', 1],
 			['ALTER TABLE i1 MODIFY COLUMN v STRING NOT NULL', 1],
@@ -395,14 +395,14 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 						dbtypeid: 'STRING',
 						dbsize: undefined,
 						dbprecision: undefined,
-						notnull: true,
+						notnull: undefined,
 						identity: undefined,
 						dbenum: undefined,
 					},
 				],
 			],
-			['INSERT INTO i1 (id) VALUES (1)', 'ERR Wrong NULL value in NOT NULL column v'],
-			['SELECT * FROM i1', []],
+			['INSERT INTO i1 (id) VALUES (1)', 1],
+			['SELECT * FROM i1', [{id: 1, v: undefined}]],
 		]);
 	});
 
@@ -665,13 +665,13 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('P) A foreign key names the table it was created as, also after RENAME TO (4.x)', function () {
+	it('P) A foreign key names the table by its new name after RENAME TO', function () {
 		check([
 			['CREATE TABLE p0 (id INT PRIMARY KEY, k INT)', 1],
 			['INSERT INTO p0 VALUES (1, 1)', 1],
 			['CREATE TABLE p1 (a INT, b INT, FOREIGN KEY (a, b) REFERENCES p0(id, k))', 1],
 			['ALTER TABLE p1 RENAME TO p2', 1],
-			['INSERT INTO p2 VALUES (1, NULL)', 'ERR Invalid foreign key on table p1'],
+			['INSERT INTO p2 VALUES (1, NULL)', 'ERR Invalid foreign key on table p2'],
 			['INSERT INTO p2 VALUES (1, 2)', 'ERR Foreign key "1, 2" not found in table "p0"'],
 			['SELECT * FROM p2', []],
 		]);

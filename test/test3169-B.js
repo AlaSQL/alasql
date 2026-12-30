@@ -245,7 +245,7 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 							dbtypeid: 'STRING',
 							dbsize: undefined,
 							dbprecision: undefined,
-							notnull: true,
+							notnull: undefined,
 						},
 						{
 							columnid: 'd',
@@ -259,14 +259,14 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 					uniques: [],
 					foreignKeys: [],
 					checks: [],
-					defaults: [],
+					defaults: [{columnid: 'b', expression: '1'}],
 					onupdate: [],
 					identity: [],
 					triggers: [],
 				},
 			],
 			['ALTER TABLE c1 RENAME TO c2', 1],
-			[t => t.c2.schema.tableid, 'c1'],
+			[t => t.c2.schema.tableid, 'c2'],
 		]);
 	});
 

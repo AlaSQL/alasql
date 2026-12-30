@@ -19,7 +19,8 @@ import {
 	and keys of tablerules.js, the write to table.data, the key and other indexes, and the AFTER
 	triggers. writeRows calls the functions the table has, so a table without them, or with
 	functions of its own, gets what they do. The statements build the rows, with their defaults,
-	and storage engines write rows their own way, in the statements.
+	and storage engines write rows their own way, in the statements. An array given as a parameter
+	is written as the data of a table without any of this (writeToArray).
 */
 
 const alreadyExists = {
@@ -134,6 +135,65 @@ function deleteEveryRow(table, ctx) {
 	return {count, output};
 }
 
+/**
+	UPDATE ?, DELETE FROM ? and INSERT INTO ? write to the array that a parameter holds. For
+	writeRows the array is the data of a table without columns, keys or triggers, and it belongs to
+	no database
+	@param {string} operation 'UPDATE', 'DELETE' or 'INSERT', for the error
+	@param {number|string} paramIndex
+	@param {function} compile Gives the statement function, which gets that table as its fourth
+	argument
+	@return {function} The compiled statement
+*/
+export function writeToArray(operation, paramIndex, compile) {
+	return function (params, cb) {
+		const data = params[paramIndex];
+		if (!Array.isArray(data)) {
+			const err = new Error(operation + ' requires an array for parameter ' + paramIndex);
+			if (cb) return cb(null, err);
+			throw err;
+		}
+
+		const table = {data};
+		let finished = false;
+
+		function finish(res, err) {
+			finished = true;
+			try {
+				if (!err && table.data !== data) replaceRows(data, table.data);
+			} catch (error) {
+				res = null;
+				err = error;
+			}
+			if (cb) return cb(res, err);
+			if (err) throw err;
+			return res;
+		}
+
+		try {
+			// 4.x: compiled on every run, so a table that JavaScript replaced, changed or deleted
+			// since the last run is seen (#3366)
+			const statement = compile();
+			return cb
+				? statement(params, finish, undefined, table)
+				: finish(statement(params, undefined, undefined, table));
+		} catch (err) {
+			// An error that cb threw is not reported to cb
+			if (finished) throw err;
+			return finish(null, err);
+		}
+	};
+}
+
+// INSERT and DELETE give a table a new array, and the caller's array gets the rows of it once the
+// statement has succeeded. 4.x: INSERT writes every row again and not only the new ones, so an
+// empty slot becomes undefined (#3367)
+function replaceRows(data, rows) {
+	data.length = 0;
+	// By index, as for...of takes longer here for a long array on Node
+	for (let i = 0; i < rows.length; i++) data.push(rows[i]);
+}
+
 /*
 	The steps of one row, as the insert, update and delete functions of a table that CREATE TABLE
 	made call them. Each runs with the table as this, and gets the home of the table.
@@ -235,7 +295,7 @@ export function insertRow(r, orreplace, ignore, home) {
 				var indexdef = table.inddefs[indexid];
 				var hh = indexdef.hh;
 				if (table.indices[hh]) {
-					var addr = new Function('r,params,alasql', 'return ' + indexdef.rightfns)(
+					var addr = new Function('r,params,alasql', 'var y;return ' + indexdef.rightfns)(
 						r,
 						params,
 						alasql

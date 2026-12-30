@@ -6,22 +6,42 @@ if (typeof exports === 'object') {
 const testId = '3291'; // Use the ID of the issue being fixed by this PR
 
 describe(`Test ${testId} - ALTER TABLE MODIFY COLUMN sets NOT NULL and DEFAULT`, function () {
-	beforeEach(function () {
+	const inDatabase = (alasql, run) => {
 		alasql(`CREATE DATABASE test${testId}; USE test${testId}`);
+		try {
+			run(alasql);
+		} finally {
+			alasql(`DROP DATABASE test${testId}`);
+		}
+	};
+
+	it('A) Only the type changes by default (4.x)', function () {
+		inDatabase(alasql, alasql => {
+			alasql('CREATE TABLE t (a INT, b INT DEFAULT 2, c INT NOT NULL)');
+			assert.strictEqual(alasql('ALTER TABLE t MODIFY COLUMN a INT NOT NULL DEFAULT 5'), 1);
+			alasql('ALTER TABLE t MODIFY COLUMN b STRING');
+			alasql('ALTER TABLE t MODIFY COLUMN c STRING');
+			assert.strictEqual(alasql.tables.t.xcolumns.b.dbtypeid, 'STRING');
+			alasql('INSERT INTO t (c) VALUES (1)');
+			assert.deepStrictEqual(alasql('SELECT * FROM t'), [{a: undefined, b: 2, c: 1}]);
+			assert.throws(() => alasql('INSERT INTO t (a) VALUES (1)'), /NOT NULL column c/);
+		});
 	});
 
-	afterEach(function () {
-		alasql(`DROP DATABASE test${testId}`);
-	});
+	// The rules can only be set on the source, which a browser does not load
+	if (typeof exports !== 'object') return;
+	const {withRules} = require('./lib/rules');
+	const standard = (title, run) =>
+		it(title, () => withRules({modifyColumn: 'standard'}, alasql => inDatabase(alasql, run)));
 
-	it('A) The case of the issue', function () {
+	standard('B) The case of the issue', alasql => {
 		alasql('CREATE TABLE t (a INT, b INT)');
 		assert.strictEqual(alasql('ALTER TABLE t MODIFY COLUMN a INT NOT NULL DEFAULT 5'), 1);
 		alasql('INSERT INTO t (b) VALUES (1)');
 		assert.deepStrictEqual(alasql('SELECT * FROM t'), [{a: 5, b: 1}]);
 	});
 
-	it('B) NOT NULL is checked on INSERT and UPDATE', function () {
+	standard('C) NOT NULL is checked on INSERT and UPDATE', alasql => {
 		alasql('CREATE TABLE t (a INT, b INT)');
 		alasql('INSERT INTO t VALUES (1, 1)');
 		alasql('ALTER TABLE t MODIFY COLUMN a INT NOT NULL');
@@ -31,31 +51,34 @@ describe(`Test ${testId} - ALTER TABLE MODIFY COLUMN sets NOT NULL and DEFAULT`,
 		assert.deepStrictEqual(alasql('SELECT * FROM t'), [{a: 1, b: 1}]);
 	});
 
-	it('C) DEFAULT is used by INSERT, INSERT DEFAULT VALUES, INSERT SELECT and SET DEFAULT', function () {
-		alasql('CREATE TABLE t (a INT DEFAULT 1, b INT DEFAULT 2)');
-		alasql('ALTER TABLE t MODIFY COLUMN a INT DEFAULT (3 + 4)');
+	standard(
+		'D) DEFAULT is used by INSERT, INSERT DEFAULT VALUES, INSERT SELECT and SET DEFAULT',
+		alasql => {
+			alasql('CREATE TABLE t (a INT DEFAULT 1, b INT DEFAULT 2)');
+			alasql('ALTER TABLE t MODIFY COLUMN a INT DEFAULT (3 + 4)');
 
-		alasql('INSERT INTO t (b) VALUES (1)');
-		alasql('INSERT INTO t DEFAULT VALUES');
-		alasql('INSERT INTO t (b) SELECT 3 AS b');
-		alasql('INSERT INTO t VALUES (0, 4)');
-		alasql('UPDATE t SET a = DEFAULT WHERE b = 4');
-		assert.deepStrictEqual(alasql('SELECT * FROM t'), [
-			{a: 7, b: 1},
-			{a: 7, b: 2},
-			{a: 7, b: 3},
-			{a: 7, b: 4},
-		]);
-	});
+			alasql('INSERT INTO t (b) VALUES (1)');
+			alasql('INSERT INTO t DEFAULT VALUES');
+			alasql('INSERT INTO t (b) SELECT 3 AS b');
+			alasql('INSERT INTO t VALUES (0, 4)');
+			alasql('UPDATE t SET a = DEFAULT WHERE b = 4');
+			assert.deepStrictEqual(alasql('SELECT * FROM t'), [
+				{a: 7, b: 1},
+				{a: 7, b: 2},
+				{a: 7, b: 3},
+				{a: 7, b: 4},
+			]);
+		}
+	);
 
-	it('D) A definition without NOT NULL and DEFAULT removes them', function () {
+	standard('E) A definition without NOT NULL and DEFAULT removes them', alasql => {
 		alasql('CREATE TABLE t (a INT NOT NULL DEFAULT 5, b INT DEFAULT 6, c INT)');
 		alasql('ALTER TABLE t MODIFY COLUMN a STRING');
 		alasql('INSERT INTO t (c) VALUES (1)');
 		assert.deepStrictEqual(alasql('SELECT * FROM t'), [{a: undefined, b: 6, c: 1}]);
 	});
 
-	it('E) The keys, checks and other rules of the column stay', function () {
+	standard('F) The keys, checks and other rules of the column stay', alasql => {
 		alasql(
 			'CREATE TABLE t (a INT PRIMARY KEY, b INT UNIQUE CHECK (b > 0) ON UPDATE 9, c INT IDENTITY(1,1))'
 		);
@@ -76,22 +99,25 @@ describe(`Test ${testId} - ALTER TABLE MODIFY COLUMN sets NOT NULL and DEFAULT`,
 		assert.strictEqual(alasql.tables.t.identities.c.step, 1);
 	});
 
-	it('F) NOT NULL is refused when a row has no value, and the column stays as it was', function () {
-		alasql('CREATE TABLE t (a INT, b INT)');
-		alasql('INSERT INTO t (b) VALUES (1)');
-		assert.throws(
-			() => alasql('ALTER TABLE t MODIFY COLUMN a STRING NOT NULL DEFAULT 5'),
-			/Cannot modify column "a" to NOT NULL because table "t" has rows without a value in it/
-		);
-		assert.strictEqual(alasql.tables.t.xcolumns.a.dbtypeid, 'INT');
-		alasql('INSERT INTO t (b) VALUES (2)');
-		assert.deepStrictEqual(alasql('SELECT * FROM t'), [
-			{a: undefined, b: 1},
-			{a: undefined, b: 2},
-		]);
-	});
+	standard(
+		'G) NOT NULL is refused when a row has no value, and the column stays as it was',
+		alasql => {
+			alasql('CREATE TABLE t (a INT, b INT)');
+			alasql('INSERT INTO t (b) VALUES (1)');
+			assert.throws(
+				() => alasql('ALTER TABLE t MODIFY COLUMN a STRING NOT NULL DEFAULT 5'),
+				/Cannot modify column "a" to NOT NULL because table "t" has rows without a value in it/
+			);
+			assert.strictEqual(alasql.tables.t.xcolumns.a.dbtypeid, 'INT');
+			alasql('INSERT INTO t (b) VALUES (2)');
+			assert.deepStrictEqual(alasql('SELECT * FROM t'), [
+				{a: undefined, b: 1},
+				{a: undefined, b: 2},
+			]);
+		}
+	);
 
-	it('G) A compiled INSERT uses the new DEFAULT', function () {
+	standard('H) A compiled INSERT uses the new DEFAULT', alasql => {
 		alasql('CREATE TABLE t (a INT DEFAULT 1, b INT)');
 		const insert = alasql.compile('INSERT INTO t (b) VALUES (?)');
 		insert([1]);
@@ -103,7 +129,7 @@ describe(`Test ${testId} - ALTER TABLE MODIFY COLUMN sets NOT NULL and DEFAULT`,
 		]);
 	});
 
-	it('H) A table after ROLLBACK', function () {
+	standard('I) A table after ROLLBACK', alasql => {
 		alasql('CREATE TABLE t (a INT DEFAULT 1, b INT DEFAULT 2, c INT)');
 		alasql('BEGIN TRANSACTION');
 		alasql('ROLLBACK TRANSACTION');

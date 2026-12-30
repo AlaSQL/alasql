@@ -39,8 +39,10 @@ export default function install(alasql, internal) {
 			} else if (newtableid === oldtableid) {
 				throw new Error(`Can not rename a table "${oldtableid}" to itself`);
 			} else {
-				db.tables[newtableid] = db.tables[oldtableid];
+				var renamed = (db.tables[newtableid] = db.tables[oldtableid]);
 				delete db.tables[oldtableid];
+				// A table that a storage engine or ROLLBACK made has no schema
+				if (renamed.schema) renamed.schema.tableid = newtableid;
 				res = 1;
 			}
 			if (cb) cb(res);
@@ -107,28 +109,32 @@ export default function install(alasql, internal) {
 				);
 			}
 
+			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, #3291)
+			var setsRules = internal.rules.modifyColumn !== 'v4';
 			var notnull = this.modifycolumn.notnull;
-			if (notnull && table.data.some(row => typeof row[columnid] === 'undefined')) {
+			if (setsRules && notnull && table.data.some(row => typeof row[columnid] === 'undefined')) {
 				throw new Error(
 					`Cannot modify column "${columnid}" to NOT NULL because table "${tableid}" has rows without a value in it`
 				);
 			}
 
-			// As in MySQL, the new definition replaces NOT NULL and DEFAULT, also when it has none
 			var col = table.xcolumns[columnid];
 			col.dbtypeid = this.modifycolumn.dbtypeid;
 			col.dbsize = this.modifycolumn.dbsize;
 			col.dbprecision = this.modifycolumn.dbprecision;
 			col.dbenum = this.modifycolumn.dbenum;
-			col.notnull = notnull;
 			var entry = schemaColumn(col);
 			if (entry) {
 				entry.dbtypeid = col.dbtypeid;
 				entry.dbsize = col.dbsize;
 				entry.dbprecision = col.dbprecision;
-				entry.notnull = notnull;
 			}
-			setColumnDefault(table, columnid, this.modifycolumn.default, alasql, internal);
+			// As in MySQL, the new definition replaces NOT NULL and DEFAULT, also when it has none
+			if (setsRules) {
+				col.notnull = notnull;
+				if (entry) entry.notnull = notnull;
+				setColumnDefault(table, columnid, this.modifycolumn.default, alasql, internal);
+			}
 
 			return 1;
 		}
