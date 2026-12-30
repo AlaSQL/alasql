@@ -1210,12 +1210,18 @@ ResultColumn
 		{ $1.as = $2.value; $$ = $1;}
 	| Expression
 		{ $$ = $1; }
+	// database.table.* (#2623). By the second DOT the parser has read database.table as a column
+	| Expression DOT STAR
+		{
+			if (!($1 instanceof yy.Column) || !$1.tableid || $1.columnid === '*') {
+				throw new SyntaxError('Expected table.* or database.table.*, got ' + $1.toString() + '.*');
+			}
+			$$ = new yy.Column({columnid: $3, tableid: $1.columnid, databaseid: $1.tableid});
+		}
 	;
 
 Star
-	: Literal DOT Literal DOT STAR
-		{ $$ = new yy.Column({columid: $5, tableid: $3, databaseid:$1}); }
-	| Literal DOT STAR
+	: Literal DOT STAR
 		{ $$ = new yy.Column({columnid: $3, tableid: $1}); }
 	| INSERTED DOT STAR
 		{ $$ = new yy.Column({columnid: $3, tableid: 'INSERTED'}); }
