@@ -55,6 +55,9 @@ export default function install(alasql, internal) {
 				if (this.direction) {
 					s += ' ' + this.direction;
 				}
+				if (this.nullsOrder) {
+					s += ' NULLS ' + this.nullsOrder;
+				}
 				return s;
 			}
 
@@ -258,7 +261,7 @@ export default function install(alasql, internal) {
 				let skipNullCheck = false; // Flag to skip null checking for deterministic empty set operations
 				let _this = this;
 				// In HAVING a correlated subquery reads the outer row by table alias, as in a scalar subquery
-				const subContext = context === 'g' ? '(this.groupSources.get(g) || g)' : context;
+				const subContext = context === 'g' ? 'g.row' : context;
 				let ref = function (expr) {
 					if (expr.toJS) {
 						expr = expr.toJS(context, tableid, defcols);
@@ -650,6 +653,24 @@ export default function install(alasql, internal) {
 			}
 		}
 
+		// The JavaScript that reads a column written as source.column from the row object
+		// context, or the row of the source for `_`: the source the query calls by that name, in
+		// the innermost SELECT that has one, from the scope sc on. Tables of one name from
+		// different databases have rows keyed database.table, and a name that means more than
+		// one of them is an error, as in SQLite. When none of them defines the column, their rows
+		// are asked for the key (bind.named) (#2604).
+		function sourceJS(col, sc, context) {
+			const ref = sc && internal.bind.named(col.tableid, col.columnid, sc);
+			if (ref && ref.any) {
+				return internal.bind.anyJS(sc, ref.sources, context, col.columnid, true);
+			}
+			if (ref && ref.sources.length > 1) {
+				throw new Error(`ambiguous column name: ${col.tableid}.${col.columnid}`);
+			}
+			const row = `${context}['${ref ? ref.sources[0] : col.tableid}']`;
+			return col.columnid === '_' ? row : `${row}['${col.columnid}']`;
+		}
+
 		class Column extends Node {
 			// Check if identifier needs to be wrapped in brackets
 			// (numeric values, or contains spaces, dots, or other special characters)
@@ -692,7 +713,7 @@ export default function install(alasql, internal) {
 			// two tables define is read from the first table of FROM (#2928), and else 'row', where
 			// such a name is an error.
 			// Today's lookup (lookupJS) stays for a caller without the scope, for what the
-			// binding does not write (a group, `_`, a column of an outer SELECT, a name that is
+			// binding does not write (`_`, a column of an outer SELECT, a name that is
 			// unresolved or ambiguous after the rules, which is the lookup's error), and for the
 			// case that the binding throws: it must not be able to break a query.
 			toJS(context, tableid, defcols) {
@@ -716,13 +737,23 @@ export default function install(alasql, internal) {
 				return js;
 			}
 
+			// In HAVING, for a column of a table that is not in FROM: the table can be one of the
+			// SELECT around this one. The outer row is on the scope of the run. Without one, the
+			// column reads the group, with the code inGroup (#3178)
+			outerOrJS(inGroup) {
+				const sc = internal.bind.current();
+				const ref = sc && internal.bind.named(this.tableid, this.columnid, sc);
+				const outer = `this.scope['${ref ? ref.sources[0] : this.tableid}']`;
+				return `(${outer} ? ${sourceJS(this, sc, 'this.scope')} : ${inGroup})`;
+			}
+
 			boundJS(context, tableid, defcols, scope) {
 				const inFunction = scope.place === 'function';
 				let ref, read, written;
 				try {
 					ref = internal.bind.column(this, scope);
 					read = internal.bind.read(ref, scope, inFunction ? 'function' : 'row', this);
-					if (context !== 'g' && !(this.valueKeyword && context === 'x')) {
+					if (!(this.valueKeyword && context === 'x')) {
 						written = internal.bind.write(read, scope, context, this);
 					}
 				} catch (err) {
@@ -756,32 +787,11 @@ export default function install(alasql, internal) {
 					return context;
 				}
 				if (!this.tableid && tableid === '' && !defcols) {
-					return this.columnid !== '_'
-						? `${context}['${this.columnid}']`
-						: context === 'g'
-							? "g['_']"
-							: context;
-				}
-
-				if (context === 'g') {
-					// When accessing grouped columns, use columnid (without table prefix) if nick is not set
-					// This handles cases like: SELECT a.id + 1 FROM ... GROUP BY a.id
-					// where the column in the expression doesn't have nick set, but the group stores it by columnid
-					const nickToUse = this.nick || this.columnid;
-					// The outer row is on the scope of the run. Without one, read the group (#3178)
-					if (this.maybeOuter && this.columnid !== '_') {
-						const outer = `this.scope['${this.tableid}']`;
-						return `(${outer} ? ${outer}['${this.columnid}'] : g['${nickToUse}'])`;
-					}
-					return `g['${nickToUse}']`;
+					return this.columnid !== '_' ? `${context}['${this.columnid}']` : context;
 				}
 
 				if (this.tableid) {
-					return this.columnid !== '_'
-						? `${context}['${this.tableid}']['${this.columnid}']`
-						: context === 'g'
-							? "g['_']"
-							: `${context}['${this.tableid}']`;
+					return sourceJS(this, defcols, context);
 				}
 
 				if (defcols) {

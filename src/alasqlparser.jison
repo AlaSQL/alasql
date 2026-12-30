@@ -1161,6 +1161,8 @@ NullsOrder
 OrderExpression
 	: Expression
 		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}) }
+	| Expression NullsOrder
+		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}); yy.extend($$, $2) }
 	| Expression DIRECTION
 		{ $$ = new yy.Expression({expression: $1, direction:$2.toUpperCase()}) }
 	| Expression DIRECTION NullsOrder

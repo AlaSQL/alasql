@@ -88,8 +88,7 @@ export default function install(alasql, internal) {
 			q.percent ||
 			q.joinsorted ||
 			q.pivotfn ||
-			q.intofn ||
-			q.intoallfn
+			q.intofn
 		);
 	}
 
