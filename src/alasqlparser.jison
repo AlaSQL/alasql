@@ -1039,7 +1039,7 @@ JoinMode
 	: JoinModeMode
 		{ $$ = { joinmode: $1 } ; }
 	| NATURAL JoinModeMode
-		{ $$ = {joinmode: $1, natural:true} ; }
+		{ $$ = {joinmode: $2, natural:true} ; }
 	;
 
 JoinModeMode
