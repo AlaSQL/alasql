@@ -6,7 +6,6 @@ export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var doJoin = internal.doJoin;
 	var applyRows = internal.applyRows;
-	var compare = internal.compare.v4;
 	// Main query procedure
 	// A row of the second SELECT of EXCEPT or INTERSECT, on the column names of the first SELECT
 	// by position. When the first SELECT does not know its columns, as SELECT * FROM ? does not,
@@ -25,10 +24,11 @@ export default function install(alasql, internal) {
 		return r;
 	}
 
-	// The modifier a part of UNION, EXCEPT or INTERSECT runs with when it has none of its own.
+	// The modifier a part of UNION, EXCEPT or INTERSECT runs with. A modifier written on the
+	// part (SELECT VALUE ...) is not used there, as the set operation needs its rows (#3193).
 	// It is given to the run of the part, not written on its compiled query (#2596)
 	function as(fn, modifier) {
-		return fn.query && !fn.query.modifier ? {modifier: modifier} : undefined;
+		return fn.query ? {modifier: modifier} : undefined;
 	}
 
 	/*
@@ -116,7 +116,7 @@ export default function install(alasql, internal) {
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			const value = source.runInside
-				? source.runInside(query.params, giveTo(source), idx, query)
+				? runInside(source, idx)
 				: arrive(source, source.open(query.params, true, query, idx));
 			if (value !== undefined) result = value;
 		});
@@ -124,14 +124,26 @@ export default function install(alasql, internal) {
 		insync = false;
 		return result;
 
-		// The callback of a function or an engine, which may give an error in place of rows
-		function giveTo(source) {
-			return function (rows, err) {
+		// Gives a function or an engine its callback, which may get an error in place of rows
+		function runInside(source, idx) {
+			let called = false;
+			const give = function (rows, err) {
+				called = true;
 				// They pass the source index as their second argument
 				if (!(err instanceof Error)) return arrive(source, rows);
 				if (insync) throw err;
 				return fail(err);
 			};
+			const value = source.runInside(query.params, give, idx, query);
+			// An async function can fail before it calls back, and then only its promise has the
+			// error. An error after that is not one of the query, and stays unhandled (#3385)
+			if (cb && !called && value instanceof Promise) {
+				value.catch(err => {
+					if (called) throw err;
+					fail(err);
+				});
+			}
+			return value;
 		}
 	}
 
@@ -236,7 +248,12 @@ export default function install(alasql, internal) {
 			// TODO Simplify this part of program
 			var ud, nd;
 			if (query.corresponding) {
-				ud = query.unionallfn(query.params, undefined, query.oldscope);
+				ud = query.unionallfn(
+					query.params,
+					undefined,
+					query.oldscope,
+					as(query.unionallfn, 'ARRAY')
+				);
 			} else {
 				nd = query.unionallfn(
 					query.params,
@@ -287,7 +304,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.union(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		} else if (query.exceptfn) {
 			if (query.corresponding) {
 				var ud = query.exceptfn(
@@ -309,10 +326,15 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.except(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		} else if (query.intersectfn) {
 			if (query.corresponding) {
-				ud = query.intersectfn(query.params, undefined, query.oldscope);
+				ud = query.intersectfn(
+					query.params,
+					undefined,
+					query.oldscope,
+					as(query.intersectfn, 'ARRAY')
+				);
 			} else {
 				nd = query.intersectfn(
 					query.params,
@@ -327,7 +349,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.intersect(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		}
 
 		// Ordering
@@ -479,7 +501,7 @@ export default function install(alasql, internal) {
 			var at = 0;
 			var first = () => at;
 			for (var ilen = data.length; at < ilen; at++) {
-				rows.find(compare.distinctKey(data[at], keys), first);
+				rows.find(query.distinctkeyfn(data[at], keys), first);
 			}
 			query.data = rows.groups.map(i => data[i]);
 			query.orderkeys = rows.groups.map(i => orderkeys[i]);
@@ -487,7 +509,7 @@ export default function install(alasql, internal) {
 		}
 		var uniq = {};
 		for (var i = 0, ilen = data.length; i < ilen; i++) {
-			uniq[compare.distinctKey(data[i], keys)] = data[i];
+			uniq[query.distinctkeyfn(data[i], keys)] = data[i];
 		}
 		query.data = [];
 		for (var key in uniq) {

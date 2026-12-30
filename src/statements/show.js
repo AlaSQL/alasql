@@ -13,7 +13,7 @@ export default function install(alasql, internal) {
 	};
 	yy.ShowDatabases.prototype.toString = function () {
 		var s = 'SHOW DATABASES';
-		if (this.like) s += 'LIKE ' + this.like.toString();
+		if (this.like) s += ' LIKE ' + this.like.toString();
 		return s;
 	};
 	yy.ShowDatabases.prototype.execute = function (databaseid, params, cb) {
