@@ -130,7 +130,6 @@ references         column table alias tablealias create where orderby insert upd
 regexp             column table alias tablealias create where orderby insert update
 reindex            column table alias tablealias create where orderby insert update
 remove             column table alias tablealias create where orderby insert update
-rename             column table alias tablealias create where orderby insert update
 repeat             column table alias tablealias create where orderby insert update
 replace            column table alias tablealias create where orderby insert update
 require            column table alias tablealias create where orderby insert update
