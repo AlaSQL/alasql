@@ -15,7 +15,7 @@
 	  --runtime=<list>    bun, node or bun,node (default: both when Bun is installed, else node)
 	  --group=<name>      only some groups (repeatable; default every group)
 	  --fail-above=<n>    exit with code 1 when the score is above n, when nothing was measured or
-	                      when a timed case has no time for the tested build (for CI)
+	                      when the tested build has no time for a case that the base has (for CI)
 	  --target=<path>     the build to test (default dist/alasql.fs.js; nothing is built first)
 	  --base=<path>       compare against another build instead of npm latest (for example the
 	                      dist/alasql.fs.js of develop, to check a PR; or the same build, to see
@@ -112,7 +112,7 @@ const value = (label, rt, k) => {
 	return xs.length === RUNS ? median(xs) : null;
 };
 const ratios = {}; // rt -> [{key, group, r}]
-const lost = []; // timed cases without a time for the local build
+const lost = []; // cases that the base has a time for and the tested build has not
 for (const rt of runtimes)
 	for (const c of cases) {
 		if (!timed.has(c.name) || !groups.includes(c.group)) continue;
@@ -120,7 +120,7 @@ for (const rt of runtimes)
 		const b = value('local', rt, c.name);
 		if (a > 0 && b > 0) (ratios[rt] ||= []).push({key: c.name, group: c.group, r: b / a});
 		// the tested build gave no time: it did not run, threw or gave a wrong answer
-		if (!(b > 0)) lost.push(`${rt} ${c.name}`);
+		if (a > 0 && !(b > 0)) lost.push(`${rt} ${c.name}`);
 	}
 const geo = xs =>
 	xs.length ? Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length) : null;
