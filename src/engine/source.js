@@ -144,7 +144,7 @@ function tableSource(alasql, source, join) {
 		return selectSource(source, () => {
 			const view = alasql.databases[databaseid].tables[tableid];
 			if (view.viewSelect && (!view.select || view.selectSchemaVersion !== alasql.schemaVersion)) {
-				view.select = view.viewSelect.compile(view.viewDatabaseid);
+				view.select = view.viewSelect.compile(view.viewDatabaseid, undefined, false);
 				view.selectSchemaVersion = alasql.schemaVersion;
 			}
 			return view.select;
