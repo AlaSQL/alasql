@@ -43,12 +43,16 @@ export default function install(alasql, internal) {
 					// source.joinmode == "INNER";
 					if (query.sources.length > 0) {
 						const prevSource = query.sources[query.sources.length - 1];
-						const prevTable = alasql.databases[prevSource.databaseid]?.tables?.[prevSource.tableid];
-						const table = alasql.databases[source.databaseid]?.tables?.[source.tableid];
+						const isTable = s => alasql.databases[s.databaseid]?.tables?.[s.tableid];
+						const hasNames = s => s.columns?.length > 0;
 
-						if (prevTable?.columns && table?.columns) {
-							const c1 = prevTable.columns.map(col => col.columnid);
-							const c2 = table.columns.map(col => col.columnid);
+						// 4.x: two tables join also when one has no list of columns, as a view (v5.0.0, #3388)
+						if (
+							(isTable(prevSource) && isTable(source)) ||
+							(hasNames(prevSource) && hasNames(source))
+						) {
+							const c1 = prevSource.columns.map(col => col.columnid);
+							const c2 = source.columns.map(col => col.columnid);
 							jn.using = arrayIntersect(c1, c2).map(colid => ({columnid: colid}));
 						} else {
 							throw new Error(
