@@ -48,7 +48,7 @@ else
 	binary=$(g diff --numstat --no-renames "$ref" | awk -F'\t' '$1 == "-" { print $3 }')
 	content() { cat "$root/$1" 2>/dev/null; }
 fi
-RUNS='^(package\.json|yarn\.lock|build\.js|\.github/|\.husky/|\.git|\.?(npm|yarn|bun)|bunfig|bin/|modules/|test/(bun-setup\.js|lib/|sandbox/|parity/|bind/|runstate/|dialect/))'
+RUNS='^(package\.json|yarn\.lock|build\.js|\.github/|\.husky/|\.git|\.?(npm|yarn|bun)|bunfig|bin/|modules/|test/(bun-setup\.js|lib/|sandbox/|parity/|bind/|runstate/|parsetree/|dialect/))'
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	notes=''
@@ -83,8 +83,8 @@ if [ -n "$pr" ]; then
 else
 	rsync -a --exclude=/.git --exclude=/node_modules "$root/" "$work/"
 fi
-# Not run here, also not by the binding and run-state checks: test2149 starts the command line tool
-# and test418 serves files over HTTP
+# Not run here, also not by the checks below that run the suite: test2149 starts the command line
+# tool and test418 serves files over HTTP
 rm -f "$work/test/test2149.js" "$work/test/test418.js"
 cp -Rc "$(cd "$root/node_modules" && pwd -P)" "$work/node_modules"
 cp -c "$(realpath "$(which bun)")" "$bin/bun"
@@ -138,6 +138,7 @@ step parser "$bin/bun" "$(realpath "$modules/.bin/jison")" ./src/alasqlparser.ji
 		step dialect "$bin/bun" test/dialect/run.js
 		step bind "$bin/bun" test/bind/run.js
 		step runstate "$bin/bun" test/runstate/run.js
+		step parsetree "$bin/bun" test/parsetree/run.js
 	}
 
 # What the kernel refused while the checks ran, without Bun looking at the folders above the run folder
