@@ -50,7 +50,7 @@ describe(`Test ${testId} - per-row read of a column from a source without column
 					{k: 2, v: 'b20'},
 				],
 				upper: [
-					{k: 1, v: 'NULL'},
+					{k: 1, v: undefined},
 					{k: 2, v: 'B2'},
 				],
 			},
@@ -76,8 +76,8 @@ describe(`Test ${testId} - per-row read of a column from a source without column
 					{k: 2, v: 'b20'},
 				],
 				upper: [
-					{k: 1, v: 'NULL'},
-					{k: 1, v: 'NULL'},
+					{k: 1, v: undefined},
+					{k: 1, v: undefined},
 					{k: 2, v: 'B1'},
 					{k: 2, v: 'B2'},
 				],
