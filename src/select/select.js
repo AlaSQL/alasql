@@ -822,18 +822,18 @@ export default function install(alasql, internal) {
 					return countedToGlobal(result.rows.length, cb);
 				};
 			} else {
-				const addRow = eachRow(function (r, params) {
+				const addRows = eachRow(function (r, params) {
 					params[param].push(r);
 				});
 				query.intofn = function (result, params, cb) {
-					// The rows are pushed, so a target with a push of its own is fine. Without
-					// rows nothing is written, and any parameter is accepted.
-					if (result.rows.length > 0 && typeof params[param]?.push !== 'function') {
+					const list = params[param];
+					// With no rows there is nothing to add, so the parameter is not used
+					if (result.rows.length > 0 && typeof list?.push !== 'function') {
 						const err = new Error('SELECT INTO requires an array for parameter ' + param);
 						if (cb) return cb(null, err);
 						throw err;
 					}
-					return addRow(result, params, cb);
+					return addRows(result, params, cb);
 				};
 				query.intoKeepsText = true;
 			}
