@@ -73,20 +73,36 @@ declare module 'alasql' {
 			toJS(context: string, tableid: string | number, defcols: AlaSQLDefaultColumns | null): string;
 		}
 
-		export interface Op extends AlaSQLExpression {
+		// What Op, ArrowOp and ListOp share: `node instanceof alasql.yy.Op` is one of them
+		export interface AnyOp extends AlaSQLExpression {
 			left: ExpressionNode;
 			op: string;
+			right?: AnyExpressionNode | AnyExpressionNode[] | string;
+			allsome?: 'ALL' | 'ANY' | 'SOME'; // `a > ALL (...)`
+		}
+
+		export interface Op extends AnyOp {
 			right?: ExpressionNode;
 			right1?: ExpressionNode;
 			right2?: ExpressionNode;
+			escape?: ExpressionNode; // `a LIKE b ESCAPE c`
 		}
 
 		// Not in the ExpressionNode union, so code that walks the tree compiles as it did before 4.21.0
-		export interface ArrowOp extends AlaSQLExpression {
-			left: ExpressionNode;
+		export interface ArrowOp extends AnyOp {
 			op: '->';
 			// a bare property name (`a->b`, `tx.a.b`) puts the name as a string
 			right: ExpressionNode | string;
+		}
+
+		// `a IN (...)` and `a > ALL (...)` with a list or a subquery. Not in the union, as ArrowOp
+		export interface ListOp extends AnyOp {
+			right: AnyExpressionNode[] | Select;
+		}
+
+		// NULL. Not in the union, as ArrowOp
+		export interface NullValue extends AlaSQLExpression {
+			value: undefined;
 		}
 
 		export interface Column extends AlaSQLExpression {
@@ -124,6 +140,10 @@ declare module 'alasql' {
 		export type ExpressionNode =
 			Op | Column | ParamValue | NumValue | StringValue | LogicValue | UniOp | FuncValue;
 
+		// ExpressionNode and the nodes kept out of it: take this in a tree walker to get their types.
+		// Test for Select first when you narrow with `'x' in node`: a statement has an index signature
+		export type AnyExpressionNode = ExpressionNode | ArrowOp | ListOp | NullValue | Select;
+
 		export interface ExpressionWrapper extends AlaSQLExpression {
 			expression: ExpressionNode;
 			reduced?: boolean;
@@ -135,10 +155,44 @@ declare module 'alasql' {
 			[key: string]: unknown;
 		}
 
+		// a subquery, or a SELECT statement
+		export interface Select extends Statement, AlaSQLExpression {}
+
 		// abstract Syntax Tree
 		export interface AlaSQLAST {
 			statements: Statement[];
 			compile(databaseid: string): AlaSQLStatement;
+		}
+
+		// The node classes of the parser, to build nodes and to test them with instanceof
+		export interface AlaSQLNodeClasses {
+			Op: {
+				// returns Op for every operand, so the new node can be put in the tree
+				new (params: {
+					left: AnyExpressionNode;
+					op: string;
+					right?: AnyExpressionNode | AnyExpressionNode[] | string;
+					right1?: AnyExpressionNode;
+					right2?: AnyExpressionNode;
+					allsome?: 'ALL' | 'ANY' | 'SOME';
+					escape?: AnyExpressionNode;
+				}): Op;
+				prototype: AnyOp; // what instanceof narrows to
+			};
+			UniOp: new (params: {op?: string | null; right: AnyExpressionNode}) => UniOp;
+			Column: new (params: {columnid: string; tableid?: string; databaseid?: string}) => Column;
+			ParamValue: new (params: {param: string | number}) => ParamValue;
+			NumValue: new (params: {value: number}) => NumValue;
+			StringValue: new (params: {value: string}) => StringValue;
+			LogicValue: new (params: {value: boolean}) => LogicValue;
+			NullValue: new (params?: {value: undefined}) => NullValue;
+			FuncValue: new (params: {funcid: string; args?: AnyExpressionNode[]}) => FuncValue;
+			Select: new (params?: {[key: string]: unknown}) => Select;
+			[name: string]: unknown; // the other classes and helpers on yy
+		}
+
+		export interface AlaSQLUtils {
+			like(pattern: string, value: unknown, escape?: string): boolean;
 		}
 
 		// see https://github.com/alasql/alasql/wiki/User%20Defined%20Functions
@@ -258,7 +312,8 @@ declare module 'alasql' {
 			from: userFromFunctionLookUp;
 			aggr: userAggregatorLookUp;
 			autoval(tablename: string, colname: string, getNext?: boolean): number;
-			yy: {};
+			yy: AlaSQLNodeClasses;
+			utils: AlaSQLUtils;
 			setXLSX(xlsxlib: typeof xlsx): void;
 			Database: {
 				new (databaseid?: string): Database;
