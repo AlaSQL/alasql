@@ -88,6 +88,9 @@ export default function install(alasql, internal) {
 	// The statement function gets the table to write to in target when that is an array (writeToArray)
 	function compileInsert(databaseid) {
 		var self = this;
+		// In 4.x a conflict updates just the supplied columns. 'row' replaces the whole row.
+		const orreplace =
+			self.orreplace && internal.rules.replaceColumns === 'row' ? 'row' : self.orreplace;
 
 		const ref = internal.bind.table(self.into, databaseid);
 		databaseid = ref.databaseid;
@@ -252,6 +255,10 @@ export default function install(alasql, internal) {
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
+				// Object rows bypass the column list and its defaults above.
+				if (orreplace === 'row' && sw && table.defaultfns) {
+					s += 'a={' + table.defaultfns + ',...a};';
+				}
 
 				// If this is a class
 				if (table.isclass) {
@@ -295,7 +302,7 @@ export default function install(alasql, internal) {
 						function (r) {
 							return alasql.databases[databaseid].tables[tableid].insert(
 								r,
-								!!self.orreplace,
+								orreplace || false,
 								!!self.ignore
 							);
 						},
@@ -338,7 +345,7 @@ export default function install(alasql, internal) {
 							!target &&
 							!!db.tables[tableid].insert &&
 							function (r) {
-								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+								return db.tables[tableid].insert(r, orreplace, self.ignore);
 							},
 						fill: function (row) {
 							var r = cloneDeep(row);

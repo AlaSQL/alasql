@@ -261,9 +261,12 @@ export function insertRow(r, orreplace, ignore, home) {
 	}
 
 	if (toreplace) {
-		// Do UPDATE!!!
+		// UPDATE gives us a copy of the old row. Keep its keys only for a 4.x merge.
 		table.update(
 			function (t) {
+				if (orreplace === 'row') {
+					for (const key of Object.keys(t)) delete t[key];
+				}
 				for (var f in r) setOwn(t, f, r[f]);
 			},
 			table.data.indexOf(toreplace),

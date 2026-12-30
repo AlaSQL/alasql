@@ -21,7 +21,7 @@ describe(`Test ${testId} - INSERT OR REPLACE and REPLACE with a column list`, fu
 		alasql("INSERT INTO t VALUES (1, 1, 'a'), (2, 2, 'b')");
 	});
 
-	it('A) INSERT OR REPLACE with a column list sets the listed columns of the row with the same key', function () {
+	it('A) In 4.x INSERT OR REPLACE keeps unlisted columns of the row with the same key', function () {
 		alasql('INSERT OR REPLACE INTO t (id, u) VALUES (1, 3)');
 		assert.deepStrictEqual(alasql('SELECT * FROM t ORDER BY id'), [
 			{id: 1, u: 3, v: 'a'},
@@ -29,7 +29,7 @@ describe(`Test ${testId} - INSERT OR REPLACE and REPLACE with a column list`, fu
 		]);
 	});
 
-	it('B) REPLACE with a column list sets the listed columns of the row with the same key', function () {
+	it('B) In 4.x REPLACE keeps unlisted columns of the row with the same key', function () {
 		alasql('REPLACE INTO t (id, u) VALUES (2, 9)');
 		assert.deepStrictEqual(alasql('SELECT * FROM t ORDER BY id'), [
 			{id: 1, u: 1, v: 'a'},
