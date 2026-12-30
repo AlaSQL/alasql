@@ -62,13 +62,16 @@ export default function install(alasql, internal) {
 				result = rows;
 				error = err;
 			}
-			this.statement(ctx.params, done, outer, {
+			child.cb = done;
+			const returned = this.statement(ctx.params, undefined, outer, {
 				modifier: 'RECORDSET',
 				ctx: child,
 				firstRow: this.firstRow,
 			});
 			if (error) throw error;
 			if (result === undefined) {
+				// 4.x: a function can return its rows and never call back (#3370)
+				if (Array.isArray(returned)) return returned;
 				child.cancelled = true;
 				throw new Error(
 					'A subquery in an expression cannot read an asynchronous source. Read the rows first and pass them as a parameter.'

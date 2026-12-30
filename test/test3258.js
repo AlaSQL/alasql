@@ -110,10 +110,9 @@ describe('Test 3258 - opening sources in FROM and JOIN', function () {
 		});
 	}
 
-	it('shares the adapter while opening each input independently', function () {
+	it('opens each input independently', function () {
 		const statement = alasql.compile('SELECT * FROM ? a JOIN ? b ON a.id = b.id');
 		const [a, b] = statement.query.sources;
-		assert.strictEqual(a.datafn, b.datafn);
 		assert.deepStrictEqual(a.open(['a\r\nb', []]), ['a', 'b']);
 		assert.deepStrictEqual(b.open([[], {x: 1}]), [['x', 1]]);
 	});

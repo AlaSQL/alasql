@@ -37,6 +37,25 @@ describe('Test 3365 - a subquery in an expression needs its rows immediately', f
 		});
 	}
 
+	it('keeps the rows of a function that returns them and never calls back (4.x)', function () {
+		alasql.from.RAW3365 = () => [{a: 1}];
+		alasql.from.NONE3365 = () => [];
+		const rows = [{a: 1}, {a: 7}];
+		try {
+			assert.deepStrictEqual(
+				alasql('SELECT a FROM ? WHERE a IN (SELECT a FROM RAW3365())', [rows]),
+				[{a: 1}]
+			);
+			assert.deepStrictEqual(
+				alasql('SELECT a FROM ? WHERE a NOT IN (SELECT a FROM NONE3365())', [rows]),
+				rows
+			);
+		} finally {
+			delete alasql.from.RAW3365;
+			delete alasql.from.NONE3365;
+		}
+	});
+
 	it('uses the callback, not the return value of the storage engine', function () {
 		const select = alasql.compile('SELECT (SELECT a FROM test3365.t) AS a');
 		let answer;
