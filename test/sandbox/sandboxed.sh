@@ -84,8 +84,8 @@ else
 	rsync -a --exclude=/.git --exclude=/node_modules "$root/" "$work/"
 fi
 # Not run here, also not by the checks below that run the suite: test2149 starts the command line
-# tool and test418 serves files over HTTP
-rm -f "$work/test/test2149.js" "$work/test/test418.js"
+# tool, test418 serves files over HTTP and test2888 starts the benchmark
+rm -f "$work/test/test2149.js" "$work/test/test418.js" "$work/test/test2888.js"
 cp -Rc "$(cd "$root/node_modules" && pwd -P)" "$work/node_modules"
 cp -c "$(realpath "$(which bun)")" "$bin/bun"
 modules=$work/node_modules
@@ -154,7 +154,7 @@ refused=$(grep -oE 'Sandbox: bun\([0-9]+\) deny\([0-9]+\) .*' "$safe/refused.log
 
 echo
 printf '%s' "$summary"
-echo '  (test2149 and test418 are not run in the sandbox)'
+echo '  (test2149, test418 and test2888 are not run in the sandbox)'
 echo
 if [ -z "$refused" ]; then echo 'Refused by the sandbox: nothing'; else
 	echo 'Refused by the sandbox. Read this before you trust the code.'

@@ -252,7 +252,6 @@ SETS                                        	return 'SET'
 'TEMPORARY'										return 'TEMP'
 'TEXTSTRING'									return 'TEXTSTRING'
 'THEN'											return 'THEN'
-'TIMEOUT'										return 'TIMEOUT'
 'TO'											return 'TO'
 'TOP'											return 'TOP'
 'TRAN'											return 'TRANSACTION'
@@ -1891,10 +1890,18 @@ Insert
 		{ $$ = new yy.Insert({into:$5, values: $7, orreplace:true}); yy.extend($$,$8); }
 	| INSERT OR REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$5, values: $6, orreplace:true}); yy.extend($$,$7); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $8, orreplace:true}); yy.extend($$,$9); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $7, orreplace:true}); yy.extend($$,$8); }
 	| REPLACE Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $5, orreplace:true}); yy.extend($$,$6); }
 	| REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $4, orreplace:true}); yy.extend($$,$5); }
+	| REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $6, orreplace:true}); yy.extend($$,$7); }
+	| REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $5, orreplace:true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable DEFAULT Values OutputClause
 		{ $$ = new yy.Insert({into:$3, "default": true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable ValuesListsList Values ValuesListsList OutputClause
@@ -1908,7 +1915,16 @@ Insert
 	| INSERT Into TargetTable ValuesListsList Select OutputClause
 		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable SET SetColumnsList OutputClause
-		{ $$ = new yy.Insert({into:$3, setcolumns: $5}); yy.extend($$,$6); }
+		{
+			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
+			$$ = new yy.Insert({
+				into: $3,
+				setcolumns: $5,
+				columns: $5.map(function (setcol) { return setcol.column; }),
+				values: [$5.map(function (setcol) { return setcol.expression; })]
+			});
+			yy.extend($$,$6);
+		}
 	;
 
 Values

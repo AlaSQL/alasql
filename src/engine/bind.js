@@ -524,11 +524,14 @@ export default function install(alasql, internal) {
 	}
 
 	// A plain query. A name of an output column is that column, also when it is written as
-	// source.column.
-	function orderPlain(node, outs) {
+	// source.column. So is a parameter, by the value the statement is compiled with (#3260).
+	function orderPlain(node, outs, params) {
 		const yy = alasql.yy;
 		if (node instanceof yy.Column && outs.names[node.columnid]) {
 			return {output: node.columnid};
+		}
+		if (node instanceof yy.ParamValue && params && outs.names[params[node.param]]) {
+			return {output: params[node.param]};
 		}
 		return {expression: node};
 	}
@@ -568,22 +571,21 @@ export default function install(alasql, internal) {
 	 * @param {object} item The yy.OrderExpression
 	 * @param {object[]} outs The output columns, from outputs()
 	 * @param {string} place 'plain', 'grouped' or 'set' (UNION, EXCEPT, INTERSECT)
+	 * @param {object} [params] The parameters the statement is compiled with. Only a plain query
+	 *   resolves a parameter. In the other two places it has no effect (#3260)
 	 * @returns {object} One of
 	 *   {output: name}      the output column of that name
-	 *   {parameter: name}   the output column named by that parameter on each run
 	 *   {star: position}    the key at that position of an output row, counted from 0, for a
 	 *     number that points into a *
 	 *   {expression: node}  an expression: over the source row in a plain query, over the group
 	 *     in a grouped query, over the output row in a set operation. With group: nick, it is a
 	 *     grouped column that the select list does not have, read from the group under that nick
 	 */
-	function order(item, outs, place) {
+	function order(item, outs, place, params) {
 		const yy = alasql.yy;
 		let node = item.expression;
 
-		if (node instanceof yy.ParamValue) {
-			return {parameter: node.param};
-		} else if (node instanceof yy.NumValue) {
+		if (node instanceof yy.NumValue) {
 			const n = node.value;
 			if (n < 1) {
 				throw new Error(`Invalid column number ${n}. Column numbers must be at least 1.`);
@@ -608,7 +610,7 @@ export default function install(alasql, internal) {
 
 		if (place === 'set') return orderSet(node);
 		if (place === 'grouped') return orderGrouped(node, outs);
-		return orderPlain(node, outs);
+		return orderPlain(node, outs, params);
 	}
 
 	internal.bind = {

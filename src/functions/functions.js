@@ -1,4 +1,4 @@
-import {und} from '../utils/helpers.js';
+import {undefinedOrValue} from '../utils/helpers.js';
 import {Node} from '../expression/node.js';
 
 // Stateless, so other modules import it directly; install() also keeps it on alasql.utils, where users reach it.
@@ -178,25 +178,25 @@ export default function install(alasql, internal) {
 	//stdlib.LEN = stdlib.LENGTH = function(s) {return '('+s+'+"").length';};
 
 	stdlib.LEN = stdlib.LENGTH = function (s) {
-		return und(s, 'y.length');
+		return undefinedOrValue(s, 'y.length');
 	};
 	//stdlib.LENGTH = function(s) {return '('+s+').length'};
 
 	stdlib.LOWER = stdlib.LCASE = function (s) {
-		return und(s, 'String(y).toLowerCase()');
+		return undefinedOrValue(s, 'String(y).toLowerCase()');
 	};
 	//stdlib.LCASE = function(s) {return '('+s+').toLowerCase()';}
 
 	// Returns a character expression after it removes leading blanks.
 	// see https://docs.microsoft.com/en-us/sql/t-sql/functions/ltrim-transact-sql
 	stdlib.LTRIM = function (s) {
-		return und(s, 'y.replace(/^[ ]+/,"")');
+		return undefinedOrValue(s, 'y.replace(/^[ ]+/,"")');
 	};
 
 	// Returns a character string after truncating all trailing spaces.
 	// see https://docs.microsoft.com/en-us/sql/t-sql/functions/rtrim-transact-sql
 	stdlib.RTRIM = function (s) {
-		return und(s, 'y.replace(/[ ]+$/,"")');
+		return undefinedOrValue(s, 'y.replace(/[ ]+$/,"")');
 	};
 
 	stdlib.MAX = stdlib.GREATEST = function () {
@@ -219,8 +219,9 @@ export default function install(alasql, internal) {
 		stdlib.SUBSTR =
 		stdlib.MID =
 			function (a, b, c) {
-				if (arguments.length == 2) return und(a, 'y.substr(' + b + '-1)');
-				else if (arguments.length == 3) return und(a, 'y.substr(' + b + '-1,' + c + ')');
+				if (arguments.length == 2) return undefinedOrValue(a, 'y.substr(' + b + '-1)');
+				else if (arguments.length == 3)
+					return undefinedOrValue(a, 'y.substr(' + b + '-1,' + c + ')');
 			};
 
 	stdfn.REGEXP_LIKE = function (a, b, c) {
@@ -277,11 +278,11 @@ export default function install(alasql, internal) {
 	};
 
 	stdlib.TRIM = function (s) {
-		return und(s, 'y.trim()');
+		return undefinedOrValue(s, 'y.trim()');
 	};
 
 	stdlib.UPPER = stdlib.UCASE = function (s) {
-		return und(s, 'String(y).toUpperCase()');
+		return undefinedOrValue(s, 'String(y).toUpperCase()');
 	};
 
 	// Concatination of strings
