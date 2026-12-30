@@ -9,15 +9,13 @@ declare module 'alasql' {
 	// TypeScript before 7 rejects `export =` next to other exports (TS2309), so the types are
 	// exported from a namespace that merges with the alasql value
 	namespace alasql {
-		// Callback with error-first convention and optional data
+		// Callback of alasql() and Database.exec(): data first, then the error (data is null when err is set)
 		export interface AlaSQLCallback<T = unknown> {
-			(err: Error | null, data?: T): void;
-		}
-
-		// Callback of a compiled statement: data first, then the error (data is null when err is set)
-		export interface AlaSQLStatementCallback<T = unknown> {
 			(data: T | null, err?: Error): void;
 		}
+
+		// Callback of a compiled statement, the same order
+		export interface AlaSQLStatementCallback<T = unknown> extends AlaSQLCallback<T> {}
 
 		export interface AlaSQLOptions {
 			errorlog: boolean;
@@ -56,8 +54,7 @@ declare module 'alasql' {
 			<T = unknown>(params?: any, cb?: AlaSQLCallback<T>, scope?: unknown): T;
 		}
 
-		// returned by alasql.compile(): a compiled statement with a promise helper. Only this one takes
-		// the data-first callback, so the older Statement.compile() types stay as they were in 4.x
+		// returned by alasql.compile(): a compiled statement with a promise helper
 		export interface AlaSQLCompiledStatement {
 			<T = unknown>(params?: any, cb?: AlaSQLStatementCallback<T>, scope?: unknown): T;
 			promise<T = unknown>(params?: any): Promise<T>;
