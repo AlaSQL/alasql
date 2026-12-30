@@ -54,30 +54,11 @@ export default function install(alasql, internal) {
 
 		// The rows of one run for the outer row
 		run(ctx, outer) {
-			// An engine can call back at once without returning the callback's result.
-			// Only the callback tells us whether the rows are ready for the expression.
-			const child = ctx.child(outer);
-			let result, error;
-			function done(rows, err) {
-				result = rows;
-				error = err;
-			}
-			child.cb = done;
-			const returned = this.statement(ctx.params, undefined, outer, {
+			return this.statement(ctx.params, undefined, outer, {
 				modifier: 'RECORDSET',
-				ctx: child,
+				ctx: ctx.child(outer),
 				firstRow: this.firstRow,
 			});
-			if (error) throw error;
-			if (result === undefined) {
-				// 4.x: a function can return its rows and never call back (#3370)
-				if (Array.isArray(returned)) return returned;
-				child.cancelled = true;
-				throw new Error(
-					'A subquery in an expression cannot read an asynchronous source. Read the rows first and pass them as a parameter.'
-				);
-			}
-			return result;
 		}
 
 		// What the expression reads

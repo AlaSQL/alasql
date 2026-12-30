@@ -83,8 +83,6 @@ export default function install(alasql, internal) {
 		// 4.x: a function can call back more than once. Every call counts as a source, and each one
 		// after the last source runs the rest of the query again (#3371)
 		function arrive(source, rows) {
-			// An expression that needed these rows at once has already failed (#3365)
-			if (ctx.cancelled) return;
 			setRows(source, rows);
 			missing--;
 			if (missing <= 0) return guard(joinAndFinish, source);
