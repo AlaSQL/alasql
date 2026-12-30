@@ -1,3 +1,4 @@
+import {RunContext} from '../engine/runcontext.js';
 import {cloneDeep, distinctArray} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -39,18 +40,12 @@ export default function install(alasql, internal) {
 		compile(databaseid) {
 			var dbid = databaseid;
 
-			// A subquery in a selector (WHERE, EX, RETURN...) reads this.queriesfn, as in DELETE (#3180)
-			if (this.queries) {
-				this.queriesfn = this.queries.map(function (q) {
-					var nq = q.compile(dbid);
-					nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
-			}
+			// The subqueries in the selectors (WHERE, EX, RETURN...), as in DELETE (#3180)
+			const queriesfn = this.queries && internal.compileSubqueries(this.queries, dbid);
 
 			var statement = (params, cb) => {
 				var res;
-				this.#doSearch(dbid, params, function (data) {
+				this.#doSearch(dbid, params, queriesfn, function (data) {
 					res = modify(statement.query, data);
 					if (cb) res = cb(res);
 				});
@@ -61,13 +56,18 @@ export default function install(alasql, internal) {
 			return statement;
 		}
 
-		#doSearch(databaseid, params, cb) {
+		#doSearch(databaseid, params, queriesfn, cb) {
 			var res;
 			var stope = {};
 			var fromdata;
 			var selectors = cloneDeep(this.selectors);
-			// What the expressions of the selectors read as this, for the subqueries in them
-			var scope = {queriesfn: this.queriesfn, params: params};
+			// The selectors run with this as this, so their expressions find the subqueries, and a
+			// selector of a user still finds the others, as in this.WHERE(...)
+			const scope = Object.assign(Object.create(alasql.srch), {
+				queriesfn,
+				params,
+				ctx: new RunContext(params, alasql.databases[databaseid], cb),
+			});
 
 			function processSelector(selectors, sidx, value) {
 				//		var val;
