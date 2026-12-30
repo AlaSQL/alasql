@@ -1,4 +1,4 @@
-import {fromSource} from '../engine/source.js';
+import {fromSource, withSource} from '../engine/source.js';
 
 export default function install(alasql, internal) {
 	var getXLSX = internal.getXLSX;
@@ -153,8 +153,8 @@ export default function install(alasql, internal) {
 	// File sources
 
 	alasql.from.JSON = fromSource(fileSource({ext: 'json', parse: parseJSON}));
-	alasql.from.JSONL = orEmptyArray(fromSource(fileSource({ext: 'jsonl', parse: parseJSONL})));
-	alasql.from.NDJSON = orEmptyArray(fromSource(fileSource({ext: 'ndjson', parse: parseJSONL})));
+	alasql.from.JSONL = orEmptyArray(fileSource({ext: 'jsonl', parse: parseJSONL}));
+	alasql.from.NDJSON = orEmptyArray(fileSource({ext: 'ndjson', parse: parseJSONL}));
 	alasql.from.TXT = fromSource(fileSource({ext: 'txt', parse: parseTXT}));
 	alasql.from.CSV = fromSource(csvSource({ext: 'csv'}));
 	alasql.from.TAB = alasql.from.TSV = fromSource(csvSource({ext: 'tab', separator: '\t'}));
@@ -187,10 +187,11 @@ export default function install(alasql, internal) {
 	}
 
 	// JSONL and NDJSON have always returned [] while the file is still being read
-	function orEmptyArray(from) {
-		return function (arg, opts, cb, idx, query) {
+	function orEmptyArray(source) {
+		const from = fromSource(source);
+		return withSource(source, function (arg, opts, cb, idx, query) {
 			return from(arg, opts, cb, idx, query) ?? [];
-		};
+		});
 	}
 
 	// The data of a file, or a promise of it when the file answers later
