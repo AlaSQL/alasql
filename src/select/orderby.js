@@ -54,7 +54,6 @@ export default function install(alasql, internal) {
 		var names = false;
 		var keys = resolved.map(function (to) {
 			if (to.output !== undefined) return "r['" + escapeq(to.output) + "']";
-			if (to.parameter !== undefined) return 'r[params[' + JSON.stringify(to.parameter) + ']]';
 			if (to.star !== undefined) {
 				if (outs.keys) {
 					return to.star < outs.keys.length
@@ -126,7 +125,7 @@ export default function install(alasql, internal) {
 			var resolved = [];
 			var items = [];
 			this.order.forEach(function (ord) {
-				resolved.push(internal.bind.order(ord, outs, place));
+				resolved.push(internal.bind.order(ord, outs, place, params));
 
 				// Date conversion - get columnid based on expression type
 				var valueOf = false;
@@ -134,7 +133,7 @@ export default function install(alasql, internal) {
 				if (ord.expression instanceof yy.Column) {
 					columnid = ord.expression.columnid;
 				} else if (ord.expression instanceof yy.ParamValue) {
-					valueOf = true;
+					columnid = params[ord.expression.param];
 				} else if (ord.expression instanceof yy.StringValue) {
 					columnid = ord.expression.value;
 				}
