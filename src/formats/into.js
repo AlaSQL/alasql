@@ -220,19 +220,15 @@ export default function install(alasql) {
 	};
 
 	alasql.into.CSV = function (filename, opts, data, columns, cb) {
-		// Take the columns from all rows, as rows of SELECT * can have different keys
-		if (columns.length === 0 && data.length > 0) {
-			var seen = {};
-			columns = [];
+		// Without a list of columns, take them from all rows, as rows of SELECT * can have different keys
+		const fromRows = columns.length === 0;
+		if (fromRows) {
+			const names = new Set();
 			data.forEach(function (d) {
 				if (d === null || typeof d === 'undefined') return;
-				Object.keys(d).forEach(function (columnid) {
-					if (!Object.prototype.hasOwnProperty.call(seen, columnid)) {
-						seen[columnid] = true;
-						columns.push({columnid: columnid});
-					}
-				});
+				Object.keys(d).forEach(columnid => names.add(columnid));
 			});
+			columns = Array.from(names, columnid => ({columnid}));
 		}
 		if (typeof filename === 'object') {
 			opts = filename;
@@ -269,8 +265,9 @@ export default function install(alasql) {
 				columns
 					.map(function (col) {
 						var s = d[col.columnid];
-						// a row without this column gets an empty value
-						if (typeof s === 'undefined') {
+						// A row without this column gets an empty value. 4.x: a column of the select list
+						// writes "undefined" (v5.0.0, #3351)
+						if (fromRows && !Object.prototype.hasOwnProperty.call(d, col.columnid)) {
 							return '';
 						}
 						// escape the character wherever it appears in the field

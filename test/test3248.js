@@ -25,9 +25,9 @@ describe('Test 3248 - CSV and TAB export of SELECT * takes the columns of all ro
 		);
 	});
 
-	it('INTO CSV leaves a missing value of a named column empty', function () {
+	it('INTO CSV keeps "undefined" for a missing value of a named column (4.x)', function () {
 		const res = alasql('SELECT a, b INTO CSV({headers: true}) FROM ?', [[{a: 1}, {a: 2, b: 3}]]);
-		assert.strictEqual(res, '\ufeff"a";"b"\r\n1;\r\n2;3\r\n');
+		assert.strictEqual(res, '\ufeff"a";"b"\r\n1;"undefined"\r\n2;3\r\n');
 	});
 
 	it('keeps null values as before', function () {
