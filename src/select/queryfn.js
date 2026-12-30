@@ -6,7 +6,6 @@ export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	var doJoin = internal.doJoin;
 	var applyRows = internal.applyRows;
-	var compare = internal.compare.v4;
 	// Main query procedure
 	// A row of the second SELECT of EXCEPT or INTERSECT, on the column names of the first SELECT
 	// by position. When the first SELECT does not know its columns, as SELECT * FROM ? does not,
@@ -293,7 +292,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.union(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		} else if (query.exceptfn) {
 			if (query.corresponding) {
 				var ud = query.exceptfn(
@@ -315,7 +314,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.except(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		} else if (query.intersectfn) {
 			if (query.corresponding) {
 				ud = query.intersectfn(
@@ -338,7 +337,7 @@ export default function install(alasql, internal) {
 				}
 			}
 
-			query.data = compare.intersect(query.data, ud);
+			query.data = query.combinefn(query.data, ud);
 		}
 
 		// Ordering
@@ -490,7 +489,7 @@ export default function install(alasql, internal) {
 			var at = 0;
 			var first = () => at;
 			for (var ilen = data.length; at < ilen; at++) {
-				rows.find(compare.distinctKey(data[at], keys), first);
+				rows.find(query.distinctkeyfn(data[at], keys), first);
 			}
 			query.data = rows.groups.map(i => data[i]);
 			query.orderkeys = rows.groups.map(i => orderkeys[i]);
@@ -498,7 +497,7 @@ export default function install(alasql, internal) {
 		}
 		var uniq = {};
 		for (var i = 0, ilen = data.length; i < ilen; i++) {
-			uniq[compare.distinctKey(data[i], keys)] = data[i];
+			uniq[query.distinctkeyfn(data[i], keys)] = data[i];
 		}
 		query.data = [];
 		for (var key in uniq) {

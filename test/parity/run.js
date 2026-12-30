@@ -226,7 +226,9 @@ function suite(file) {
 			'--preload',
 			'./test/parity/record.js',
 		].concat(testFiles()),
-		{env: {PARITY_OUT: file}}
+		// A test for a fixed bug fails on the base on purpose. Without this Bun marks it in the diff
+		// of the pull request as an error
+		{env: {PARITY_OUT: file, GITHUB_ACTIONS: 'false'}}
 	);
 	// bun test ends with 0, or with 1 when a test failed. Anything else is a crash of the run
 	// (a signal, a panic), and the recording stops where it happened.

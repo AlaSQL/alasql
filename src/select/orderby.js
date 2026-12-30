@@ -160,7 +160,7 @@ export default function install(alasql, internal) {
 					valueOf: valueOf,
 				});
 			});
-			var s = internal.compare.v4.orderJS(items, function (side, i) {
+			var s = internal.compare[internal.rules.compare].orderJS(items, function (side, i) {
 				return side + '[' + i + ']';
 			});
 			query.orderfns = s;
