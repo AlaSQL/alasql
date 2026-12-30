@@ -12,6 +12,7 @@
 
 import {create} from './engine/create.js';
 import core from './engine/core.js';
+import rules from './engine/rules.js';
 import yy from './engine/yy.js';
 import bind from './engine/bind.js';
 import statements from './engine/statements.js';
@@ -102,6 +103,7 @@ const instance = create();
 // what modules share with each other and nobody else; the second parameter of every install
 const internal = {};
 core(instance, internal);
+rules(instance, internal);
 yy(instance, internal);
 bind(instance, internal);
 statements(instance, internal);
@@ -190,3 +192,6 @@ finish(instance, internal);
 promise(instance, internal);
 
 export default instance;
+// Only for test/lib/rules.js, which loads this file. The build exports the default alone
+// (defaultExport in build.js), so internal cannot be reached from dist/
+export {internal};

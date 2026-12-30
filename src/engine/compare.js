@@ -1,9 +1,12 @@
 import {deepEqual} from '../utils/helpers.js';
 
 /*
-	When two values are equal and which comes first, for ORDER BY, DISTINCT and the set
-	operations. v4 holds today's rules, which differ from each other: DISTINCT merges 1 and '1'
-	and UNION does not, UNION merges two different dates and DISTINCT does not.
+	When two values are equal and which comes first, for ORDER BY, DISTINCT, GROUP BY and the set
+	operations. The rule compare (rules.js) names the entry of internal.compare that a statement is
+	compiled with.
+
+	v4 holds today's rules, which differ from each other: DISTINCT merges 1 and '1' and UNION does
+	not, UNION merges two different dates and DISTINCT does not.
 
 	The rule of the set operations is deepEqual. A row has a key (rowKey) when deepEqual is a
 	plain "same keys, same values" for it, and such rows are looked up by the key (#3167).

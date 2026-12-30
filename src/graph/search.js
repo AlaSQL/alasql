@@ -1,3 +1,4 @@
+import {RunContext} from '../engine/runcontext.js';
 import {cloneDeep, distinctArray} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -39,9 +40,12 @@ export default function install(alasql, internal) {
 		compile(databaseid) {
 			var dbid = databaseid;
 
+			// The subqueries in the selectors (WHERE, EX, RETURN...), as in DELETE (#3180)
+			const queriesfn = this.queries && internal.compileSubqueries(this.queries, dbid);
+
 			var statement = (params, cb) => {
 				var res;
-				this.#doSearch(dbid, params, function (data) {
+				this.#doSearch(dbid, params, queriesfn, function (data) {
 					res = modify(statement.query, data);
 					if (cb) res = cb(res);
 				});
@@ -52,11 +56,18 @@ export default function install(alasql, internal) {
 			return statement;
 		}
 
-		#doSearch(databaseid, params, cb) {
+		#doSearch(databaseid, params, queriesfn, cb) {
 			var res;
 			var stope = {};
 			var fromdata;
 			var selectors = cloneDeep(this.selectors);
+			// The selectors run with this as this, so their expressions find the subqueries, and a
+			// selector of a user still finds the others, as in this.WHERE(...)
+			const scope = Object.assign(Object.create(alasql.srch), {
+				queriesfn,
+				params,
+				ctx: new RunContext(params, alasql.databases[databaseid], cb),
+			});
 
 			function processSelector(selectors, sidx, value) {
 				//		var val;
@@ -589,7 +600,7 @@ export default function install(alasql, internal) {
 						throw new Error('Wrong selector ' + sel.selid);
 					}
 				} else if (sel.srchid) {
-					var r = alasql.srch[sel.srchid.toUpperCase()](value, sel.args, stope, params);
+					var r = alasql.srch[sel.srchid.toUpperCase()].call(scope, value, sel.args, stope, params);
 					//			console.log(sel.srchid,r);
 				} else {
 					throw new Error('Selector not found');
@@ -784,7 +795,7 @@ export default function install(alasql, internal) {
 		EQ(val, args, stope, params) {
 			var exprs = args[0].toJS('x', '');
 			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
-			if (val === exprfn(val, alasql, params)) {
+			if (val === exprfn.call(this, val, alasql, params)) {
 				return {status: 1, values: [val]};
 			} else {
 				return {status: -1, values: []};
@@ -801,7 +812,8 @@ export default function install(alasql, internal) {
 					.match(
 						new RegExp(
 							'^' +
-								exprfn(val, alasql, params)
+								exprfn
+									.call(this, val, alasql, params)
 									.toUpperCase()
 									.replace(/%/g, '.*')
 									.replace(/\?|_/g, '.') +
@@ -901,7 +913,7 @@ export default function install(alasql, internal) {
 		WHERE(val, args, stope, params) {
 			var exprs = args[0].toJS('x', '');
 			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
-			if (exprfn(val, alasql, params)) {
+			if (exprfn.call(this, val, alasql, params)) {
 				return {status: 1, values: [val]};
 			} else {
 				return {status: -1, values: []};
@@ -958,20 +970,20 @@ export default function install(alasql, internal) {
 		EX(val, args, stope, params) {
 			var exprs = args[0].toJS('x', '');
 			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
-			return {status: 1, values: [exprfn(val, alasql, params)]};
+			return {status: 1, values: [exprfn.call(this, val, alasql, params)]};
 		},
 
 		// Transform expression
 		RETURN(val, args, stope, params) {
 			var res = {};
 			if (args && args.length > 0) {
-				args.forEach(function (arg) {
+				args.forEach(arg => {
 					var exprs = arg.toJS('x', '');
 					var exprfn = new Function('x,alasql,params', 'return ' + exprs);
 					if (typeof arg.as === 'undefined') {
 						arg.as = arg.toString();
 					}
-					res[arg.as] = exprfn(val, alasql, params);
+					res[arg.as] = exprfn.call(this, val, alasql, params);
 				});
 			}
 			return {status: 1, values: [res]};
@@ -1082,7 +1094,7 @@ export default function install(alasql, internal) {
 				.join(';');
 			var setfn = new Function('x,params,alasql', s);
 
-			setfn(val, params, alasql);
+			setfn.call(this, val, params, alasql);
 
 			return {status: 1, values: [val]};
 		},
@@ -1092,7 +1104,7 @@ export default function install(alasql, internal) {
 			s += args.map(arg => arg.toJS('x', '')).join(',');
 			s += ']';
 			var setfn = new Function('x,params,alasql', s);
-			var rv = setfn(val, params, alasql);
+			var rv = setfn.call(this, val, params, alasql);
 
 			return {status: 1, values: [rv]};
 		},

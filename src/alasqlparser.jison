@@ -252,7 +252,6 @@ SETS                                        	return 'SET'
 'TEMPORARY'										return 'TEMP'
 'TEXTSTRING'									return 'TEXTSTRING'
 'THEN'											return 'THEN'
-'TIMEOUT'										return 'TIMEOUT'
 'TO'											return 'TO'
 'TOP'											return 'TOP'
 'TRAN'											return 'TRANSACTION'
@@ -1101,8 +1100,24 @@ GroupExpressionsList
 		{ $$ = $1; $1.push($3); }
 	;
 
+GroupingSetsList
+	: GroupingSet
+		{ $$ = [$1]; }
+	| GroupingSetsList COMMA GroupingSet
+		{ $$ = $1; $1.push($3); }
+	;
+
+GroupingSet
+	: GroupExpression
+		{ $$ = $1; }
+	| LPAR Expression COMMA ExprList RPAR
+		{ $$ = [$2].concat($4); }
+	| LPAR RPAR
+		{ $$ = []; }
+	;
+
 GroupExpression
-	: GROUPING SET LPAR GroupExpressionsList RPAR
+	: GROUPING SET LPAR GroupingSetsList RPAR
 		{ $$ = new yy.GroupExpression({type:'GROUPING SETS', group: $4}); }
 	| ROLLUP LPAR GroupExpressionsList RPAR
 		{ $$ = new yy.GroupExpression({type:'ROLLUP', group: $3}); }
