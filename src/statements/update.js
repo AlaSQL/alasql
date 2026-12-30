@@ -95,7 +95,8 @@ export default function install(alasql, internal) {
 					snapshot = {queriesfn: self.queriesfn.slice(), ctx: run.ctx};
 					usedqueries.forEach(function (idx) {
 						var queryfn = self.queriesfn[idx];
-						if (queryfn.correlated) return;
+						// An INSERT in parentheses is a plain function and runs per row
+						if (!queryfn.get || queryfn.correlated) return;
 						var value = queryfn.get(run.ctx, r);
 						snapshot.queriesfn[idx] = {get: () => value};
 					});

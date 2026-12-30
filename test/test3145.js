@@ -39,4 +39,12 @@ describe(`Test ${testId} - UPDATE reads an uncorrelated subquery in WHERE before
 		alasql('UPDATE d SET b = (SELECT MAX(b) FROM d) WHERE b < (SELECT MAX(b) FROM d)');
 		assert.deepStrictEqual(alasql('SELECT COLUMN b FROM d'), [3, 3, 3]);
 	});
+
+	it('E) An INSERT in the WHERE still runs per row', function () {
+		alasql('CREATE TABLE f (b INT); INSERT INTO f VALUES (1),(2)');
+		alasql('CREATE TABLE g (v INT)');
+		assert.strictEqual(alasql('UPDATE f SET b = 5 WHERE b = (INSERT INTO g VALUES (7))'), 1);
+		assert.deepStrictEqual(alasql('SELECT COLUMN b FROM f'), [5, 2]);
+		assert.deepStrictEqual(alasql('SELECT COLUMN v FROM g'), [7, 7]);
+	});
 });
