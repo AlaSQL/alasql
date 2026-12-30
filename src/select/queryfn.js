@@ -116,7 +116,7 @@ export default function install(alasql, internal) {
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			const value = source.runInside
-				? source.runInside(query.params, giveTo(source), idx, query)
+				? runInside(source, idx)
 				: arrive(source, source.open(query.params, true, query, idx));
 			if (value !== undefined) result = value;
 		});
@@ -124,14 +124,26 @@ export default function install(alasql, internal) {
 		insync = false;
 		return result;
 
-		// The callback of a function or an engine, which may give an error in place of rows
-		function giveTo(source) {
-			return function (rows, err) {
+		// Gives a function or an engine its callback, which may get an error in place of rows
+		function runInside(source, idx) {
+			let called = false;
+			const give = function (rows, err) {
+				called = true;
 				// They pass the source index as their second argument
 				if (!(err instanceof Error)) return arrive(source, rows);
 				if (insync) throw err;
 				return fail(err);
 			};
+			const value = source.runInside(query.params, give, idx, query);
+			// An async function can fail before it calls back, and then only its promise has the
+			// error. An error after that is not one of the query, and stays unhandled (#3385)
+			if (cb && !called && value instanceof Promise) {
+				value.catch(err => {
+					if (called) throw err;
+					fail(err);
+				});
+			}
+			return value;
 		}
 	}
 
