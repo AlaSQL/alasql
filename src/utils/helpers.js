@@ -148,7 +148,7 @@ export function nanToUndefined(s) {
 export var n2u = nanToUndefined; // Alias for backward compatibility
 
 /**
-  Return undefined if s undefined
+  Return undefined if s is undefined or null
   @param {string} s JavaScript string to be modified
   @return {string} Covered expression
 
@@ -156,12 +156,13 @@ export var n2u = nanToUndefined; // Alias for backward compatibility
 
   123,a       => a
   undefined,a => undefined
+  null,a      => undefined
   NaN,a       => undefined
 
   */
 export function undefinedOrValue(s, r) {
 	//rename for clarity
-	return '(y=' + s + ',typeof y=="undefined"?undefined:' + r + ')';
+	return '(y=' + s + ',y==null?undefined:' + r + ')';
 }
 
 export var und = undefinedOrValue; // Alias for backward compatibility
