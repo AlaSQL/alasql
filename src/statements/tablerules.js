@@ -167,11 +167,7 @@ function buildUniqueKey(table, entry, alasql, internal) {
 				return internal.indexColumnToJS(expr.expression, table);
 			})
 			.join("+'`'+");
-		// 4.x: the key of CREATE UNIQUE INDEX is compiled without `var y` (v5.0.0, #3296)
-		const ukfn = new Function(
-			'r,params,alasql',
-			(entry.index ? '' : 'var y;') + 'return ' + uk.onrightfns
-		);
+		const ukfn = new Function('r,params,alasql', 'var y;return ' + uk.onrightfns);
 		// The key can call functions that compile to alasql.*, as UNIQUE (ROUND(a)) does (#2876)
 		uk.onrightfn = function (r, params) {
 			return ukfn(r, params, alasql);
