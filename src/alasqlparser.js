@@ -938,7 +938,8 @@ case 382:
 break;
 case 386:
 
-			this.$ = new yy.StringValue({value: $$[$0].substr(1,$$[$0].length-2).replace(/(\\\')/g,"'").replace(/(\'\')/g,"'")});
+			var value = Array.isArray($$[$0]) ? $$[$0].map(stringContents).join('') : stringContents($$[$0]);
+			this.$ = new yy.StringValue({value: value});
 			if ($$[$0][0] == '"') this.$.doubleQuoted = true;
 		
 break;
@@ -2182,7 +2183,45 @@ parse: function parse(input) {
 // as the type of a column, and a keyword is not a name there. CREATE TABLE t (a UNIQUE) is an error.
 var LITERAL = parser.symbols_.LITERAL;
 var BRALITERAL = parser.symbols_.BRALITERAL;
+var STRING = parser.symbols_.STRING;
 var SHIFT = 1; // the first part of an action in the parser table that takes the token
+
+function stringContents(text) {
+	return text.slice(1, -1).replace(/(\\\')/g,"'").replace(/(\'\')/g,"'");
+}
+
+// Two single-quoted strings can be a value and its alias (#2802). Keep that reading wherever it
+// works. Otherwise unescape each part separately so a backslash cannot escape the next part's quote.
+function joinStringParts(stack, next, lexer) {
+	if (!/^\s+'/.test(lexer._input) || takesStringAlias(stack, next, lexer)) return;
+	var parts = [lexer.yytext];
+	do {
+		if (symbolOf(lexer.lex()) !== STRING) throw new SyntaxError('Unterminated string literal');
+		parts.push(lexer.yytext);
+	} while (/^\s+'/.test(lexer._input));
+	lexer.yytext = parts;
+}
+
+// Follow the reductions up to the next string without running any grammar actions. A quoted alias
+// must also allow the token after it: SELECT 'a' 'b' takes the alias, SELECT 'a' 'b' AS s does not.
+function takesStringAlias(stack, next, lexer) {
+	var trial = stack.concat(STRING, next);
+	while (true) {
+		var row = parser.table[trial[trial.length - 1]];
+		var action = row[STRING];
+		if (!action) return false;
+		if (action[0] === SHIFT) {
+			var alias = row[parser.symbols_.StringValue];
+			if (!alias) return true;
+			var ahead = Object.assign(Object.create(Object.getPrototypeOf(lexer)), lexer);
+			ahead.lex();
+			return parser.table[alias][symbolOf(ahead.lex())];
+		}
+		var rule = parser.productions_[action[1]];
+		trial.length -= rule[1] * 2;
+		trial.push(rule[0], parser.table[trial[trial.length - 1]][rule[0]]);
+	}
+}
 
 // The token of a 4.x name. It is in no row of the table, so each state asks keywordAsName
 var NAME4X = 'NAME4X';
