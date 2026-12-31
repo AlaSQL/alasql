@@ -157,5 +157,5 @@ function tagBraid(template, ...params) {
 		cache.set(template.raw, {sql, paramsIDs});
 	}
 
-	return [sql, [...paramsIDs.map((x) => params[x])]];
+	return [sql, [...paramsIDs.map(x => params[x])]];
 }

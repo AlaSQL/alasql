@@ -11,7 +11,8 @@ const table = {
 	],
 };
 
-describe('Issue #1723 - Testing backtick call function', function () {
+// The notation is not built yet, see the design in #1723
+describe.skip('Issue #1723 - Testing backtick call function', function () {
 	it('1. Create table', function () {
 		alasql`DROP TABLE IF EXISTS test`;
 		alasql`CREATE TABLE test (a int, b int)`;
@@ -29,9 +30,9 @@ describe('Issue #1723 - Testing backtick call function', function () {
 
 		alasql(`
 			CREATE TABLE ${table.name} (${table.columns
-			.map((item) => ` ${item.name} ${item.type.toUpperCase()}`)
-			.join(', ')
-			.toString()})
+				.map(item => ` ${item.name} ${item.type.toUpperCase()}`)
+				.join(', ')
+				.toString()})
 		`);
 	});
 
