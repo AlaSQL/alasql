@@ -304,6 +304,10 @@ export default function install(alasql, internal) {
 		/** Callback for async queries progress */
 		progress: false,
 
+		/** Give the event loop a turn between statements of an async batch */
+		yieldIntervalMs: false,
+		yieldFn: null,
+
 		/**
 		 * Default modifier
 		 * values: RECORDSET, VALUE, ROW, COLUMN, MATRIX, TEXTSTRING, INDEX
@@ -483,9 +487,29 @@ export default function install(alasql, internal) {
 		return statement.query instanceof alasql.Query;
 	}
 
+	// A source or a timer can return after another batch selected a different database.
+	// Restore the selection at those boundaries. USE and DROP DATABASE must still
+	// be able to change it for the rest of the batch.
+	internal.batchMember = Symbol('batch member');
+	internal.inBatchDatabase = function (cb, owner = cb) {
+		if (!owner || !owner[internal.batchMember]) return cb;
+		const database = alasql.useid;
+		return (rows, error) => {
+			if (!error && alasql.useid !== database) {
+				try {
+					alasql.use(database);
+				} catch (err) {
+					return owner(null, err);
+				}
+			}
+			return cb(rows, error);
+		};
+	};
+
 	// Run a compiled statement and mark it as running until it has finished, also when it
 	// finishes later through the callback.
 	function runStatement(statement, params, cb, scope) {
+		cb = internal.inBatchDatabase(cb);
 		statement.running = (statement.running || 0) + 1;
 		var finished = false;
 		var finish = function () {
@@ -671,6 +695,7 @@ export default function install(alasql, internal) {
 	alasql.adrun = function (databaseid, ast, params, cb, scope) {
 		var idx = 0;
 		var noqueries = ast.statements.length;
+		const pause = internal.batchYield();
 		if (alasql.options.progress !== false) {
 			alasql.options.progress(noqueries, idx++);
 		}
@@ -716,6 +741,19 @@ export default function install(alasql, internal) {
 				return;
 			}
 
+			if (pause && ast.statements.length < noqueries - 1) {
+				const waiting = pause(() => {
+					if (!finished) start(astatement);
+				});
+				if (waiting) {
+					waiting.catch(error => {
+						if (finished) throw error;
+						finish(asError(error));
+					});
+					return;
+				}
+			}
+
 			try {
 				start(astatement);
 			} catch (error) {
@@ -735,7 +773,7 @@ export default function install(alasql, internal) {
 					var source = sources[sources.length - 1];
 					if (errorsToCallback(source)) toCallback = {source};
 				}
-				statement(params, adrunone, scope);
+				statement(params, internal.inBatchDatabase(adrunone), scope);
 				if (alasql.options.progress !== false) {
 					alasql.options.progress(noqueries, idx++);
 				}
@@ -750,6 +788,7 @@ export default function install(alasql, internal) {
 			}
 		}
 
+		if (pause) adrunone[internal.batchMember] = true;
 		adrunone(); /** @todo Check, why data is empty here */
 		insync = false;
 	};

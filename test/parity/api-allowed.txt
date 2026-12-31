@@ -7,3 +7,5 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.options.yieldIntervalMs # Optional time between yields in an async batch (#2980)
+alasql.options.yieldFn # Optional custom yield for async batches (#2980)

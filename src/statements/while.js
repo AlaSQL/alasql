@@ -1,6 +1,6 @@
 import {RunContext} from '../engine/runcontext.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -30,8 +30,8 @@ export default function install(alasql) {
 	// so a timer is only the last choice.
 	var yieldToEventLoop = (function () {
 		if (typeof scheduler === 'object' && scheduler && typeof scheduler.yield === 'function') {
-			return function (fn) {
-				scheduler.yield().then(fn);
+			return function (fn, reject) {
+				scheduler.yield().then(fn, reject);
 			};
 		}
 		if (typeof setImmediate === 'function') {
@@ -54,6 +54,7 @@ export default function install(alasql) {
 			setTimeout(fn, 0);
 		};
 	})();
+	internal.yieldToEventLoop = yieldToEventLoop;
 
 	// A statement in WHILE or BEGIN ... END that is not compiled (IF, WHILE, BEGIN ... END, SET)
 	// compiles its subqueries first, as alasql.exec does for a statement at the top (#2666)
@@ -108,12 +109,18 @@ export default function install(alasql) {
 				}
 			};
 
+			const resume = function () {
+				lastYield = Date.now();
+				loop();
+			};
+			const next = function (data) {
+				res.push(data);
+				loop();
+			};
+			if (cb[internal.batchMember]) next[internal.batchMember] = true;
 			var round = function () {
 				if (Date.now() - lastYield >= WHILE_YIELD_MS) {
-					yieldToEventLoop(function () {
-						lastYield = Date.now();
-						loop();
-					});
+					yieldToEventLoop(internal.inBatchDatabase(resume, cb));
 					return;
 				}
 				if (!fn(params, alasql)) {
@@ -121,10 +128,7 @@ export default function install(alasql) {
 					return;
 				}
 				try {
-					self.loopstat.execute(databaseid, params, function (data) {
-						res.push(data);
-						loop();
-					});
+					self.loopstat.execute(databaseid, params, next);
 				} catch (err) {
 					if (err instanceof yy.BreakException) {
 						res = cb(res);
@@ -197,12 +201,14 @@ export default function install(alasql) {
 			runone();
 			function runone() {
 				prepare(self.statements[idx], databaseid, params);
-				self.statements[idx].execute(databaseid, params, function (data) {
+				const next = function (data) {
 					res.push(data);
 					idx++;
 					if (idx < self.statements.length) return runone();
 					if (cb) res = cb(res);
-				});
+				};
+				if (cb[internal.batchMember]) next[internal.batchMember] = true;
+				self.statements[idx].execute(databaseid, params, next);
 			}
 		} else {
 			// Synchronous execution

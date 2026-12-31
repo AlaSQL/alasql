@@ -257,6 +257,10 @@ alasql
 	.catch(console.error);
 ```
 
+For a long batch, set `alasql.options.yieldIntervalMs = 16` to give the browser time to
+handle input and paint between statements. This is off by default. See
+[Yielding between async statements](docs/Async-batches.md) for custom scheduling and examples.
+
 ### Read SQLite database files
 
 AlaSQL can read (but not write) SQLite data files using [SQL.js](https://github.com/sql-js/sql.js) library:
