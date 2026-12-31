@@ -1,17 +1,16 @@
-const alasql = require('../dist/alasql.js');
-
 if (typeof exports === 'object') {
 	var assert = require('assert');
+	var alasql = require('..');
 }
 
 describe('Test 2000', function () {
 	before(function () {
-		alasql('create database test');
-		alasql('use test');
+		alasql('create database test2000');
+		alasql('use test2000');
 	});
 
 	after(function () {
-		alasql('drop database test');
+		alasql('drop database test2000');
 	});
 
 	it('A) Select from memory', () => {
