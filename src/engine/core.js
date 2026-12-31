@@ -521,12 +521,19 @@ export default function install(alasql, internal) {
 	// every run of a cached statement needs the key
 	var optionValues = [];
 	var optionKey = '';
+	var rulesVersion = 0;
 
 	function cacheKey(sql) {
+		if (rulesVersion !== internal.rulesVersion) {
+			rulesVersion = internal.rulesVersion;
+			optionValues = [];
+		}
 		for (var i = 0; i < compileOptions.length; i++) {
 			if (alasql.options[compileOptions[i]] !== optionValues[i]) {
 				optionValues = compileOptions.map(name => alasql.options[name]);
 				optionKey = '|' + optionValues.join('|');
+				// A rule changes in tests only (rules.js), so the key of a user has no number of it
+				if (rulesVersion) optionKey += '|' + rulesVersion;
 				break;
 			}
 		}

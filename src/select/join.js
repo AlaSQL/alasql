@@ -21,10 +21,12 @@ export default function install(alasql, internal) {
 
 	/* global yy, alasql, arrayIntersect */
 
+	const tableOf = source => alasql.databases[source.databaseid]?.tables?.[source.tableid];
+
 	// Views have no declared table columns. Ask the same compiled SELECT that will
 	// supply their rows, without opening it or guessing names from the first row.
 	function naturalColumns(source, table, parents = []) {
-		if (!table.view || !source.statementOf) return table.columns;
+		if (!table?.view || !source.statementOf) return source.columns;
 		const query = source.statementOf().query;
 		if (!query.dirtyColumns) return query.columns;
 
@@ -33,7 +35,7 @@ export default function install(alasql, internal) {
 		if (!table.viewSelect || parents.includes(table)) return;
 		const path = parents.concat(table);
 		const sources = query.sources.map(input => {
-			const nested = alasql.databases[input.databaseid]?.tables[input.tableid];
+			const nested = tableOf(input);
 			if (!nested?.view) return input;
 			return {...input, columns: naturalColumns(input, nested, path)};
 		});
@@ -70,11 +72,14 @@ export default function install(alasql, internal) {
 				}
 				if (query.sources.length > 0) {
 					const prevSource = query.sources[query.sources.length - 1];
-					const prevTable = alasql.databases[prevSource.databaseid].tables[prevSource.tableid];
-					const table = alasql.databases[source.databaseid].tables[source.tableid];
-					const left = prevTable && naturalColumns(prevSource, prevTable);
-					const right = table && naturalColumns(source, table);
-					if (!left || !right) {
+					const prevTable = tableOf(prevSource);
+					const table = tableOf(source);
+					const left = naturalColumns(prevSource, prevTable);
+					const right = naturalColumns(source, table);
+					// A non-table source needs named columns on both sides (#3358).
+					// Two tables can still join with an empty list of columns in 4.x.
+					const requireNames = !prevTable || !table;
+					if (!left || !right || (requireNames && (!left.length || !right.length))) {
 						throw new Error(
 							'In this version of Alasql NATURAL JOIN ' +
 								'works for tables with predefined columns only'

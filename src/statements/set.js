@@ -36,7 +36,7 @@ export default function install(alasql, internal) {
 
 			let res = new Function(
 				'params, alasql',
-				'return ' + this.expression.toJS('({})', '', null)
+				'var y;return ' + this.expression.toJS('({})', '', null)
 			).bind(this)(params, alasql);
 
 			if (alasql.declares[this.variable]) {
@@ -63,7 +63,7 @@ export default function install(alasql, internal) {
 
 				// A key of the path must not reach a prototype
 				var k = `var k=function(x){if(x==='__proto__'||x==='constructor'||x==='prototype')throw new Error(x+' is not allowed');return x};`;
-				new Function('value, params, alasql', `${k}${fs} = value`)(res, params, alasql);
+				new Function('value, params, alasql', `var y;${k}${fs} = value`)(res, params, alasql);
 			} else {
 				if (this.method === '@') {
 					alasql.vars[this.variable] = res;

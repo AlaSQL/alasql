@@ -54,7 +54,7 @@ export default function install(alasql) {
 					// console.log(7547654, declare.expression.toJS('', '', null));
 					alasql.vars[declare.variable] = new Function(
 						'params,alasql',
-						'return ' + declare.expression.toJS('({})', '', null)
+						'var y;return ' + declare.expression.toJS('({})', '', null)
 					).bind(that)(params, alasql);
 					if (alasql.declares[declare.variable]) {
 						alasql.vars[declare.variable] = alasql.stdfn.CONVERT(

@@ -336,7 +336,9 @@ export default function install(alasql, internal) {
 			}
 
 			// 7. Compile DISTINCT, LIMIT and OFFSET
+			const compare = internal.compare[internal.rules.compare];
 			query.distinct = this.distinct;
+			if (this.distinct) query.distinctkeyfn = compare.distinctKey;
 			query.distinctOn = !!this.distinctOn;
 			if (
 				this.distinctOn &&
@@ -384,12 +386,15 @@ export default function install(alasql, internal) {
 			query.corresponding = this.corresponding; // If CORRESPONDING flag exists
 			if (this.union) {
 				query.unionfn = this.union.compile(databaseid);
+				query.combinefn = compare.union;
 			} else if (this.unionall) {
 				query.unionallfn = this.unionall.compile(databaseid);
 			} else if (this.except) {
 				query.exceptfn = this.except.compile(databaseid);
+				query.combinefn = compare.except;
 			} else if (this.intersect) {
 				query.intersectfn = this.intersect.compile(databaseid);
+				query.combinefn = compare.intersect;
 			}
 
 			// SELECT INTO
@@ -651,6 +656,7 @@ export default function install(alasql, internal) {
 			orderfn: q.orderfn,
 			orderkeysfn: q.orderkeysfn,
 			distinctonfn: q.distinctonfn,
+			distinctkeyfn: q.distinctkeyfn,
 			percent: q.percent,
 			setorderkeysfn: q.setorderkeysfn,
 			ordernames: q.ordernames,
@@ -663,6 +669,7 @@ export default function install(alasql, internal) {
 			unionfn: q.unionfn,
 			intersectfn: q.intersectfn,
 			exceptfn: q.exceptfn,
+			combinefn: q.combinefn,
 			offset: q.offset,
 			havingfn: q.havingfn,
 			intofn: q.intofn,
@@ -814,9 +821,19 @@ export default function install(alasql, internal) {
 					return countedToGlobal(result.rows.length, cb);
 				};
 			} else {
-				query.intofn = eachRow(function (r, params) {
+				const addRows = eachRow(function (r, params) {
 					params[param].push(r);
 				});
+				query.intofn = function (result, params, cb) {
+					const list = params[param];
+					// With no rows there is nothing to add, so the parameter is not used
+					if (result.rows.length > 0 && typeof list?.push !== 'function') {
+						const err = new Error('SELECT INTO requires an array for parameter ' + param);
+						if (cb) return cb(null, err);
+						throw err;
+					}
+					return addRows(result, params, cb);
+				};
 				query.intoKeepsText = true;
 			}
 		}

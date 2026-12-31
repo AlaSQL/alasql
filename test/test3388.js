@@ -34,6 +34,23 @@ describe(`Test ${testId} - NATURAL JOIN with views`, function () {
 		]);
 	});
 
+	it('matches a named subquery with a view on either side', function () {
+		const rows = [{a: 1, b: 1, c: 9}];
+		assert.deepStrictEqual(alasql('SELECT * FROM v1 l NATURAL JOIN (SELECT a, c FROM n2) r'), rows);
+		assert.deepStrictEqual(alasql('SELECT * FROM (SELECT a, b FROM n1) l NATURAL JOIN nv r'), rows);
+	});
+
+	it('still requires named columns when the other side is a view', function () {
+		assert.throws(
+			() => alasql('SELECT * FROM v1 l NATURAL JOIN (SELECT * FROM ?) r', [[{a: 1}]]),
+			/predefined columns/
+		);
+		assert.throws(
+			() => alasql('SELECT * FROM ? l NATURAL JOIN nv r', [[{a: 1}]]),
+			/predefined columns/
+		);
+	});
+
 	it('matches every shared name after projection and renaming', function () {
 		alasql('CREATE VIEW renamed AS SELECT a, c AS b FROM n2');
 		assert.deepStrictEqual(alasql('SELECT * FROM n1 NATURAL JOIN renamed'), []);
