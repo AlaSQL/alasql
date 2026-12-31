@@ -1,0 +1,116 @@
+# What is not the same when a parsed statement is printed with toString() and parsed again.
+# differs      the text parses, and this part of the statement is lost or changed
+# unparsable   the text does not parse because of this part
+# always       no statement of the test suite prints this part back
+# See README.md before you change a line.
+
+AggrValue                  unparsable
+AggrValue.as               differs
+AggrValue.order            differs always
+AggrValue.separator        differs always
+AlterTable                 unparsable
+AlterTable.renameto        differs
+Apply                      differs always
+ArrayValue                 unparsable always
+Assert                     unparsable always
+AttachDatabase.args        differs always
+CaseValue                  unparsable
+CaseValue.as               differs
+CaseValue.elses            differs always
+Column                     differs
+Column.as                  differs
+Column.columnid            differs unparsable
+Column.tableid             differs unparsable
+Column.valueKeyword        differs
+ColumnDef.check            differs always
+ColumnDef.dbprecision      differs
+ColumnDef.default          differs always
+ColumnDef.foreignkey       differs always
+ColumnDef.identity         differs always
+ColumnDef.null             differs always
+ColumnDef.onupdate         differs always
+ColumnDef.unique           differs always
+Convert.as                 differs
+Convert.dbprecision        differs
+CreateDatabase.databaseid  differs unparsable
+CreateGraph                unparsable always
+CreateTable                unparsable
+CreateTable.constraints    differs always
+CreateTable[]              differs always
+CreateTrigger              unparsable
+CreateTrigger.trigger      unparsable
+CreateVertex               unparsable always
+Declare                    unparsable
+DefaultValue               differs
+Delete                     unparsable
+DropDatabase               unparsable
+DropDatabase.databaseid    unparsable
+DropDatabase.engineid      differs always
+DropDatabase.ifexists      unparsable always
+DropIndex.indexid          unparsable
+DropTable                  unparsable
+DropTable.type             differs
+DropTrigger.trigger        unparsable
+ExistsValue.as             differs
+Expression                 differs
+Expression.direction       unparsable
+ExpressionStatement        unparsable always
+FuncValue                  differs unparsable
+FuncValue.args             unparsable
+FuncValue.as               differs
+FuncValue.funcid           differs
+FuncValue.newid            differs always
+If                         unparsable
+Insert                     unparsable
+Json                       differs unparsable
+Json.value                 differs
+Merge                      unparsable always
+NumValue.as                differs
+Op                         unparsable
+Op.as                      differs
+Op.escape                  differs always
+Op.op                      unparsable
+ParamValue                 differs
+ParamValue.array           differs always
+ParamValue.as              differs
+ParamValue.param           differs unparsable
+Require                    unparsable
+Search                     differs always
+Search.from                unparsable always
+Select                     differs unparsable
+Select.all                 differs always
+Select.as                  differs
+Select.from                unparsable
+Select.from[]              differs
+Select.into                differs always
+Select.joins               unparsable
+Select.kind                differs
+Select.limit               differs unparsable
+Select.modifier            differs
+Select.order               differs
+Select.parenthesised       differs
+Select.pivot               differs always
+Select.removecolumns       differs always
+Select.top                 differs
+Select.unionall            differs unparsable
+Select.unpivot             differs always
+Select.where               unparsable
+SetVariable                unparsable
+SetVariable.props          differs always
+SetVariable.variable       unparsable
+ShowDatabases.engineid     differs always
+Source                     unparsable always
+StringValue                unparsable
+StringValue.as             differs
+StringValue.doubleQuoted   differs always
+Table.as                   differs
+Table.databaseid           differs
+Table.tableid              differs
+TruncateTable              unparsable
+UniOp.as                   differs
+Update                     unparsable
+UseDatabase.databaseid     unparsable
+VarValue                   differs
+VarValue.as                differs
+VarValue.variable          unparsable
+While                      unparsable

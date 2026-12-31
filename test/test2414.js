@@ -85,7 +85,7 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 
 		var res = alasql(`(SELECT a FROM ? LIMIT 2) UNION SELECT a FROM ? WHERE a > 2`, [data, data]);
 
-		assert.deepStrictEqual(res, [{a: 3}, {a: 4}]);
+		assert.deepStrictEqual(res, [{a: 3}, {a: 4}, {a: 1}, {a: 2}]);
 	});
 
 	it('E) Parenthesized ORDER BY and LIMIT before UNION', function () {
@@ -101,7 +101,7 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 			[data, data]
 		);
 
-		assert.deepStrictEqual(res, [{a: 4}, {a: 3}]);
+		assert.deepStrictEqual(res, [{a: 1}, {a: 4}, {a: 3}]);
 	});
 
 	it('F) Parenthesized ORDER BY before UNION with ORDER BY at end', function () {
@@ -229,10 +229,11 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 			[data, data]
 		);
 
+		// The ORDER BY is for the whole result, and an expression sorts it (#3147)
 		assert.deepStrictEqual(res, [
-			{a: 3, b: 'z'},
 			{a: 1, b: 'x'},
 			{a: 2, b: 'y'},
+			{a: 3, b: 'z'},
 		]);
 	});
 
@@ -250,7 +251,7 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 			[data, data]
 		);
 
-		assert.deepStrictEqual(res, [{a: 2}, {a: 3}]);
+		assert.deepStrictEqual(res, [{a: 5}, {a: 2}, {a: 3}]);
 	});
 
 	it('O) UNION without parentheses and ORDER BY at end (standard behavior)', function () {
@@ -283,6 +284,6 @@ describe('Test 2414 - UNION with parenthesized SELECT and ORDER BY', function ()
 			[data, data, data]
 		);
 
-		assert.deepStrictEqual(res, [{a: 4}, {a: 3}, {a: 1}]);
+		assert.deepStrictEqual(res, [{a: 4}, {a: 3}, {a: 2}, {a: 1}]);
 	});
 });

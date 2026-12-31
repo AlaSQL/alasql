@@ -20,6 +20,7 @@
 \[\?\]									return 'BRAQUESTION'
 '@['									return 'ATLBRA'
 'ARRAY['								return 'ARRAYLBRA'
+(N?['"]__proto__['"]|\[__proto__\]|\`__proto__\`|__proto__\b)	throw new Error('__proto__ is not allowed');
 \[([^\]'])*?\]							return 'BRALITERAL'
 \`([^\`'])*?\`	   						return 'BRALITERAL'
 
@@ -108,7 +109,7 @@ COLUMNS 										return 'COLUMN'
 "CURRENT_DATE"									return 'CURRENT_DATE'
 "CURDATE"										return 'CURRENT_DATE'
 "CURSOR"										return 'CURSOR'
-DATABASE(S)?									return 'DATABASE'
+DATABASE(S)?\b									return 'DATABASE'
 'DATEADD'                                       return 'DATEADD'
 'DATEDIFF'                                      return 'DATEDIFF'
 'TIMESTAMPDIFF'                                      return 'TIMESTAMPDIFF'
@@ -230,7 +231,7 @@ DATABASE(S)?									return 'DATABASE'
 'ROLLUP'										return 'ROLLUP'
 'ROW'											return 'ROW'
 'ROWS'											return 'ROWS'
-SCHEMA(S)?                                      return 'DATABASE'
+SCHEMA(S)?\b                                    return 'DATABASE'
 'SEARCH'                                        return 'SEARCH'
 
 'SEMI'                                        	return 'SEMI'
@@ -251,7 +252,6 @@ SETS                                        	return 'SET'
 'TEMPORARY'										return 'TEMP'
 'TEXTSTRING'									return 'TEXTSTRING'
 'THEN'											return 'THEN'
-'TIMEOUT'										return 'TIMEOUT'
 'TO'											return 'TO'
 'TOP'											return 'TOP'
 'TRAN'											return 'TRANSACTION'
@@ -363,16 +363,6 @@ Literal
 		}
 	| BRALITERAL
 		{ $$ = doubleq($1.substr(1,$1.length-2)); }
-	| KEY
-		{ $$ = $1.toLowerCase(); }
-	| OPEN
-		{ $$ = $1.toLowerCase(); }
-	| CLOSE
-		{ $$ = $1.toLowerCase(); }
-	| SEPARATOR
-		{ $$ = $1.toLowerCase(); }
-	| error NonReserved
-		{ $$ = $2.toLowerCase() }
 	;
 
 LiteralWithSpaces
@@ -407,12 +397,13 @@ AStatement
 	: Statement
 		{
 			$$ = $1;
-
-			// TODO combine exists and queries
-		    if(yy.exists) $$.exists = yy.exists;
-		    delete yy.exists;
-		    if(yy.queries) $$.queries = yy.queries;
-			delete yy.queries;
+			// A SELECT has its own list of subqueries. The list left over holds the subqueries
+			// outside any SELECT, which belong to the statement. A SELECT leaves that list alone,
+			// as inside IF and WHILE it can hold the subqueries of the condition (#2666)
+			if(!($1 instanceof yy.Select)) {
+				if($$ && yy.queries && yy.queries.length) $$.queries = yy.queries;
+				delete yy.queries;
+			}
 		}
 	;
 
@@ -441,7 +432,6 @@ Statement
 	| Reindex
 	| RenameTable
 	| Select
-	| ParenthesizedSelect
 	| ShowCreateTable
 	| ShowColumns
 	| ShowDatabases
@@ -535,30 +525,11 @@ WithTable
 /* SELECT */
 
 Select
-	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause  UnionClause OrderClause LimitClause
+	: SelectBody OrderClause LimitClause
 		{
-			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);
-		    yy.extend($$,$8); yy.extend($$,$9); yy.extend($$,$10);
-		    $$ = $1;
-		    if(yy.exists) $$.exists = yy.exists.slice();
-/*		    if(yy.queries) $$.queries = yy.queries;
-			delete yy.queries;
-*/		}
-	| LPAR Select RPAR UnionClause OrderClause LimitClause
-		{
-			$$ = $2;
-			yy.extend($$,$4);
-			yy.extend($$,$5); yy.extend($$,$6);
-		    if(yy.exists) $$.exists = yy.exists.slice();
-/*		    if(yy.queries) $$.queries = yy.queries;
-			delete yy.queries;
-*/		}
-	| ParenthesizedSelect UnionClause OrderClause LimitClause
-		{
-			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    $$ = $1;
-		    if(yy.exists) $$.exists = yy.exists.slice();
+			$$ = $1;
+			yy.extend($$,$2); yy.extend($$,$3);
+			yy.moveQueries($$);
 		}
 	| SEARCH SearchSelector* IntoClause SearchFrom?
 	/* SearchLimit? SearchStrategy? SearchTimeout? */
@@ -568,24 +539,25 @@ Select
 		}
 	;
 
-ParenthesizedSelect
-	: LPAR Select RPAR
+/* Right recursion keeps the right-to-left order of a chain of set operations */
+SelectBody
+	: SelectCore
+	| SelectCore UnionOp SelectBody
+		{ $$ = yy.setOperation(yy.headOfPart($1, $3), $2, $3); }
+	| LPAR Select RPAR
 		{ $$ = $2; }
+	| LPAR Select RPAR UnionOp SelectBody
+		{ $$ = yy.setOperation(yy.headOfPart($2, $5, true), $4, $5); }
 	;
 
-SelectWithoutOrderOrLimit
-	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause UnionClause
+SelectCore
+	: SelectClause RemoveClause? IntoClause FromClause PivotClause? WhereClause GroupClause
 		{
 			yy.extend($$,$1); yy.extend($$,$2); yy.extend($$,$3); yy.extend($$,$4);
-		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);yy.extend($$,$8);
+		    yy.extend($$,$5); yy.extend($$,$6);yy.extend($$,$7);
 		    $$ = $1;
-		    if(yy.exists) $$.exists = yy.exists.slice();
+		    yy.closeQueries($$);
 		}
-	;
-
-ParenthesizedSelect
-	: LPAR Select RPAR
-		{ $$ = $2; }
 	;
 
 PivotClause
@@ -833,23 +805,24 @@ SelectClause
 		{ $$ = new yy.Select({columns:[new yy.Column({columnid:'_', modifier:'COLUMN'})]});}
 */	;
 
+// A SELECT starts here, so its list of subqueries starts here too (#2666)
 SelectModifier
 	: SELECT
-		{ if($1=='SELECT') $$ = undefined; else $$ = {modifier: $1};  }
+		{ yy.openQueries(); if($1=='SELECT') $$ = undefined; else $$ = {modifier: $1};  }
 	| SELECT VALUE
-		{ $$ = {modifier:'VALUE'}}
+		{ yy.openQueries(); $$ = {modifier:'VALUE'}}
 	| SELECT ROW
-		{ $$ = {modifier:'ROW'}}
+		{ yy.openQueries(); $$ = {modifier:'ROW'}}
 	| SELECT COLUMN
-		{ $$ = {modifier:'COLUMN'}}
+		{ yy.openQueries(); $$ = {modifier:'COLUMN'}}
 	| SELECT MATRIX
-		{ $$ = {modifier:'MATRIX'}}
+		{ yy.openQueries(); $$ = {modifier:'MATRIX'}}
 	| SELECT TEXTSTRING
-		{ $$ = {modifier:'TEXTSTRING'}}
+		{ yy.openQueries(); $$ = {modifier:'TEXTSTRING'}}
 	| SELECT INDEX
-		{ $$ = {modifier:'INDEX'}}
+		{ yy.openQueries(); $$ = {modifier:'INDEX'}}
 	| SELECT RECORDSET
-		{ $$ = {modifier:'RECORDSET'}}
+		{ yy.openQueries(); $$ = {modifier:'RECORDSET'}}
 	;
 
 TopClause
@@ -932,13 +905,7 @@ ApplyClause
 		{ $$ = new yy.Apply({select: $4, applymode:'CROSS', as:$6}); }
 	| CROSS APPLY LPAR Select RPAR AS Literal
 		{ $$ = new yy.Apply({select: $4, applymode:'CROSS', as:$7}); }
-/*		{
-			if(!yy.exists) yy.exists = [];
-			$$ = new yy.Apply({select: $4, applymode:'CROSS', as:$7,existsidx:yy.exists.length});
-			yy.exists.push($3);
-
-		 }
-*/	| OUTER APPLY LPAR Select RPAR Literal
+	| OUTER APPLY LPAR Select RPAR Literal
 		{ $$ = new yy.Apply({select: $4, applymode:'OUTER', as:$6}); }
 	| OUTER APPLY LPAR Select RPAR AS Literal
 		{ $$ = new yy.Apply({select: $4, applymode:'OUTER', as:$7}); }
@@ -955,11 +922,17 @@ FromTable
 	: LPAR Select RPAR FromTableAlias?
 		{ $$ = $2; $$.as = $4 || 'default'; }
 	| Json AS? Literal?
-		{ $$ = new yy.Json({value:$1}); $1.as = $3 }
+		{ $$ = new yy.Json({value:$1, as:$3}); }
 	| Table FromTableAlias?
 		{ $$ = $1; if($2) $1.as = $2; }
 	| Table NOT INDEXED
 		{ $$ = $1; }
+	| Table INDEXED BY Literal
+		{ $$ = $1; }
+	| Table FromTableAlias NOT INDEXED
+		{ $$ = $1; $1.as = $2; }
+	| Table FromTableAlias INDEXED BY Literal
+		{ $$ = $1; $1.as = $2; }
 	| ParamValue FromTableAlias?
 		{ $$ = $1; $1.as = $2 || 'default'; }
 	| FuncValue FromTableAlias?
@@ -1117,8 +1090,24 @@ GroupExpressionsList
 		{ $$ = $1; $1.push($3); }
 	;
 
+GroupingSetsList
+	: GroupingSet
+		{ $$ = [$1]; }
+	| GroupingSetsList COMMA GroupingSet
+		{ $$ = $1; $1.push($3); }
+	;
+
+GroupingSet
+	: GroupExpression
+		{ $$ = $1; }
+	| LPAR Expression COMMA ExprList RPAR
+		{ $$ = [$2].concat($4); }
+	| LPAR RPAR
+		{ $$ = []; }
+	;
+
 GroupExpression
-	: GROUPING SET LPAR GroupExpressionsList RPAR
+	: GROUPING SET LPAR GroupingSetsList RPAR
 		{ $$ = new yy.GroupExpression({type:'GROUPING SETS', group: $4}); }
 	| ROLLUP LPAR GroupExpressionsList RPAR
 		{ $$ = new yy.GroupExpression({type:'ROLLUP', group: $3}); }
@@ -1135,99 +1124,23 @@ HavingClause
 		{ $$ = {having:$2}}
 	;
 
-UnionClause
-	: { $$ = undefined; }
-	| UnionOp UnionableSelect
-		{
-			$$ = {};
-			$$[$1.op] = $2;
-			if($1.corresponding) $$.corresponding = true;
-		}
-	;
-
 UnionOp
 	: UNION
-		{ 
-			// Save and reset queries for nested SELECT using stack pattern
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'union'}; 
-		}
+		{ $$ = {op: 'union'}; }
 	| UNION ALL
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'unionall'}; 
-		}
+		{ $$ = {op: 'unionall'}; }
 	| EXCEPT
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'except'}; 
-		}
+		{ $$ = {op: 'except'}; }
 	| INTERSECT
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'intersect'}; 
-		}
+		{ $$ = {op: 'intersect'}; }
 	| UNION CORRESPONDING
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'union', corresponding: true}; 
-		}
+		{ $$ = {op: 'union', corresponding: true}; }
 	| UNION ALL CORRESPONDING
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'unionall', corresponding: true}; 
-		}
+		{ $$ = {op: 'unionall', corresponding: true}; }
 	| EXCEPT CORRESPONDING
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'except', corresponding: true}; 
-		}
+		{ $$ = {op: 'except', corresponding: true}; }
 	| INTERSECT CORRESPONDING
-		{ 
-			if(!yy.queriesStack) yy.queriesStack = [];
-			yy.queriesStack.push(yy.queries || []);
-			yy.queries = [];
-			$$ = {op: 'intersect', corresponding: true}; 
-		}
-	;
-
-UnionableSelect
-	: SelectWithoutOrderOrLimit
-		{
-			// Restore parent queries from stack and assign current queries to nested SELECT
-			if(yy.queriesStack && yy.queriesStack.length > 0) {
-				if(yy.queries && yy.queries.length > 0) {
-					$1.queries = yy.queries;
-				}
-				yy.queries = yy.queriesStack.pop();
-			}
-			$$ = $1;
-		}
-	| ParenthesizedSelect
-		{
-			// Restore parent queries from stack and assign current queries to nested SELECT
-			if(yy.queriesStack && yy.queriesStack.length > 0) {
-				if(yy.queries && yy.queries.length > 0) {
-					$1.queries = yy.queries;
-				}
-				yy.queries = yy.queriesStack.pop();
-			}
-			$$ = $1;
-		}
+		{ $$ = {op: 'intersect', corresponding: true}; }
 	;
 
 OrderClause
@@ -1253,6 +1166,8 @@ NullsOrder
 OrderExpression
 	: Expression
 		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}) }
+	| Expression NullsOrder
+		{ $$ = new yy.Expression({expression: $1, direction:'ASC'}); yy.extend($$, $2) }
 	| Expression DIRECTION
 		{ $$ = new yy.Expression({expression: $1, direction:$2.toUpperCase()}) }
 	| Expression DIRECTION NullsOrder
@@ -1370,8 +1285,9 @@ Expression
 		{ $$ = $1; }
 	| CastClause
 		{ $$ = $1; }
+	/* A bare value in an expression is a column named value (#2670). Right after SELECT it stays the modifier */
 	| VALUE
-		{ $$ = new yy.DomainValueValue(); }
+		{ $$ = new yy.Column({columnid: alasql.options.casesensitive ? $1 : $1.toLowerCase(), valueKeyword: true}); }
 	| Json
 		{ $$ = new yy.Json({value:$1}); }
 	| ArrayValue
@@ -1386,26 +1302,11 @@ Expression
 /*	| AT LPAR Json RPAR
 		{ $$ = new yy.Json({value:$3}); }
 */	| LPAR Select RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			yy.queries.push($2);
-			$2.queriesidx = yy.queries.length;
-			$$ = $2;
-		}
+		{ $$ = yy.addQuery($2, 'SCALAR'); }
 	| LPAR Insert RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			yy.queries.push($2);
-			$2.queriesidx = yy.queries.length;
-			$$ = $2;
-		}
+		{ $$ = yy.addQuery($2); }
 	| LPAR (CreateVertex|CreateEdge) RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			yy.queries.push($2);
-			$2.queriesidx = yy.queries.length;
-			$$ = $2;
-		}
+		{ $$ = yy.addQuery($2); }
 
 	| JavaScript
 		{$$ = $1}
@@ -1490,6 +1391,8 @@ AggrValue
 		 over:$6}); }
 	| GROUP_CONCAT LPAR Expression GroupConcatOrderClause GroupConcatSeparatorClause RPAR
 		{ $$ = new yy.AggrValue({aggregatorid: 'REDUCE', funcid: 'GROUP_CONCAT', expression: $3, order: $4, separator: $5}); }
+	| GROUP_CONCAT LPAR Expression COMMA AnyString RPAR
+		{ $$ = new yy.AggrValue({aggregatorid: 'REDUCE', funcid: 'GROUP_CONCAT', expression: $3, separator: $5.substring(1, $5.length-1)}); }
 	| GROUP_CONCAT LPAR DISTINCT Expression GroupConcatOrderClause GroupConcatSeparatorClause RPAR
 		{ $$ = new yy.AggrValue({aggregatorid: 'REDUCE', funcid: 'GROUP_CONCAT', expression: $4, distinct: true, order: $5, separator: $6}); }
 	;
@@ -1566,11 +1469,11 @@ FuncValue
 	| CURRENT_DATE LPAR RPAR
 		{ $$ = new yy.FuncValue({ funcid: $1 }) }
 	| DATEADD LPAR DatePart COMMA Expression COMMA Expression RPAR
-		{ $$ = new yy.FuncValue({ funcid: 'DATEADD', args:[$3,$5,$7]}) }
+		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEADD' : 'dateadd', args:[$3,$5,$7]}) }
 	| DATEDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
-		{ $$ = new yy.FuncValue({ funcid: 'DATEDIFF', args:[$3,$5,$7]}) }
+		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEDIFF' : 'datediff', args:[$3,$5,$7]}) }
 	| TIMESTAMPDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
-		{ $$ = new yy.FuncValue({ funcid: 'TIMESTAMPDIFF', args:[$3,$5,$7]}) }
+		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'TIMESTAMPDIFF' : 'timestampdiff', args:[$3,$5,$7]}) }
 	| INTERVAL Expression Literal
 		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:($3).toLowerCase()})]}); }
 	;
@@ -1632,11 +1535,7 @@ VarValue
 
 ExistsValue
 	: EXISTS LPAR Select RPAR
-		{
-			if(!yy.exists) yy.exists = [];
-			$$ = new yy.ExistsValue({value:$3, existsidx:yy.exists.length});
-			yy.exists.push($3);
-		}
+		{ $$ = new yy.ExistsValue({value: yy.addQuery($3, 'EXISTS')}); }
 	;
 
 ArrayValue
@@ -1772,19 +1671,7 @@ Op
 		{ $$ = new yy.Op({left:$1, op:'!===' , right:$3}); }
 
 	| Expression CondOp AllSome LPAR Select RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			// Collect any nested queries that belong to this SELECT
-			var nestedQueries = yy.queries.slice();
-			yy.queries = [];
-			// Assign nested queries to the SELECT
-			if(nestedQueries.length > 0) {
-				$5.queries = nestedQueries;
-			}
-			// Now add this SELECT to parent queries
-			yy.queries.push($5);
-			$$ = new yy.Op({left:$1, op:$2 , allsome:$3, right:$5, queriesidx: yy.queries.length - 1});
-		}
+		{ $$ = new yy.Op({left:$1, op:$2 , allsome:$3, right: yy.addQuery($5, 'ALL')}); }
 
 	| Expression CondOp AllSome LPAR ExprList RPAR
 		{
@@ -1797,23 +1684,23 @@ Op
 
 				if($1.left.op == 'AND') {
 					$$ = new yy.Op({left:$1.left.left,op:'AND',right:
-						new yy.Op({left:$1.left.right, op:'BETWEEN',
-							right1:$1.right, right2:$3})
+						yy.notOutside(new yy.Op({left:$1.left.right, op:'BETWEEN',
+							right1:$1.right, right2:$3}))
 					});
 				} else {
-					$$ = new yy.Op({left:$1.left, op:'BETWEEN',
-						right1:$1.right, right2:$3});
+					$$ = yy.notOutside(new yy.Op({left:$1.left, op:'BETWEEN',
+						right1:$1.right, right2:$3}));
 				}
 
 			} else if($1.op == 'NOT BETWEEN1') {
 				if($1.left.op == 'AND') {
 					$$ = new yy.Op({left:$1.left.left,op:'AND',right:
-						new yy.Op({left:$1.left.right, op:'NOT BETWEEN',
-							right1:$1.right, right2:$3})
+						yy.notOutside(new yy.Op({left:$1.left.right, op:'NOT BETWEEN',
+							right1:$1.right, right2:$3}))
 					});
 				} else {
-					$$ = new yy.Op({left:$1.left, op:'NOT BETWEEN',
-						right1:$1.right, right2:$3});
+					$$ = yy.notOutside(new yy.Op({left:$1.left, op:'NOT BETWEEN',
+						right1:$1.right, right2:$3}));
 				}
 			} else {
 				$$ = new yy.Op({left:$1, op:'AND', right:$3});
@@ -1837,58 +1724,34 @@ Op
 		{ $$ = new yy.UniOp({right: $2}); }
 
 	| Expression IN LPAR Select RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			// Collect any nested queries that belong to this SELECT
-			var nestedQueries = yy.queries.slice();
-			yy.queries = [];
-			// Assign nested queries to the SELECT
-			if(nestedQueries.length > 0) {
-				$4.queries = nestedQueries;
-			}
-			// Now add this SELECT to parent queries
-			yy.queries.push($4);
-			$$ = new yy.Op({left: $1, op:'IN', right:$4, queriesidx: yy.queries.length - 1});
-		}
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right: yy.addQuery($4, 'IN')})); }
 
 	| Expression NOT IN LPAR Select RPAR
-		{
-			if(!yy.queries) yy.queries = [];
-			// Collect any nested queries that belong to this SELECT
-			var nestedQueries = yy.queries.slice();
-			yy.queries = [];
-			// Assign nested queries to the SELECT
-			if(nestedQueries.length > 0) {
-				$5.queries = nestedQueries;
-			}
-			// Now add this SELECT to parent queries
-			yy.queries.push($5);
-			$$ = new yy.Op({left: $1, op:'NOT IN', right:$5, queriesidx: yy.queries.length - 1});
-		}
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right: yy.addQuery($5, 'IN')})); }
 
 	| Expression IN LPAR ExprList RPAR
-		{ $$ = new yy.Op({left: $1, op:'IN', right:$4}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right:$4})); }
 
 	| Expression NOT IN LPAR ExprList RPAR
-		{ $$ = new yy.Op({left: $1, op:'NOT IN', right:$5}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right:$5})); }
 
 	| Expression IN LPAR RPAR
-		{ $$ = new yy.Op({left: $1, op:'IN', right:[]}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right:[]})); }
 
 	| Expression NOT IN LPAR RPAR
-		{ $$ = new yy.Op({left: $1, op:'NOT IN', right:[]}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right:[]})); }
 
 	| Expression IN ColFunc
-		{ $$ = new yy.Op({left: $1, op:'IN', right:$3}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right:$3})); }
 
 	| Expression NOT IN ColFunc
-		{ $$ = new yy.Op({left: $1, op:'NOT IN', right:$4}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right:$4})); }
 
 	| Expression IN VarValue
-		{ $$ = new yy.Op({left: $1, op:'IN', right:$3}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'IN', right:$3})); }
 
 	| Expression NOT IN VarValue
-		{ $$ = new yy.Op({left: $1, op:'NOT IN', right:$4}); }
+		{ $$ = yy.notOutside(new yy.Op({left: $1, op:'NOT IN', right:$4})); }
 
 	/*
 		Hack - it impossimle to parse BETWEEN AND and AND expressions with grammar.
@@ -2005,36 +1868,53 @@ Insert
 		{ $$ = new yy.Insert({into:$4, values: $6, ignore:true}); yy.extend($$,$7); }
 	| INSERT IGNORE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$4, values: $5, ignore:true}); yy.extend($$,$6); }
-	| INSERT IGNORE Into TargetTable LPAR ColumnsList RPAR Values ValuesListsList OutputClause
-		{ $$ = new yy.Insert({into:$4, columns: $6, values: $9, ignore:true}); yy.extend($$,$10); }
-	| INSERT IGNORE Into TargetTable LPAR ColumnsList RPAR ValuesListsList OutputClause
-		{ $$ = new yy.Insert({into:$4, columns: $6, values: $8, ignore:true}); yy.extend($$,$9); }
+	| INSERT IGNORE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), values: $7, ignore:true}); yy.extend($$,$8); }
+	| INSERT IGNORE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), values: $6, ignore:true}); yy.extend($$,$7); }
 	| INSERT IGNORE Into TargetTable Select OutputClause
 		{ $$ = new yy.Insert({into:$4, select: $5, ignore:true}); yy.extend($$,$6); }
-	| INSERT IGNORE Into TargetTable LPAR ColumnsList RPAR Select OutputClause
-		{ $$ = new yy.Insert({into:$4, columns: $6, select: $8, ignore:true}); yy.extend($$,$9); }
+	| INSERT IGNORE Into TargetTable ValuesListsList Select OutputClause
+		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), select: $6, ignore:true}); yy.extend($$,$7); }
 	| INSERT OR REPLACE Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$5, values: $7, orreplace:true}); yy.extend($$,$8); }
 	| INSERT OR REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$5, values: $6, orreplace:true}); yy.extend($$,$7); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $8, orreplace:true}); yy.extend($$,$9); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $7, orreplace:true}); yy.extend($$,$8); }
 	| REPLACE Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $5, orreplace:true}); yy.extend($$,$6); }
 	| REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $4, orreplace:true}); yy.extend($$,$5); }
+	| REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $6, orreplace:true}); yy.extend($$,$7); }
+	| REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $5, orreplace:true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable DEFAULT Values OutputClause
 		{ $$ = new yy.Insert({into:$3, "default": true}); yy.extend($$,$6); }
-	| INSERT Into TargetTable LPAR ColumnsList RPAR Values ValuesListsList OutputClause
-		{ $$ = new yy.Insert({into:$3, columns: $5, values: $8}); yy.extend($$,$9); }
-	| INSERT Into TargetTable LPAR ColumnsList RPAR ValuesListsList OutputClause
-		{ $$ = new yy.Insert({into:$3, columns: $5, values: $7}); yy.extend($$,$8); }
+	| INSERT Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $6}); yy.extend($$,$7); }
+	| INSERT Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable Select OutputClause
 		{ $$ = new yy.Insert({into:$3, select: $4}); yy.extend($$,$5); }
 	| INSERT OR REPLACE Into TargetTable Select OutputClause
 		{ $$ = new yy.Insert({into:$5, select: $6, orreplace:true}); yy.extend($$,$7); }
-	| INSERT Into TargetTable LPAR ColumnsList RPAR Select OutputClause
-		{ $$ = new yy.Insert({into:$3, columns: $5, select: $7}); yy.extend($$,$8); }
+	| INSERT Into TargetTable ValuesListsList Select OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable SET SetColumnsList OutputClause
-		{ $$ = new yy.Insert({into:$3, setcolumns: $5}); yy.extend($$,$6); }
+		{
+			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
+			$$ = new yy.Insert({
+				into: $3,
+				setcolumns: $5,
+				columns: $5.map(function (setcol) { return setcol.column; }),
+				values: [$5.map(function (setcol) { return setcol.expression; })]
+			});
+			yy.extend($$,$6);
+		}
 	;
 
 Values
@@ -2546,17 +2426,17 @@ DropDatabase
 
 CreateIndex
 	:
-	 CREATE INDEX Name ON TableName LPAR OrderExpressionsList RPAR
-		{ $$ = new yy.CreateIndex({indexid:$3, table:$5, columns:$7})}
+	 CREATE INDEX IfNotExists Name ON TableName LPAR OrderExpressionsList RPAR
+		{ $$ = new yy.CreateIndex({indexid:$4, table:$6, columns:$8}); yy.extend($$, $3); }
 	|
 
-	CREATE UNIQUE INDEX Name ON TableName LPAR OrderExpressionsList RPAR
-		{ $$ = new yy.CreateIndex({indexid:$4, table:$6, columns:$8, unique:true})}
+	CREATE UNIQUE INDEX IfNotExists Name ON TableName LPAR OrderExpressionsList RPAR
+		{ $$ = new yy.CreateIndex({indexid:$5, table:$7, columns:$9, unique:true}); yy.extend($$, $4); }
 	;
 
 DropIndex
-	: DROP INDEX Name
-		{ $$ = new yy.DropIndex({indexid:$3});}
+	: DROP INDEX IfExists Name
+		{ $$ = new yy.DropIndex({indexid:$4}); yy.extend($$, $3); }
 	;
 
 /* SHOW COMMAND */
@@ -2872,28 +2752,24 @@ Restore
 	;
 */
 
+// IF and WHILE keep the list that the subqueries of their condition go onto. The statement
+// in them can take that list over, or be a BEGIN ... END whose statements share it (#2666)
 If
-	:
-/*	IF Expression AStatement
-		{ $$ = new yy.If({expression:$2,thenstat:$3});
-			if($3.exists) $$.exists = $3.exists;
-			if($3.queries) $$.queries = $3.queries;
-		}
-	|
-
-*/
-	IF Expression AStatement ElseStatement
+	: IfStart Expression AStatement ElseStatement
 		{ $$ = new yy.If({expression:$2,thenstat:$3, elsestat:$4});
-			if($3.exists) $$.exists = $3.exists;
-			if($3.queries) $$.queries = $3.queries;
+			yy.keepQueries($$, $1);
 		}
 
-	| IF Expression AStatement
+	| IfStart Expression AStatement
 		{
 			$$ = new yy.If({expression:$2,thenstat:$3});
-			if($3.exists) $$.exists = $3.exists;
-			if($3.queries) $$.queries = $3.queries;
+			yy.keepQueries($$, $1);
 		}
+	;
+
+IfStart
+	: IF
+		{ $$ = yy.markQueries(); }
 	;
 
 ElseStatement
@@ -2902,11 +2778,15 @@ ElseStatement
 	;
 
 While
-	: WHILE Expression AStatement
+	: WhileStart Expression AStatement
 		{ $$ = new yy.While({expression:$2,loopstat:$3});
-			if($3.exists) $$.exists = $3.exists;
-			if($3.queries) $$.queries = $3.queries;
+			yy.keepQueries($$, $1);
 		}
+	;
+
+WhileStart
+	: WHILE
+		{ $$ = yy.markQueries(); }
 	;
 
 Continue
@@ -3305,21 +3185,22 @@ Call
 	;
 
 CreateTrigger
-	: CREATE TRIGGER Literal BeforeAfter InsertDeleteUpdate ON Table AS? AStatement
+	: CREATE TRIGGER IfNotExists Literal BeforeAfter InsertDeleteUpdate ON Table AS? AStatement
 		{
-			$$ = new yy.CreateTrigger({trigger:$3, when:$4, action:$5, table:$7, statement:$9});
-			if($9.exists) $$.exists = $9.exists;
-			if($9.queries) $$.queries = $9.queries;
+			$$ = new yy.CreateTrigger({trigger:$4, when:$5, action:$6, table:$8, statement:$10});
+			yy.extend($$, $3);
+			yy.takeQueries($$, [$10]);
 		}
-	| CREATE TRIGGER Literal BeforeAfter InsertDeleteUpdate ON Table Literal
+	| CREATE TRIGGER IfNotExists Literal BeforeAfter InsertDeleteUpdate ON Table Literal
 		{
-			$$ = new yy.CreateTrigger({trigger:$3, when:$4, action:$5, table:$7, funcid:$8});
+			$$ = new yy.CreateTrigger({trigger:$4, when:$5, action:$6, table:$8, funcid:$9});
+			yy.extend($$, $3);
 		}
-	| CREATE TRIGGER Literal ON Table BeforeAfter InsertDeleteUpdate AS? AStatement
+	| CREATE TRIGGER IfNotExists Literal ON Table BeforeAfter InsertDeleteUpdate AS? AStatement
 		{
-			$$ = new yy.CreateTrigger({trigger:$3, when:$5, action:$6, table:$4, statement:$9});
-			if($9.exists) $$.exists = $9.exists;
-			if($9.queries) $$.queries = $9.queries;
+			$$ = new yy.CreateTrigger({trigger:$4, when:$6, action:$7, table:$5, statement:$10});
+			yy.extend($$, $3);
+			yy.takeQueries($$, [$10]);
 		}
 	;
 
@@ -3343,593 +3224,123 @@ InsertDeleteUpdate
 	;
 
 DropTrigger
-	: DROP TRIGGER Literal
-		{ $$ = new yy.DropTrigger({trigger:$3}); }
+	: DROP TRIGGER IfExists Literal
+		{ $$ = new yy.DropTrigger({trigger:$4}); yy.extend($$, $3); }
 	;
 
 Reindex
 	: REINDEX Name
 		{ $$ = new yy.Reindex({indexid:$2});}
 	;
-
-NonReserved
-	: A
-	|ABSENT
-	|ABSOLUTE
-	|ACCORDING
-	|ACTION
-	|ADA
-	|ADD
-	|ADMIN
-	|AFTER
-	|ALWAYS
-	|ASC
-	|ASSERTION
-	|ASSIGNMENT
-	|ATTRIBUTE
-	|ATTRIBUTES
-	|BASE64
-	|BEFORE
-	|BERNOULLI
-	|BLOCKED
-	|BOM
-	|BREADTH
-	|C
-	|CALL
-	|CASCADE
-	|CATALOG
-	|CATALOG_NAME
-	|CHAIN
-	|CHARACTERISTICS
-	|CHARACTERS
-	|CHARACTER_SET_CATALOG
-	|CHARACTER_SET_NAME
-	|CHARACTER_SET_SCHEMA
-	|CLASS_ORIGIN
-	|CLOSE
-	|COBOL
-	|COLLATION
-	|COLLATION_CATALOG
-	|COLLATION_NAME
-	|COLLATION_SCHEMA
-	|COLUMNS
-	|COLUMN_NAME
-	|COMMAND_FUNCTION
-	|COMMAND_FUNCTION_CODE
-	|COMMITTED
-	|CONDITION_NUMBER
-	|CONNECTION
-	|CONNECTION_NAME
-	|CONSTRAINTS
-	|CONSTRAINT_CATALOG
-	|CONSTRAINT_NAME
-	|CONSTRAINT_SCHEMA
-	|CONSTRUCTOR
-	|CONTENT
-	|CONTINUE
-	|CONTROL
-	|CURSOR_NAME
-	|DATA
-	|DATETIME_INTERVAL_CODE
-	|DATETIME_INTERVAL_PRECISION
-	|DB
-	|DEFAULT
-	|DEFAULTS
-	|DEFERRABLE
-	|DEFERRED
-	|DEFINED
-	|DEFINER
-	|DEGREE
-	|DELETED
-	|DEPTH
-	|DERIVED
-	|DESC
-	|DESCRIPTOR
-	|DIAGNOSTICS
-	|DISPATCH
-	|DOCUMENT
-	|DOMAIN
-	|DYNAMIC_FUNCTION
-	|DYNAMIC_FUNCTION_CODE
-	|EMPTY
-	|ENCODING
-	|ENFORCED
-	|EXCLUDE
-	|EXCLUDING
-	|EXPRESSION
-	|FILE
-	|FINAL
-	|FIRST
-	|FLAG
-	|FOLLOWING
-	|FORTRAN
-	|FOUND
-	|FS
-	|G
-	|GENERAL
-	|GENERATED
-	|GO
-	|GOTO
-	|GRANTED
-	|HEX
-	|HIERARCHY
-	|ID
-	|IGNORE
-	|IMMEDIATE
-	|IMMEDIATELY
-	|IMPLEMENTATION
-	|INCLUDING
-	|INCREMENT
-	|INDENT
-	|INITIALLY
-	|INPUT
-	|INSERTED
-	|INSTANCE
-	|INSTANTIABLE
-	|INSTEAD
-	|INTEGRITY
-	|INVOKER
-	|ISOLATION
-	|K
-	|KEY
-	|KEY_MEMBER
-	|KEY_TYPE
-	|LAST
-	|LEFT
-	|LENGTH
-	|LEVEL
-	|LIBRARY
-	|LIMIT
-	|LINK
-	|LOCATION
-	|LOCATOR
-	|M
-	|MAP
-	|MAPPING
-	|MATCHED
-	|MAXVALUE
-	|MESSAGE_LENGTH
-	|MESSAGE_OCTET_LENGTH
-	|MESSAGE_TEXT
-	|MINVALUE
-	|MORE
-	|MUMPS
-	|NAME
-	|NAMES
-	|NAMESPACE
-	|NESTING
-	|NEXT
-	|NFC
-	|NFD
-	|NFKC
-	|NFKD
-	|NIL
-	|NORMALIZED
-	|NULLABLE
-	|NULLS
-	|NUMBER
-	|OBJECT
-	|OCTETS
-	|OFF
-	|OPEN
-	|OPTION
-	|OPTIONS
-	|ORDER
-	|ORDERING
-	|ORDINALITY
-	|OTHERS
-	|OUTPUT
-	|OVERRIDING
-	|P
-	|PAD
-	|PARAMETER_MODE
-	|PARAMETER_NAME
-	|PARAMETER_ORDINAL_POSITION
-	|PARAMETER_SPECIFIC_CATALOG
-	|PARAMETER_SPECIFIC_NAME
-	|PARAMETER_SPECIFIC_SCHEMA
-	|PARTIAL
-	|PASCAL
-	|PASSING
-	|PASSTHROUGH
-	|PATH
-	|PERMISSION
-	|PLACING
-	|PLAN
-	|PLI
-	|PRECEDING
-	|PRESERVE
-	|PRIOR
-	|PRIVILEGES
-	|PUBLIC
-	|READ
-	|RECOVERY
-	|RELATIVE
-	|REPEATABLE
-	|REQUIRING
-	|RESPECT
-	|RESTART
-	|RESTORE
-	|RESTRICT
-	|RETURNED_CARDINALITY
-	|RETURNED_LENGTH
-	|RETURNED_OCTET_LENGTH
-	|RETURNED_SQLSTATE
-	|RETURNING
-	|RIGHT
-	|ROLE
-	|ROUTINE
-	|ROUTINE_CATALOG
-	|ROUTINE_NAME
-	|ROUTINE_SCHEMA
-	|ROW_COUNT
-	|SCALE
-	|SCHEMA
-	|SCHEMA_NAME
-	|SCOPE_CATALOG
-	|SCOPE_NAME
-	|SCOPE_SCHEMA
-	|SECTION
-	|SECURITY
-	|SELECTIVE
-	|SELF
-	|SEPARATOR
-	|SEQUENCE
-	|SERIALIZABLE
-	|SERVER
-	|SERVER_NAME
-	|SESSION
-	|SETS
-	|SHOW
-	|SIMPLE
-	|SIZE
-	|SOURCE
-	|SPACE
-	|SPECIFIC_NAME
-	|STANDALONE
-	|STATE
-	|STATEMENT
-	|STRIP
-	|STRUCTURE
-	|STYLE
-	|SUBCLASS_ORIGIN
-	|T
-	|TABLE_NAME
-	|TARGET
-	|TEMP
-	|TEMPORARY
-	|TIES
-	|TOKEN
-	|TOP_LEVEL_COUNT
-	|TRANSACTION
-	|TRANSACTIONS_COMMITTED
-	|TRANSACTIONS_ROLLED_BACK
-	|TRANSACTION_ACTIVE
-	|TRANSFORM
-	|TRANSFORMS
-	|TRIGGER_CATALOG
-	|TRIGGER_NAME
-	|TRIGGER_SCHEMA
-	|TYPE
-	|UNBOUNDED
-	|UNCOMMITTED
-	|UNDER
-	|UNLINK
-	|UNNAMED
-	|UNTYPED
-	|URI
-	|USAGE
-	|USER_DEFINED_TYPE_CATALOG
-	|USER_DEFINED_TYPE_CODE
-	|USER_DEFINED_TYPE_NAME
-	|USER_DEFINED_TYPE_SCHEMA
-	|VALID
-	|VALUE
-	|VALUES
-	|VERSION
-	|VIEW
-	|WHITESPACE
-	|WORK
-	|WRAPPER
-	|WRITE
-	|XMLDECLARATION
-	|XMLSCHEMA
-	|YES
-	|ZONE
-	;
 %%
 
-// from https://www.postgresql.org/docs/current/static/sql-keywords-appendix.html
-// JSON.stringify([].slice.call(document.querySelectorAll('tr')).filter(x => x.children.length == 5 && x.children[2].innerText == 'reserved').map(x => x.children[0].innerText))
+// A keyword is a name where the grammar has no other use for it, so a new keyword does not take the
+// name of a column away (#3375). When a token is an error, the parse loop asks keywordAsName. The
+// call is put into the loop by build.js, as the loop comes from jison.
 
-var nonReserved = ["A"
-	,"ABSENT"
-	,"ABSOLUTE"
-	,"ACCORDING"
-	,"ACTION"
-	,"ADA"
-	,"ADD"
-	,"ADMIN"
-	,"AFTER"
-	,"ALWAYS"
-	,"ASC"
-	,"ASSERTION"
-	,"ASSIGNMENT"
-	,"ATTRIBUTE"
-	,"ATTRIBUTES"
-	,"BASE64"
-	,"BEFORE"
-	,"BERNOULLI"
-	,"BLOCKED"
-	,"BOM"
-	,"BREADTH"
-	,"C"
-	,"CALL"
-	,"CASCADE"
-	,"CATALOG"
-	,"CATALOG_NAME"
-	,"CHAIN"
-	,"CHARACTERISTICS"
-	,"CHARACTERS"
-	,"CHARACTER_SET_CATALOG"
-	,"CHARACTER_SET_NAME"
-	,"CHARACTER_SET_SCHEMA"
-	,"CLASS_ORIGIN"
-	,"CLOSE"
-	,"COBOL"
-	,"COLLATION"
-	,"COLLATION_CATALOG"
-	,"COLLATION_NAME"
-	,"COLLATION_SCHEMA"
-	,"COLUMNS"
-	,"COLUMN_NAME"
-	,"COMMAND_FUNCTION"
-	,"COMMAND_FUNCTION_CODE"
-	,"COMMITTED"
-	,"CONDITION_NUMBER"
-	,"CONNECTION"
-	,"CONNECTION_NAME"
-	,"CONSTRAINTS"
-	,"CONSTRAINT_CATALOG"
-	,"CONSTRAINT_NAME"
-	,"CONSTRAINT_SCHEMA"
-	,"CONSTRUCTOR"
-	,"CONTENT"
-	,"CONTINUE"
-	,"CONTROL"
-	,"CURSOR_NAME"
-	,"DATA"
-	,"DATETIME_INTERVAL_CODE"
-	,"DATETIME_INTERVAL_PRECISION"
-	,"DB"
-	,"DEFAULT"
-	,"DEFAULTS"
-	,"DEFERRABLE"
-	,"DEFERRED"
-	,"DEFINED"
-	,"DEFINER"
-	,"DEGREE"
-	,"DELETED"
-	,"DEPTH"
-	,"DERIVED"
-	,"DESC"
-	,"DESCRIPTOR"
-	,"DIAGNOSTICS"
-	,"DISPATCH"
-	,"DOCUMENT"
-	,"DOMAIN"
-	,"DYNAMIC_FUNCTION"
-	,"DYNAMIC_FUNCTION_CODE"
-	,"EMPTY"
-	,"ENCODING"
-	,"ENFORCED"
-	,"EXCLUDE"
-	,"EXCLUDING"
-	,"EXPRESSION"
-	,"FILE"
-	,"FINAL"
-	,"FIRST"
-	,"FLAG"
-	,"FOLLOWING"
-	,"FORTRAN"
-	,"FOUND"
-	,"FS"
-	,"G"
-	,"GENERAL"
-	,"GENERATED"
-	,"GO"
-	,"GOTO"
-	,"GRANTED"
-	,"HEX"
-	,"HIERARCHY"
-	,"ID"
-	,"IGNORE"
-	,"IMMEDIATE"
-	,"IMMEDIATELY"
-	,"IMPLEMENTATION"
-	,"INCLUDING"
-	,"INCREMENT"
-	,"INDENT"
-	,"INITIALLY"
-	,"INPUT"
-	,"INSERTED"
-	,"INSTANCE"
-	,"INSTANTIABLE"
-	,"INSTEAD"
-	,"INTEGRITY"
-	,"INVOKER"
-	,"ISOLATION"
-	,"K"
-	,"KEY"
-	,"KEY_MEMBER"
-	,"KEY_TYPE"
-	,"LAST"
-	,"LEFT"
-	,"LENGTH"
-	,"LEVEL"
-	,"LIBRARY"
-	,"LIMIT"
-	,"LINK"
-	,"LOCATION"
-	,"LOCATOR"
-	,"M"
-	,"MAP"
-	,"MAPPING"
-	,"MATCHED"
-	,"MAXVALUE"
-	,"MESSAGE_LENGTH"
-	,"MESSAGE_OCTET_LENGTH"
-	,"MESSAGE_TEXT"
-	,"MINVALUE"
-	,"MORE"
-	,"MUMPS"
-	,"NAME"
-	,"NAMES"
-	,"NAMESPACE"
-	,"NESTING"
-	,"NEXT"
-	,"NFC"
-	,"NFD"
-	,"NFKC"
-	,"NFKD"
-	,"NIL"
-	,"NORMALIZED"
-	,"NULLABLE"
-	,"NULLS"
-	,"NUMBER"
-	,"OBJECT"
-	,"OCTETS"
-	,"OFF"
-	,"OPEN"
-	,"OPTION"
-	,"OPTIONS"
-	,"ORDER"
-	,"ORDERING"
-	,"ORDINALITY"
-	,"OTHERS"
-	,"OUTPUT"
-	,"OVERRIDING"
-	,"P"
-	,"PAD"
-	,"PARAMETER_MODE"
-	,"PARAMETER_NAME"
-	,"PARAMETER_ORDINAL_POSITION"
-	,"PARAMETER_SPECIFIC_CATALOG"
-	,"PARAMETER_SPECIFIC_NAME"
-	,"PARAMETER_SPECIFIC_SCHEMA"
-	,"PARTIAL"
-	,"PASCAL"
-	,"PASSING"
-	,"PASSTHROUGH"
-	,"PATH"
-	,"PERMISSION"
-	,"PLACING"
-	,"PLAN"
-	,"PLI"
-	,"PRECEDING"
-	,"PRESERVE"
-	,"PRIOR"
-	,"PRIVILEGES"
-	,"PUBLIC"
-	,"READ"
-	,"RECOVERY"
-	,"RELATIVE"
-	,"REPEATABLE"
-	,"REQUIRING"
-	,"RESPECT"
-	,"RESTART"
-	,"RESTORE"
-	,"RESTRICT"
-	,"RETURNED_CARDINALITY"
-	,"RETURNED_LENGTH"
-	,"RETURNED_OCTET_LENGTH"
-	,"RETURNED_SQLSTATE"
-	,"RETURNING"
-	,"RIGHT"
-	,"ROLE"
-	,"ROUTINE"
-	,"ROUTINE_CATALOG"
-	,"ROUTINE_NAME"
-	,"ROUTINE_SCHEMA"
-	,"ROW_COUNT"
-	,"SCALE"
-	,"SCHEMA"
-	,"SCHEMA_NAME"
-	,"SCOPE_CATALOG"
-	,"SCOPE_NAME"
-	,"SCOPE_SCHEMA"
-	,"SECTION"
-	,"SECURITY"
-	,"SELECTIVE"
-	,"SELF"
-	,"SEPARATOR"
-	,"SEQUENCE"
-	,"SERIALIZABLE"
-	,"SERVER"
-	,"SERVER_NAME"
-	,"SESSION"
-	,"SETS"
-	,"SHOW"
-	,"SIMPLE"
-	,"SIZE"
-	,"SOURCE"
-	,"SPACE"
-	,"SPECIFIC_NAME"
-	,"STANDALONE"
-	,"STATE"
-	,"STATEMENT"
-	,"STRIP"
-	,"STRUCTURE"
-	,"STYLE"
-	,"SUBCLASS_ORIGIN"
-	,"T"
-	,"TABLE_NAME"
-	,"TARGET"
-	,"TEMP"
-	,"TEMPORARY"
-	,"TIES"
-	,"TOKEN"
-	,"TOP_LEVEL_COUNT"
-	,"TRANSACTION"
-	,"TRANSACTIONS_COMMITTED"
-	,"TRANSACTIONS_ROLLED_BACK"
-	,"TRANSACTION_ACTIVE"
-	,"TRANSFORM"
-	,"TRANSFORMS"
-	,"TRIGGER_CATALOG"
-	,"TRIGGER_NAME"
-	,"TRIGGER_SCHEMA"
-	,"TYPE"
-	,"UNBOUNDED"
-	,"UNCOMMITTED"
-	,"UNDER"
-	,"UNLINK"
-	,"UNNAMED"
-	,"UNTYPED"
-	,"URI"
-	,"USAGE"
-	,"USER_DEFINED_TYPE_CATALOG"
-	,"USER_DEFINED_TYPE_CODE"
-	,"USER_DEFINED_TYPE_NAME"
-	,"USER_DEFINED_TYPE_SCHEMA"
-	,"VALID"
-	,"VALUE"
-	,"VALUES"
-	,"VERSION"
-	,"VIEW"
-	,"WHITESPACE"
-	,"WORK"
-	,"WRAPPER"
-	,"WRITE"
-	,"XMLDECLARATION"
-	,"XMLSCHEMA"
-	,"YES"
-	,"ZONE"
-]
+// A name can stand where the table has an action for BRALITERAL. A LITERAL can stand in more places,
+// as the type of a column, and a keyword is not a name there. CREATE TABLE t (a UNIQUE) is an error.
+var LITERAL = parser.symbols_.LITERAL;
+var BRALITERAL = parser.symbols_.BRALITERAL;
+var SHIFT = 1; // the first part of an action in the parser table that takes the token
 
-parser.parseError = function(str, hash) {
-	if (hash.expected && hash.expected.indexOf("'LITERAL'") > -1 && /[a-zA-Z_][a-zA-Z_0-9]*/.test(hash.token) && nonReserved.indexOf(hash.token) > -1) {
-		return
-	}
-	throw new SyntaxError(str)
+// The token of a 4.x name. It is in no row of the table, so each state asks keywordAsName
+var NAME4X = 'NAME4X';
+var NO_RECOVERY = 'Parsing halted while starting to recover from another error.';
+
+// The parser knows a token by its number, or by its name when the grammar does not use it
+function symbolOf(token) {
+	return parser.symbols_[token] || token;
 }
+
+function words(list) {
+	var set = {};
+	list.split(' ').forEach(function (word) {
+		set[symbolOf(word)] = true;
+	});
+	return set;
+}
+
+// Never a name without brackets, so that a mistake as FROM WHERE a = 1 is still an error. DIRECTION is
+// ASC and DESC, which are part of #2628.
+var reserved = words(
+	'ALL ALTER AND ANTI AS BETWEEN CASE CREATE CROSS DELETE DIRECTION DISTINCT DROP ELSE ' +
+	'ESCAPE EXCEPT EXISTS FALSE FROM FULL GROUP HAVING IN INNER INSERT INTERSECT INTO IS JOIN ' +
+	'NATURAL NOT NULL ON OR OUTER SELECT SEMI SET TABLE THEN TRUE UNION UPDATE USING WHEN ' +
+	'WHERE WITH'
+);
+
+// The keywords that were names before #3375. They differ from the others in two ways, and 4.x keeps
+// both. The name is in lower case, and a mistake after such a name is not always an error.
+var names4x = words(
+	'ABSOLUTE ACTION ADD AFTER BEFORE CALL CASCADE CLOSE CONTENT CONTINUE DEFAULT DELETED ' +
+	'FIRST GO IGNORE INSERTED INSTEAD KEY LAST LEFT LIMIT MATCHED NEXT NULLS NUMBER OFF OPEN ' +
+	'OPTION ORDER OUTPUT PATH PLAN PRIOR READ RELATIVE RESTORE RESTRICT RIGHT SEPARATOR SHOW ' +
+	'SOURCE TARGET TEMP TRANSACTION VALUE VALUES VIEW'
+);
+// These four opened no error recovery
+var plainNames4x = words('CLOSE KEY OPEN SEPARATOR');
+
+/*
+	Called when the grammar has no use for a token. When the token can be a name, the result is the
+	token to go on with, its action and the new value of `recovering`. It is undefined for an error.
+
+	`recovering` counts down from 3 with each token after a 4.x name. An error before it is 0 does
+	what the error recovery did, if there is a 4.x name to go on with. The parser goes back to the
+	last place for a name, and skips the tokens up to that name.
+	SELECT action, FROM action is read as SELECT action, action.
+*/
+function keywordAsName(stack, popStack, symbol, lexer, recovering) {
+	var row = parser.table[stack[stack.length - 1]];
+
+	if (plainNames4x[symbol] && row[BRALITERAL]) {
+		lexer.yytext = lexer.yytext.toLowerCase();
+		return {symbol: symbol, action: nameAction(row), recovering: recovering};
+	}
+
+	if (symbol === NAME4X) {
+		// The parser finished what is before the name, and now no name can stand here
+		if (!row[BRALITERAL]) lexer.token4x = symbolOf(lexer.lex());
+	} else if (names4x[symbol] ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
+		lexer.token4x = symbol;
+	} else if (row[BRALITERAL] && !reserved[symbol] && /^[a-z_]+$/i.test(lexer.yytext)) {
+		return {symbol: symbol, action: nameAction(row), recovering: recovering};
+	} else if (recovering) {
+		throw new Error(NO_RECOVERY);
+	} else {
+		return undefined;
+	}
+
+	while (!row[BRALITERAL]) {
+		popStack(1);
+		row = parser.table[stack[stack.length - 1]];
+	}
+	var action = nameAction(row);
+	if (action[0] === SHIFT) {
+		while (!names4x[lexer.token4x]) {
+			if (lexer.token4x === lexer.EOF) throw new Error(NO_RECOVERY);
+			lexer.token4x = symbolOf(lexer.lex());
+		}
+		lexer.yytext = lexer.yytext.toLowerCase();
+	}
+	return {symbol: NAME4X, action: action, recovering: 3};
+}
+
+function has4xNameAhead(lexer) {
+	var ahead = Object.assign(Object.create(Object.getPrototypeOf(lexer)), lexer);
+	var token;
+	do {
+		token = symbolOf(ahead.lex());
+	} while (!names4x[token] && token !== ahead.EOF);
+	return token !== ahead.EOF;
+}
+
+// Two places go on with one of LITERAL and BRALITERAL, as in AS a b and INT [a]. A keyword ends
+// what is there, so it takes the action of the other one.
+function nameAction(row) {
+	return row[BRALITERAL][0] === SHIFT ? row[LITERAL] : row[BRALITERAL];
+}
+
+parser.parseError = function (str) {
+	throw new SyntaxError(str);
+};

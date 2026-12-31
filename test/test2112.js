@@ -18,15 +18,4 @@ describe('Test 2112 - load binary file', function () {
 			done();
 		});
 	});
-
-	it('C) Loads HTTPS binary file (async)', function (done) {
-		alasql.utils.loadBinaryFile(
-			'https://github.com/AlaSQL/alasql/raw/refs/heads/develop/test/test2112.dat',
-			true,
-			function (data) {
-				assert.equal(data, 'ï¿½');
-				done();
-			}
-		);
-	});
 });

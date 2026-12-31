@@ -18,7 +18,7 @@ Options (see the top of `vs-npm.js`):
 - `--base=<path>` and `--target=<path>`: the two builds (defaults: npm latest and `dist/alasql.fs.js`). With `--base` set to develop's build, it checks a PR; with both the same, it shows the noise.
 - `--scale=<x>`: multiplies every loop in `bench.js` (0.5 runs half the queries; every case keeps at least 1 query per round and 3 rounds). `bench.js` reports in `queries` how many queries each case timed. Below 1 the score stays reliable but single cases do not, so dimensions are marked only from 25 percent.
 - `--runs=<n>` (default 3), `--runtime=bun`, `node` or `bun,node`, `--group=<name>`.
-- `--fail-above=<n>`: exit code 1 when the score is above n, for CI. `--json` prints the numbers.
+- `--fail-above=<n>`: exit code 1 when the score is above n, for CI. Also when nothing was measured, or when the tested build has no time for a case that the base has (it did not run, threw or gave a wrong answer). `--json` prints the numbers.
 
 It is not part of CI: on GitHub's shared runners the numbers are too noisy to fail a build on. Run it on a quiet machine.
 
@@ -42,6 +42,20 @@ Notes:
 - Numbers vary by machine and runtime; compare builds on the same machine in the same session. Differences under about 5% are noise.
 - The script is not part of `bun test`; the test glob only matches `test/test[0-9]*` and `test/test-*`.
 - `--group=<name>` runs one group, `--case=<text>` the cases whose name contains the text, and `--list` prints every case with its group.
+
+## Compile time
+
+`bench.js` measures how long queries run. `compile-time.js` measures how long `Select.compile` takes for a parsed statement, which is what a query pays once before it is cached.
+
+```sh
+yarn build-only
+bun test/performance/compile-time.js path/to/base/dist/alasql.fs.js      # the base against ./dist
+bun test/performance/compile-time.js a.fs.js b.fs.js c.fs.js --warmup=2000 --runs=24
+```
+
+It prints the best and the median of the processes, in microseconds per compile, for six queries on Node and Bun, with the change of each build against the first. The builds take turns, one process each. The top of the script describes the queries and the options.
+
+A line moves by a few percent between two runs of the same build on a machine that does other work. Run it on a quiet machine, and read a difference under about 3 percent as none. The numbers in the pull requests of #2723 are from this loop.
 
 ## Groups
 

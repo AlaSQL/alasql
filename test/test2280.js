@@ -124,6 +124,6 @@ describe('Test 2280 - Subquery caching optimization', function () {
 		const compiled = alasql.compile(
 			'SELECT * FROM outer_table WHERE id IN (SELECT outer_id FROM inner_table WHERE outer_table.val > 150)'
 		);
-		assert.strictEqual(compiled.query.queriesfn[0].query.isCorrelated, true);
+		assert.strictEqual(compiled.query.queriesfn[0].correlated, true);
 	});
 });
