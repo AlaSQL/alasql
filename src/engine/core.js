@@ -540,6 +540,10 @@ export default function install(alasql, internal) {
 		return sql + optionKey;
 	}
 
+	// A compiled array write already fixes the SQL text. Its plan depends on the schema and
+	// the same options as the statement cache.
+	internal.arrayWriteKey = () => cacheKey(alasql.schemaVersion);
+
 	/**
  Run SQL statement on specific database
  */
