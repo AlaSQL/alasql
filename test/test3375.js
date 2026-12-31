@@ -75,8 +75,8 @@ describe('Test 3375 - a keyword is a name where the grammar has no other use for
 	});
 
 	it('D) The name keeps its capitals', function () {
-		assert.deepStrictEqual(alasql('SELECT To, Trigger FROM ?', [[{To: 1, Trigger: 2}]]), [
-			{To: 1, Trigger: 2},
+		assert.deepStrictEqual(alasql('SELECT To, Rename FROM ?', [[{To: 1, Rename: 2}]]), [
+			{To: 1, Rename: 2},
 		]);
 	});
 
