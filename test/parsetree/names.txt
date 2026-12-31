@@ -3,174 +3,96 @@
 # column:other   it parses, and the word is read as something else than a name
 # See README.md before you change a line.
 
-aggr               column table alias tablealias create where orderby insert update
-aggregate          column table alias tablealias create where orderby insert update
-aggregator         column table alias tablealias create where orderby insert update
+aggr               column where orderby insert
 all                column table alias tablealias create where orderby insert update
 alter              column table alias tablealias create where orderby insert update
 and                column table alias tablealias create where orderby insert update
 anti               column table alias tablealias create where orderby insert update
-any                column table alias tablealias create where orderby insert update
-apply              column table alias tablealias create where orderby insert update
-array              column table alias tablealias create where orderby insert update
+array              column where orderby insert
 as                 column table alias tablealias create where orderby insert update
 asc                column table alias tablealias create where orderby insert update
-assert             column table alias tablealias create where orderby insert update
-attach             column table alias tablealias create where orderby insert update
-auto_increment     column table alias tablealias create where orderby insert update
-autoincrement      column table alias tablealias create where orderby insert update
-avg                column table alias tablealias create where orderby insert update
-begin              column table alias tablealias create where orderby insert update
+avg                column where orderby insert
 between            column table alias tablealias create where orderby insert update
-break              column table alias tablealias create where orderby insert update
-by                 column table alias tablealias create where orderby insert update
 case               column table alias tablealias create where orderby insert update
-cast               column table alias tablealias create where orderby insert update
-check              column table alias tablealias create where orderby insert update
-class              column table alias tablealias create where orderby insert update
-collate            column table alias tablealias create where orderby insert update
-column             column:other table alias tablealias create where orderby insert update
-columns            column:other table alias tablealias create where orderby insert update
-commit             column table alias tablealias create where orderby insert update
-constraint         column table alias tablealias create where orderby insert update
-convert            column table alias tablealias create where orderby insert update
-corresponding      column table alias tablealias create where orderby insert update
-count              column table alias tablealias create where orderby insert update
+cast               column where orderby insert
+column             column:other
+columns            column:other
+convert            column where orderby insert
+count              column where orderby insert
 create             column table alias tablealias create where orderby insert update
 cross              column table alias tablealias create where orderby insert update
-cube               column table alias tablealias create where orderby insert update
-curdate            column:other table alias tablealias create where:other orderby:other insert update
-current_date       column:other table alias tablealias create where:other orderby:other insert update
-current_timestamp  column:other table alias tablealias create where:other orderby:other insert update
-cursor             column table alias tablealias create where orderby insert update
-database           column table alias tablealias create where orderby insert update
-databases          column table alias tablealias create where orderby insert update
-dateadd            column table alias tablealias create where orderby insert update
-datediff           column table alias tablealias create where orderby insert update
-declare            column table alias tablealias create where orderby insert update
+curdate            column:other table where:other orderby:other insert
+current_date       column:other table where:other orderby:other insert
+current_timestamp  column:other where:other orderby:other insert
+dateadd            column table where orderby insert
+datediff           column table where orderby insert
 delete             column table alias tablealias create where orderby insert update
 desc               column table alias tablealias create where orderby insert update
-detach             column table alias tablealias create where orderby insert update
 distinct           column table alias tablealias create where orderby insert update
 drop               column table alias tablealias create where orderby insert update
-echo               column table alias tablealias create where orderby insert update
-edge               column table alias tablealias create where orderby insert update
 else               column table alias tablealias create where orderby insert update
-end                column table alias tablealias create where orderby insert update
-enum               column table alias tablealias create where orderby insert update
+end                column
 escape             column table alias tablealias create where orderby insert update
 except             column table alias tablealias create where orderby insert update
 exists             column table alias tablealias create where orderby insert update
-explain            column table alias tablealias create where orderby insert update
 false              column:other table alias tablealias create where:other orderby:other insert update
-fetch              column table alias tablealias create where orderby insert update
 first              column where orderby insert
-for                column table alias tablealias create where orderby insert update
-foreign            column table alias tablealias create where orderby insert update
 from               column table alias tablealias create where orderby insert update
 full               column table alias tablealias create where orderby insert update
-function           column table alias tablealias create where orderby insert update
-glob               column table alias tablealias create where orderby insert update
 go                 column
-graph              column table alias tablealias create where orderby insert update
 group              column table alias tablealias create where orderby insert update
-group_concat       column table alias tablealias create where orderby insert update
-grouping           column table alias tablealias create where orderby insert update
+group_concat       column where orderby insert
 having             column table alias tablealias create where orderby insert update
-identity           column table alias tablealias create where orderby insert update
-if                 column table alias tablealias create where orderby insert update
-ilike              column table alias tablealias create where orderby insert update
+if                 column table where orderby insert
 in                 column table alias tablealias create where orderby insert update
-index              column:other table alias tablealias create where orderby insert update
-indexed            column table alias tablealias create where orderby insert update
+index              column:other
 inner              column table alias tablealias create where orderby insert update
 insert             column table alias tablealias create where orderby insert update
 inserted           table:other
 intersect          column table alias tablealias create where orderby insert update
-interval           column table alias tablealias create where orderby insert update
+interval           column table where orderby insert
 into               column table alias tablealias create where orderby insert update
 is                 column table alias tablealias create where orderby insert update
-iterate            column table alias tablealias create where orderby insert update
 join               column table alias tablealias create where orderby insert update
 last               column where orderby insert
-leave              column table alias tablealias create where orderby insert update
-let                column table alias tablealias create where orderby insert update
-like               column table alias tablealias create where orderby insert update
 limit              column
-matrix             column:other table alias tablealias create where orderby insert update
-max                insert
-merge              column table alias tablealias create where orderby insert update
+matrix             column:other
 minus              column table alias tablealias create where orderby insert update
-modify             column table alias tablealias create where orderby insert update
 natural            column table alias tablealias create where orderby insert update
-new                column table alias tablealias create where orderby insert update
-no                 column table alias tablealias create where orderby insert update
-nocase             column table alias tablealias create where orderby insert update
+new                column where orderby insert
 not                column table alias tablealias create where orderby insert update
 null               column:other table alias tablealias create where:other orderby:other insert update
-of                 column table alias tablealias create where orderby insert update
-offset             column table alias tablealias create where orderby insert update
+offset             column
 on                 column table alias tablealias create where orderby insert update
-only               column table alias tablealias create where orderby insert update
 or                 column table alias tablealias create where orderby insert update
 order              column
 outer              column table alias tablealias create where orderby insert update
 output             column
-over               column table alias tablealias create where orderby insert update
-partition          column table alias tablealias create where orderby insert update
-percent            column table alias tablealias create where orderby insert update
-pivot              column table alias tablealias create where orderby insert update
-primary            column table alias tablealias create where orderby insert update
-print              column table alias tablealias create where orderby insert update
-query              column table alias tablealias create where orderby insert update
-recordset          column:other table alias tablealias create where orderby insert update
-recursive          column table alias tablealias create where orderby insert update
-reduce             column table alias tablealias create where orderby insert update
-references         column table alias tablealias create where orderby insert update
-regexp             column table alias tablealias create where orderby insert update
-reindex            column table alias tablealias create where orderby insert update
-remove             column table alias tablealias create where orderby insert update
-rename             column table alias tablealias create where orderby insert update
-repeat             column table alias tablealias create where orderby insert update
-replace            column table alias tablealias create where orderby insert update
-require            column table alias tablealias create where orderby insert update
-return             column table alias tablealias create where orderby insert update
-returns            column table alias tablealias create where orderby insert update
-rollback           column table alias tablealias create where orderby insert update
-rollup             column table alias tablealias create where orderby insert update
-row                column:other table alias tablealias create where orderby insert update
-rows               column table alias tablealias create where orderby insert update
-schema             column table alias tablealias create where orderby insert update
-schemas            column table alias tablealias create where orderby insert update
-search             column table alias tablealias create where orderby insert update
+pivot              column
+recordset          column:other
+remove             column
+replace            column table where orderby insert
+row                column:other
+search             insert
 select             column table alias tablealias create where orderby insert update
 semi               column table alias tablealias create where orderby insert update
 set                column table alias tablealias create where orderby insert update
 sets               column table alias tablealias create where orderby insert update
-some               column table alias tablealias create where orderby insert update
-store              column table alias tablealias create where orderby insert update
-strategy           column table alias tablealias create where orderby insert update
-sum                column table alias tablealias create where orderby insert update
+sum                column where orderby insert
 table              column table alias tablealias create where orderby insert update
 tables             column table alias tablealias create where orderby insert update
-textstring         column:other table alias tablealias create where orderby insert update
+textstring         column:other
 then               column table alias tablealias create where orderby insert update
-timestampdiff      column table alias tablealias create where orderby insert update
-to                 column table alias tablealias create where orderby insert update
-top                column table alias tablealias create where orderby insert update
-total              column table alias tablealias create where orderby insert update
-trigger            column table alias tablealias create where orderby insert update
+timestampdiff      column table where orderby insert
+top                column
+total              column where orderby insert
 true               column:other table alias tablealias create where:other orderby:other insert update
-truncate           column table alias tablealias create where orderby insert update
 union              column table alias tablealias create where orderby insert update
-unique             column table alias tablealias create where orderby insert update
-unpivot            column table alias tablealias create where orderby insert update
+unique             column
+unpivot            column
 update             column table alias tablealias create where orderby insert update
-use                column table alias tablealias create where orderby insert update
 using              column table alias tablealias create where orderby insert update
 value              column:other where:other orderby:other insert:other
-vertex             column table alias tablealias create where orderby insert update
 when               column table alias tablealias create where orderby insert update
 where              column table alias tablealias create where orderby insert update
-while              column table alias tablealias create where orderby insert update
 with               column table alias tablealias create where orderby insert update

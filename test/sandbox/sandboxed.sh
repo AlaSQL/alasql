@@ -65,12 +65,14 @@ if [ -n "$pr" ]; then
 fi
 
 # A temporary folder with the code, a clone of our packages and a copy of Bun (no disk space on APFS).
-# The profile and the log are kept next to it, where the code cannot write.
+# The profile and the log are kept next to it, where the code cannot write. Only the logs are left
+# when the script ends.
 dir=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/alasql-safe-XXXXXX")" && pwd -P)
 work=$dir/work
 tmp=$dir/tmp
 bin=$dir/bin
 safe=$dir.safe
+trap 'rm -rf "$work" "$tmp" "$bin"' EXIT
 mkdir "$work" "$tmp" "$bin" "$safe"
 g show "$ref:test/sandbox/profile.sb" >"$safe/profile.sb" || stop "No profile on $ref"
 if [ -n "$pr" ]; then
