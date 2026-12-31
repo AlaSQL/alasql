@@ -1,0 +1,31 @@
+# What compile() changes in a parsed statement.
+# See README.md before you change a line.
+
+AggrValue.aggrNick    changes
+AggrValue.nick        changes
+ArrayValue.nick       changes
+CaseValue.nick        changes
+Column.maybeOuter     changes
+Column.nick           changes
+Convert.nick          changes
+Delete.queriesfn      changes
+ExistsValue.nick      changes
+FuncValue.nick        changes
+GroupExpression.nick  changes
+Insert.queriesfn      changes
+JavaScript.nick       changes
+Join.joinmode         changes
+Join.using            changes
+Json.nick             changes
+LogicValue.nick       changes
+NullValue.nick        changes
+NumValue.nick         changes
+Op.nick               changes
+ParamValue.nick       changes
+Select.group[]        changes
+Select.modifier       changes
+Select.nick           changes
+StringValue.nick      changes
+UniOp.nick            changes
+Update.queriesfn      changes
+VarValue.nick         changes

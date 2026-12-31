@@ -86,7 +86,7 @@ export default function install(alasql, internal) {
 				}
 			}
 		} else {
-			var rightfn = new Function('r,params,alasql', 'return ' + rightfns);
+			var rightfn = new Function('r,params,alasql', 'var y;return ' + rightfns);
 			// Keep only the parameters read by the key. The caller may reuse the params object.
 			const indexdef = {rightfns};
 			for (const column of this.columns) {
