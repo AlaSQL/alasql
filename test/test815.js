@@ -1,6 +1,6 @@
 if (typeof exports === 'object') {
 	var assert = require('assert');
-	var {unlink} = require('fs');
+	var {existsSync, unlinkSync} = require('fs');
 	var alasql = require('..');
 } else {
 	__dirname = '.';
@@ -10,11 +10,11 @@ if (typeof exports === 'object') {
 	var now = new Date();
 	var unixepoch = new Date(0);
 
-	this.beforeAll(() => {
-		unlink('test/test815.xlsx', () => {});
+	before(() => {
+		if (existsSync('test/test815.xlsx')) unlinkSync('test/test815.xlsx');
 	});
-	this.afterAll(() => {
-		unlink('test/test815.xlsx', () => {});
+	after(() => {
+		if (existsSync('test/test815.xlsx')) unlinkSync('test/test815.xlsx');
 	});
 
 	it('1. stores date and retrieves date correctly', function (done) {
@@ -24,8 +24,8 @@ if (typeof exports === 'object') {
 
 		var res = alasql('SELECT * FROM dates');
 
-		assert.deepEqual(res[0].date, now);
-		assert.deepEqual(res[1].date, unixepoch);
+		assert.deepStrictEqual(res[0].date, now);
+		assert.deepStrictEqual(res[1].date, unixepoch);
 
 		done();
 	});
