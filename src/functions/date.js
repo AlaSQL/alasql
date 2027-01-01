@@ -1,11 +1,16 @@
 // Stateless, so other modules import it directly; install() also keeps it on alasql.utils, where users reach it.
 
 export var dateRegexp = /^\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2}/;
+var dateOnlyRegexp = /^\d{4}-\d{2}-\d{2}$/;
 
 export function newDate(d) {
 	if (typeof d === 'string') {
 		if (dateRegexp.test(d)) {
 			d = d.replace('.', '-').replace('.', '-');
+		}
+		if (dateOnlyRegexp.test(d)) {
+			// Date-only strings are parsed as UTC; use local midnight to preserve calendar fields.
+			d += 'T00:00:00';
 		}
 	}
 	return new Date(d);
