@@ -348,8 +348,8 @@ export default function install(alasql, internal) {
 						// If correlated, we cannot cache the results as they depend on the current row
 						const cacheKey = `in${this.right.queriesidx}`;
 						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `((this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) > -1)`;
+						const cachedLookup = `((this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.membershipKey)))).has(alasql.utils.membershipKey(${leftJS()})))`;
+						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.membershipKey).indexOf(alasql.utils.membershipKey(${leftJS()})) > -1)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: nothing is IN an empty set, always false
@@ -364,7 +364,7 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.getValueOf)).has(alasql.utils.getValueOf(${leftJS()})))`;
+							s = `(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.membershipKey)).has(alasql.utils.membershipKey(${leftJS()})))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query. The key keeps the
 							// type of each value, so IN (5) and IN ('5') get their own Set (#2912)
@@ -372,7 +372,7 @@ export default function install(alasql, internal) {
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = `alasql.sets[${JSON.stringify(key)}].has(alasql.utils.membershipKey(${leftJS()}))`;
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) > -1)`;
@@ -383,8 +383,8 @@ export default function install(alasql, internal) {
 						// If correlated, we cannot cache the results as they depend on the current row
 						const cacheKey = `notIn${this.right.queriesidx}`;
 						const checkCorrelated = `(this.queriesfn[${this.right.queriesidx}].query && this.queriesfn[${this.right.queriesidx}].query.isCorrelated)`;
-						const cachedLookup = `(!(this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.getValueOf)))).has(alasql.utils.getValueOf(${leftJS()})))`;
-						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).indexOf(alasql.utils.getValueOf(${leftJS()})) < 0)`;
+						const cachedLookup = `(!(this.ctx.caches.${cacheKey} || (this.ctx.caches.${cacheKey} = new Set(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.membershipKey)))).has(alasql.utils.membershipKey(${leftJS()})))`;
+						const uncachedLookup = `(alasql.utils.flatArray(this.queriesfn[${this.right.queriesidx}](params, null, ${subContext})).map(alasql.utils.membershipKey).indexOf(alasql.utils.membershipKey(${leftJS()})) < 0)`;
 						s = `(${checkCorrelated} ? ${uncachedLookup} : ${cachedLookup})`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: everything is NOT IN an empty set, always true
@@ -399,14 +399,14 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(!(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.getValueOf)).has(alasql.utils.getValueOf(${leftJS()}))))`;
+							s = `(!(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.membershipKey)).has(alasql.utils.membershipKey(${leftJS()}))))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query, keyed as for IN
 							alasql.sets = alasql.sets || {};
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `!alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = `!alasql.sets[${JSON.stringify(key)}].has(alasql.utils.membershipKey(${leftJS()}))`;
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) === -1)`;

@@ -70,4 +70,46 @@ describe('Test 1204 - Date values compare by time in =, <>, ==, !== and IN', fun
 		var rows = [{sdate: new Date(NaN), sales: 1}];
 		assert.deepEqual(sales('SELECT sales FROM ? WHERE sdate = ?', [rows, new Date(NaN)]), []);
 	});
+
+	[true, false].forEach(function (cache) {
+		describe('with cache ' + cache, function () {
+			var previous;
+			beforeEach(function () {
+				previous = alasql.options.cache;
+				alasql.options.cache = cache;
+			});
+			afterEach(function () {
+				alasql.options.cache = previous;
+			});
+
+			it('preserves Dates in scalar subqueries and comparisons', function () {
+				var rows = [{sdate: may()}];
+				var chosen = alasql('SELECT (SELECT sdate FROM ?) AS chosen', [rows])[0].chosen;
+				assert.ok(chosen instanceof Date);
+				assert.strictEqual(chosen.getTime(), may().getTime());
+				assert.deepEqual(
+					sales('SELECT sales FROM ? WHERE sdate = (SELECT sdate FROM ?)', [data, rows]),
+					[82]
+				);
+			});
+
+			['IN', 'NOT IN'].forEach(function (op) {
+				it(op + ' compares dates in ordinary and correlated subqueries', function () {
+					var rows = [{sdate: may(), sales: 82}];
+					var sql = 'SELECT a.sales FROM ? a WHERE a.sdate ' + op + ' (SELECT b.sdate FROM ? b';
+					var expected = op === 'IN' ? [82] : [99];
+					assert.deepEqual(sales(sql + ')', [data, rows]), expected);
+					assert.deepEqual(sales(sql + ' WHERE b.sales = a.sales)', [data, rows]), expected);
+				});
+
+				it(op + ' does not match invalid dates', function () {
+					var rows = [{sdate: new Date(NaN), sales: 1}];
+					var sql = 'SELECT sales FROM ? WHERE sdate ' + op;
+					var expected = op === 'IN' ? [] : [1];
+					assert.deepEqual(sales(sql + ' (?)', [rows, new Date(NaN)]), expected);
+					assert.deepEqual(sales(sql + ' (SELECT sdate FROM ?)', [rows, rows]), expected);
+				});
+			});
+		});
+	});
 });

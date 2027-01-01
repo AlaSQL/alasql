@@ -500,11 +500,18 @@ export default function install(alasql) {
 	 * Extracts the primitive data
 	 */
 	var getValueOf = (utils.getValueOf = function (val) {
-		return typeof val === 'object' &&
-			(val instanceof String || val instanceof Number || val instanceof Date)
+		return typeof val === 'object' && (val instanceof String || val instanceof Number)
 			? val.valueOf()
 			: val;
 	});
+
+	// Only membership lookups need a Date key. Scalar subqueries return the Date itself.
+	utils.membershipKey = function (val) {
+		if (!(val instanceof Date)) return getValueOf(val);
+		var time = val.getTime();
+		// Set treats NaN as equal to itself, so invalid Dates need distinct keys.
+		return Number.isNaN(time) ? Symbol() : time;
+	};
 
 	/**
   Flat array by first row
