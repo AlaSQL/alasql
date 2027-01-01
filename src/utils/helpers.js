@@ -111,10 +111,6 @@ export var deepEqual = function (x, y) {
 	}
 
 	if (typeof x === 'object' && null !== x && typeof y === 'object' && null !== y) {
-		// Dates have no own keys, so they are equal only when they hold the same time (#1204)
-		if (x instanceof Date || y instanceof Date) {
-			return x instanceof Date && y instanceof Date && x.getTime() === y.getTime();
-		}
 		if (Object.keys(x).length !== Object.keys(y).length) {
 			return false;
 		}
@@ -396,6 +392,13 @@ export default function install(alasql) {
 	utils.arrayIntersectDeep = arrayIntersectDeep;
 	utils.cloneDeep = cloneDeep;
 	utils.deepEqual = deepEqual;
+	// SQL comparisons distinguish Dates by time. Set operations keep their row semantics.
+	utils.deepEqualValue = function (x, y) {
+		if (x instanceof Date || y instanceof Date) {
+			return x instanceof Date && y instanceof Date && x.getTime() === y.getTime();
+		}
+		return deepEqual(x, y);
+	};
 
 	/**
   Escape string

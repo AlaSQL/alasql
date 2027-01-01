@@ -277,21 +277,19 @@ export default function install(alasql, internal) {
 				};
 
 				// Two Date objects are equal when they hold the same time, not only when they are the same object (#1204)
-				const sameDate = (l, r) =>
-					`(${l} instanceof Date && ${r} instanceof Date && ${l}.getTime() === ${r}.getTime())`;
 				if (this.op === '=') {
 					op = '===';
 					if (!this.allsome) {
 						const l = leftJS();
 						const r = rightJS();
-						s = `(${l} === ${r} || ${sameDate(l, r)})`;
+						s = `(${l} instanceof Date ? ${r} instanceof Date && ${l}.getTime() === ${r}.getTime() : ${l} === ${r})`;
 					}
 				} else if (this.op === '<>' || this.op === '!=') {
 					op = '!=';
 					if (!this.allsome) {
 						const l = leftJS();
 						const r = rightJS();
-						s = `(${l} != ${r} && !${sameDate(l, r)})`;
+						s = `(${l} instanceof Date && ${r} instanceof Date ? ${l}.getTime() !== ${r}.getTime() : ${l} != ${r})`;
 					}
 				} else if (this.op === 'OR') {
 					op = '||';
@@ -329,11 +327,11 @@ export default function install(alasql, internal) {
 						s = `((${leftOperand} == ${rightOperand}) || (${leftOperand} < 0 && true == ${rightOperand}))`;
 					}
 				} else if (this.op === '==') {
-					s = `alasql.utils.deepEqual(${leftJS()}, ${rightJS()})`;
+					s = `alasql.utils.deepEqualValue(${leftJS()}, ${rightJS()})`;
 				} else if (this.op === '===' || this.op === '!===') {
 					s = `(${this.op === '!===' ? '!' : ''}((${leftJS()}).valueOf() === (${rightJS()}).valueOf()))`;
 				} else if (this.op === '!==') {
-					s = `(!alasql.utils.deepEqual(${leftJS()}, ${rightJS()}))`;
+					s = `(!alasql.utils.deepEqualValue(${leftJS()}, ${rightJS()}))`;
 				} else if (this.op === '||') {
 					s = `(''+(${leftJS()} || '') + (${rightJS()} || ''))`;
 				} else if (this.op === 'LIKE' || this.op === 'NOT LIKE') {

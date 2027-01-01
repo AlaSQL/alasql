@@ -69,6 +69,8 @@ describe('Test 1204 - Date values compare by time in =, <>, ==, !== and IN', fun
 	it('9. an invalid Date equals nothing, not even itself', function () {
 		var rows = [{sdate: new Date(NaN), sales: 1}];
 		assert.deepEqual(sales('SELECT sales FROM ? WHERE sdate = ?', [rows, new Date(NaN)]), []);
+		assert.deepEqual(sales('SELECT sales FROM ? WHERE sdate = ?', [rows, rows[0].sdate]), []);
+		assert.deepEqual(sales('SELECT sales FROM ? WHERE sdate == ?', [rows, rows[0].sdate]), []);
 	});
 
 	[true, false].forEach(function (cache) {
