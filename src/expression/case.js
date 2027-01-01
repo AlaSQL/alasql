@@ -28,7 +28,7 @@ export default function install(alasql) {
 
 	yy.CaseValue.prototype.toJS = function (context, tableid, defcols) {
 		// Not named r, the row variable of UPDATE, DELETE and CHECK
-		let s = `(((${context}, params, alasql) => {
+		let s = `((() => {
         let y, caseResult;`;
 
 		if (this.expression) {
@@ -53,7 +53,7 @@ export default function install(alasql) {
 			s += ` else { caseResult = ${this.elses.toJS(context, tableid, defcols)}; }`;
 		}
 
-		s += '; return caseResult; }))(' + context + ', params, alasql)';
+		s += '; return caseResult; }))()';
 
 		return s;
 	};

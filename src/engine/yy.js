@@ -28,47 +28,6 @@ export default function install(alasql) {
 		// Option for case sensitive
 		casesensitive: alasql.options.casesensitive,
 		Base,
-
-		// Helper for ParamValue handling in UPDATE/DELETE/INSERT
-		compileParamValue: function (paramIndex, operation, needsSync, databaseid, self, refProp) {
-			return function (params, cb) {
-				var data = params[paramIndex];
-				if (!Array.isArray(data)) {
-					var err = new Error(operation + ' requires an array for parameter ' + paramIndex);
-					if (cb) return cb(null, err);
-					throw err;
-				}
-
-				// Create temp table, execute, sync, cleanup
-				var tmpid = '__p' + paramIndex + '_' + Date.now();
-				var db = alasql.databases[databaseid || 'alasql'];
-				db.tables[tmpid] = new alasql.Table({tableid: tmpid});
-				db.tables[tmpid].data = data;
-
-				try {
-					var origRef = self[refProp];
-					self[refProp] = new yy.Table({tableid: tmpid, databaseid: db.databaseid});
-					var stmt = self.compile(databaseid);
-					self[refProp] = origRef;
-
-					var res = stmt(params, cb);
-
-					// Sync back changes for operations that replace the array
-					if (needsSync) {
-						var newData = db.tables[tmpid].data;
-						data.length = 0;
-						Array.prototype.push.apply(data, newData);
-					}
-
-					return res;
-				} catch (err) {
-					if (cb) return cb(null, err);
-					throw err;
-				} finally {
-					delete db.tables[tmpid];
-				}
-			};
-		},
 	};
 
 	function setOperationOf(select) {
@@ -87,9 +46,9 @@ export default function install(alasql) {
 	/*
 		Each SELECT has its own list of the subqueries written in it (#2666). The parser opens
 		the list when a SELECT starts and gives it to the SELECT when the SELECT ends. A subquery
-		is pushed onto the open list, and its queriesidx is its position there. The SELECT compiles
-		its list into queriesfn, and the code of the subquery's expression reads
-		this.queriesfn[queriesidx].
+		is pushed onto the open list with its kind (src/select/subquery.js), and its queriesidx is
+		its position there. The SELECT compiles its list into queriesfn, and the code of the
+		subquery's expression reads this.queriesfn[queriesidx].
 
 		A subquery outside any SELECT (UPDATE, DELETE, INSERT VALUES, SET, IF, WHILE, PRINT) goes
 		onto the list at the bottom, which AStatement gives to the statement. IF and WHILE mark
@@ -114,8 +73,9 @@ export default function install(alasql) {
 		},
 
 		// A subquery: push it onto the open list
-		addQuery(query) {
+		addQuery(query, kind) {
 			if (!this.queries) this.queries = [];
+			if (kind) query.kind = kind;
 			query.queriesidx = this.queries.length;
 			this.queries.push(query);
 			return query;

@@ -205,7 +205,7 @@ export default function install(alasql, internal) {
 				return query.sources[idx];
 			});
 			// 4.x keeps the row order of a query without ORDER BY, which was the FROM order: the join
-			// collects its rows with each source's position in FROM and hands them on sorted (queryfn3)
+			// collects its rows with each source's position in FROM and hands them on sorted (finishRows)
 			query.sources.forEach(function (source, k) {
 				source.fromidx = order[k];
 			});
@@ -315,62 +315,5 @@ export default function install(alasql, internal) {
 
 		walk(node);
 		return known ? aliases : null;
-	}
-
-	function optimizeWhereJoin(query, ast) {
-		if (!ast) return false;
-		if (!(ast instanceof yy.Op)) return;
-		if (ast.op != '=' && ast.op != 'AND') return;
-		if (ast.allsome) return;
-
-		var s = ast.toJS('p', query.defaultTableid, query.columnScope);
-		var fsrc = [];
-		query.sources.forEach(function (source, idx) {
-			// Optimization allowed only for tables only
-			if (source.tableid) {
-				// This is a good place to remove all unnecessary optimizations
-				if (s.indexOf("p['" + source.alias + "']") > -1) fsrc.push(source);
-			}
-		});
-		if (fsrc.length == 0) {
-			return;
-		} else if (fsrc.length == 1) {
-			if (
-				!(s.match(/p\[\'.*?\'\]/g) || []).every(function (s) {
-					return s == "p['" + fsrc[0].alias + "']";
-				})
-			) {
-				return;
-			}
-
-			var src = fsrc[0];
-			src.srcwherefns = src.srcwherefns ? src.srcwherefns + '&&' + s : s;
-
-			if (ast instanceof yy.Op && ast.op == '=' && !ast.allsome) {
-				if (ast.left instanceof yy.Column) {
-					var ls = ast.left.toJS('p', query.defaultTableid, query.columnScope);
-					var rs = ast.right.toJS('p', query.defaultTableid, query.columnScope);
-					if (rs.indexOf("p['" + fsrc[0].alias + "']") == -1) {
-						fsrc[0].wxleftfns = ls;
-						fsrc[0].wxrightfns = rs;
-					}
-				}
-				if (ast.right instanceof yy.Column) {
-					var ls = ast.left.toJS('p', query.defaultTableid, query.columnScope);
-					var rs = ast.right.toJS('p', query.defaultTableid, query.columnScope);
-					if (ls.indexOf("p['" + fsrc[0].alias + "']") == -1) {
-						fsrc[0].wxleftfns = rs;
-						fsrc[0].wxrightfns = ls;
-					}
-				}
-			}
-			ast.reduced = true;
-			return;
-		} else {
-			if (ast.op == 'AND') {
-				optimizeWhereJoin(query, ast.left);
-				optimizeWhereJoin(query, ast.right);
-			}
-		}
 	}
 }

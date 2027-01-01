@@ -12,6 +12,7 @@
 
 import {create} from './engine/create.js';
 import core from './engine/core.js';
+import rules from './engine/rules.js';
 import yy from './engine/yy.js';
 import bind from './engine/bind.js';
 import statements from './engine/statements.js';
@@ -34,14 +35,17 @@ import expression from './expression/expression.js';
 import caseExpression from './expression/case.js';
 import json from './expression/json.js';
 import convert from './expression/convert.js';
+import compare from './engine/compare.js';
 import dojoin from './select/dojoin.js';
 import queryfn from './select/queryfn.js';
 import select from './select/select.js';
 import exists from './select/exists.js';
+import subquery from './select/subquery.js';
 import from from './select/from.js';
 import join from './select/join.js';
 import where from './select/where.js';
 import rollup from './select/rollup.js';
+import aggregates from './select/aggregates.js';
 import groupby from './select/groupby.js';
 import columns from './select/columns.js';
 import having from './select/having.js';
@@ -99,6 +103,7 @@ const instance = create();
 // what modules share with each other and nobody else; the second parameter of every install
 const internal = {};
 core(instance, internal);
+rules(instance, internal);
 yy(instance, internal);
 bind(instance, internal);
 statements(instance, internal);
@@ -119,14 +124,17 @@ expression(instance, internal);
 caseExpression(instance, internal);
 json(instance, internal);
 convert(instance, internal);
+compare(instance, internal);
 dojoin(instance, internal);
 queryfn(instance, internal);
 select(instance, internal);
 exists(instance, internal);
+subquery(instance, internal);
 from(instance, internal);
 join(instance, internal);
 where(instance, internal);
 rollup(instance, internal);
+aggregates(instance, internal);
 groupby(instance, internal);
 columns(instance, internal);
 having(instance, internal);
@@ -184,3 +192,6 @@ finish(instance, internal);
 promise(instance, internal);
 
 export default instance;
+// Only for test/lib/rules.js, which loads this file. The build exports the default alone
+// (defaultExport in build.js), so internal cannot be reached from dist/
+export {internal};

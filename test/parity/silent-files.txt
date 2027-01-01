@@ -13,6 +13,7 @@ test1796.js   # alasql.utils.uncomment only
 test2112.js   # alasql.utils.loadBinaryFile only
 test2149.js   # the CLI runs in a child process
 test221.js    # alasql.utils.uncomment only
+test2888.js   # the benchmark runs in a child process
 test608.js    # alasql.parse only
 test609.js    # alasql.parse only
 test620.js    # alasql.parse only
@@ -21,3 +22,4 @@ test804.js    # alasql.use only
 test806.js    # alasql.parse only
 test810.js    # builds yy nodes directly
 test816.js    # alasql.parse only
+test963.js    # reads types/alasql.d.ts and package.json only

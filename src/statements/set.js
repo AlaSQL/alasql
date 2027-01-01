@@ -1,6 +1,6 @@
 import {RunContext} from '../engine/runcontext.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -31,16 +31,12 @@ export default function install(alasql) {
 			if (this.queries) {
 				// A SET in a trigger runs without alasql.precompile
 				this.ctx = new RunContext(params);
-				this.queriesfn = this.queries.map(q => {
-					let nq = q.compile(databaseid);
-					if (nq.query && !nq.query.modifier) nq.query.modifier = 'RECORDSET';
-					return nq;
-				});
+				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
 
 			let res = new Function(
 				'params, alasql',
-				'return ' + this.expression.toJS('({})', '', null)
+				'var y;return ' + this.expression.toJS('({})', '', null)
 			).bind(this)(params, alasql);
 
 			if (alasql.declares[this.variable]) {
@@ -67,7 +63,7 @@ export default function install(alasql) {
 
 				// A key of the path must not reach a prototype
 				var k = `var k=function(x){if(x==='__proto__'||x==='constructor'||x==='prototype')throw new Error(x+' is not allowed');return x};`;
-				new Function('value, params, alasql', `${k}${fs} = value`)(res, params, alasql);
+				new Function('value, params, alasql', `var y;${k}${fs} = value`)(res, params, alasql);
 			} else {
 				if (this.method === '@') {
 					alasql.vars[this.variable] = res;

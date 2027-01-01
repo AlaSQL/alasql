@@ -145,11 +145,8 @@ export var deepEqual = function (x, y) {
 
   */
 export function nanToUndefined(s) {
-	//rename for clarity.
 	return '(y=' + s + ',y===y?y:undefined)';
 }
-
-export var n2u = nanToUndefined; // Alias for backward compatibility
 
 /**
   Return undefined if s undefined
@@ -164,11 +161,8 @@ export var n2u = nanToUndefined; // Alias for backward compatibility
 
   */
 export function undefinedOrValue(s, r) {
-	//rename for clarity
 	return '(y=' + s + ',typeof y=="undefined"?undefined:' + r + ')';
 }
-
-export var und = undefinedOrValue; // Alias for backward compatibility
 
 /**
   Return always true. Stub for non-ecisting WHERE clause, because is faster then if(whenrfn) whenfn()
