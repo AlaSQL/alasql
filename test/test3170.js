@@ -59,6 +59,7 @@ describe('Test 3170 - internal rules chosen when a statement is compiled', funct
 			compare: 'v4',
 			nullOrder: 'v4',
 			setOperationOrder: 'v4',
+			keywordNames: 'v4',
 		});
 	});
 

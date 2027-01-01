@@ -25,6 +25,8 @@ export default function install(alasql, internal) {
 		nullOrder: 'v4',
 		// The order of the rows of UNION, EXCEPT and INTERSECT. No code reads it yet
 		setOperationOrder: 'v4',
+		// Read at parse time. 4.x lowercases some keyword names and skips some errors after them
+		keywordNames: 'v4',
 	};
 
 	// Counts the changes. It is part of the key of the statement cache (cacheKey in core.js)

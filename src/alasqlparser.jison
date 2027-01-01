@@ -1245,13 +1245,11 @@ Column
 		{ $$ = new yy.Column({columnid: $3, tableid: $1});}
 	| Literal DOT AT Literal
 		{ $$ = new yy.Column({columnid: '@'+$4, tableid: $1});}
-	// Standalone INSERTED/DELETED are treated as regular identifiers (lowercase)
-	// when not followed by DOT, allowing use as column/table names.
-	// Lowercase matches SQL case-insensitive identifier behavior.
+	// Without a dot these are column names, not the pseudo-tables of OUTPUT.
 	| INSERTED
-		{ $$ = new yy.Column({columnid: 'inserted'});}
+		{ $$ = new yy.Column({columnid: keepKeywordCase() ? $1 : 'inserted'});}
 	| DELETED
-		{ $$ = new yy.Column({columnid: 'deleted'});}
+		{ $$ = new yy.Column({columnid: keepKeywordCase() ? $1 : 'deleted'});}
 	| Literal
 		{ $$ = new yy.Column({columnid: $1});}
 	;
@@ -1955,12 +1953,13 @@ ValuesListsList
 ValuesList
 	: Expression
 		{ $$ = [$1]; }
+	// Keep the spelling in case this list turns out to hold the column names of INSERT.
 	| DEFAULT
-		{ $$ = [new yy.DefaultValue()]; }
+		{ $$ = [new yy.DefaultValue(keepKeywordCase() ? {name:$1} : undefined)]; }
 	| ValuesList COMMA Expression
 		{$$ = $1; $1.push($3)}
 	| ValuesList COMMA DEFAULT
-		{$$ = $1; $1.push(new yy.DefaultValue())}
+		{$$ = $1; $1.push(new yy.DefaultValue(keepKeywordCase() ? {name:$3} : undefined))}
 	;
 
 Value
@@ -3270,6 +3269,11 @@ var reserved = words(
 	'WHERE WITH'
 );
 
+// INSERTED, DELETED and DEFAULT have their own grammar actions even when used as names.
+function keepKeywordCase() {
+	return internal.rules.keywordNames !== 'v4' && alasql.options.casesensitive;
+}
+
 // The keywords that were names before #3375. They differ from the others in two ways, and 4.x keeps
 // both. The name is in lower case, and a mistake after such a name is not always an error.
 var names4x = words(
@@ -3293,7 +3297,8 @@ var plainNames4x = words('CLOSE KEY OPEN SEPARATOR');
 function keywordAsName(stack, popStack, symbol, lexer, recovering) {
 	var row = parser.table[stack[stack.length - 1]];
 
-	if (plainNames4x[symbol] && row[BRALITERAL]) {
+	var name4x = internal.rules.keywordNames === 'v4' && names4x[symbol];
+	if (name4x && plainNames4x[symbol] && row[BRALITERAL]) {
 		lexer.yytext = lexer.yytext.toLowerCase();
 		return {symbol: symbol, action: nameAction(row), recovering: recovering};
 	}
@@ -3301,7 +3306,7 @@ function keywordAsName(stack, popStack, symbol, lexer, recovering) {
 	if (symbol === NAME4X) {
 		// The parser finished what is before the name, and now no name can stand here
 		if (!row[BRALITERAL]) lexer.token4x = symbolOf(lexer.lex());
-	} else if (names4x[symbol] ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
+	} else if (name4x ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
 		lexer.token4x = symbol;
 	} else if (row[BRALITERAL] && !reserved[symbol] && /^[a-z_]+$/i.test(lexer.yytext)) {
 		return {symbol: symbol, action: nameAction(row), recovering: recovering};
