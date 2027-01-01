@@ -98,10 +98,14 @@ describe('Test 1204 - Date values compare by time in =, <>, ==, !== and IN', fun
 			['IN', 'NOT IN'].forEach(function (op) {
 				it(op + ' compares dates in ordinary and correlated subqueries', function () {
 					var rows = [{sdate: may(), sales: 82}];
+					// The last row has the same time as the first but must miss the correlated lookup.
+					var outer = data.concat([{sdate: may(), sales: 100}]);
 					var sql = 'SELECT a.sales FROM ? a WHERE a.sdate ' + op + ' (SELECT b.sdate FROM ? b';
-					var expected = op === 'IN' ? [82] : [99];
-					assert.deepEqual(sales(sql + ')', [data, rows]), expected);
-					assert.deepEqual(sales(sql + ' WHERE b.sales = a.sales)', [data, rows]), expected);
+					assert.deepEqual(sales(sql + ')', [outer, rows]), op === 'IN' ? [82, 100] : [99]);
+					assert.deepEqual(
+						sales(sql + ' WHERE b.sales = a.sales)', [outer, rows]),
+						op === 'IN' ? [82] : [99, 100]
+					);
 				});
 
 				it(op + ' does not match invalid dates', function () {
