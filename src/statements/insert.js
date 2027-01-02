@@ -298,8 +298,8 @@ export default function install(alasql, internal) {
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
-				// Object rows bypass the column list and its defaults above.
-				if (orreplace && orreplace !== 'merge' && sw && table.defaultfns) {
+				// Object rows bypass the column list and its defaults above. fillrow gives them too
+				if (!fillrow && orreplace && orreplace !== 'merge' && sw && table.defaultfns) {
 					s += 'a={' + table.defaultfns + ',...a};';
 				}
 

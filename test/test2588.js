@@ -356,5 +356,32 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 				assert.deepStrictEqual(alasql('SELECT a FROM t WHERE b IS NULL'), [{a: 2}]);
 			});
 		});
+
+		it('J) REPLACE writes every column once, in the order of the table', function () {
+			let defaults = 0;
+			source.fn.default2588 = () => (defaults++, 7);
+			try {
+				[
+					['REPLACE INTO t (a) VALUES (1)'],
+					['REPLACE INTO t VALUES {a: 1}'],
+					['REPLACE INTO t VALUES ?', [[{a: 1}]]],
+					['INSERT OR REPLACE INTO t SELECT 1 AS a'],
+				].forEach(function (replace) {
+					const rows = stored(
+						'CREATE TABLE t (a INT PRIMARY KEY, b INT, c INT DEFAULT default2588())',
+						'INSERT INTO t VALUES (1, 2, 3)',
+						replace
+					);
+					assert.deepStrictEqual(rows, [{a: 1, b: null, c: 7}], replace[0]);
+					assert.deepStrictEqual(Object.keys(rows[0]), ['a', 'b', 'c'], replace[0]);
+					// INSERT works the default out as well, also where a value is given
+					assert.strictEqual(defaults, 2, replace[0]);
+					defaults = 0;
+					source('DROP TABLE t');
+				});
+			} finally {
+				delete source.fn.default2588;
+			}
+		});
 	});
 });
