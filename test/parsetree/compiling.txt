@@ -15,7 +15,6 @@ GroupExpression.nick  changes
 Insert.queriesfn      changes
 JavaScript.nick       changes
 Join.joinmode         changes
-Join.using            changes
 Json.nick             changes
 LogicValue.nick       changes
 NullValue.nick        changes
