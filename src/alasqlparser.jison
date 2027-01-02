@@ -1916,6 +1916,12 @@ Insert
 		{ $$ = new yy.Insert({into:$5, select: $6, orreplace:true}); yy.extend($$,$7); }
 	| INSERT Into TargetTable ValuesListsList Select OutputClause
 		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5}); yy.extend($$,$6); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList Select OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), select: $7, orreplace:true}); yy.extend($$,$8); }
+	| REPLACE Into TargetTable Select OutputClause
+		{ $$ = new yy.Insert({into:$3, select: $4, orreplace:true}); yy.extend($$,$5); }
+	| REPLACE Into TargetTable ValuesListsList Select OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5, orreplace:true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable SET SetColumnsList OutputClause
 		{
 			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
