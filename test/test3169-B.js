@@ -221,7 +221,7 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 		]);
 	});
 
-	it('C) ALTER TABLE changes the columns of the schema, and leaves out the rules as 4.x does', function () {
+	it('C) ALTER TABLE changes the columns of the schema, and ADD COLUMN adds the rules of the new column', function () {
 		check([
 			['CREATE TABLE c1 (a INT PRIMARY KEY, b INT DEFAULT 1, c INT)', 1],
 			['ALTER TABLE c1 ADD COLUMN d INT NOT NULL DEFAULT 5', 1],
@@ -252,14 +252,17 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 							dbtypeid: 'INT',
 							dbsize: undefined,
 							dbprecision: undefined,
-							notnull: undefined,
+							notnull: true,
 						},
 					],
 					pk: {columns: ['a'], prefixes: [undefined], name: undefined},
 					uniques: [],
 					foreignKeys: [],
 					checks: [],
-					defaults: [{columnid: 'b', expression: '1'}],
+					defaults: [
+						{columnid: 'b', expression: '1'},
+						{columnid: 'd', expression: '5'},
+					],
 					onupdate: [],
 					identity: [],
 					triggers: [],

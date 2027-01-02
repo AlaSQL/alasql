@@ -114,6 +114,112 @@ export default function install(alasql, internal) {
 		return expr.toJS('r', '');
 	}
 
+	/**
+ Adds one column definition of CREATE TABLE or ALTER TABLE ADD COLUMN to a table, and builds its
+ rules. DEFAULT and ON UPDATE go to the two lists, as their code is built for all columns at once
+ */
+	function addColumn(table, col, columnids, databaseid, defaults, onupdate) {
+		var schema = table.schema;
+		var build = function () {
+			compileTableRules(table, alasql, internal);
+		};
+
+		var dbtypeid = col.dbtypeid;
+		if (!alasql.fn[dbtypeid]) {
+			dbtypeid = dbtypeid.toUpperCase();
+		}
+
+		// Process SERIAL data type like Postgress
+		if (['SERIAL', 'SMALLSERIAL', 'BIGSERIAL'].indexOf(dbtypeid) > -1) {
+			col.identity = {value: 1, step: 1};
+		}
+
+		var newcol = {
+			columnid: col.columnid,
+			dbtypeid: dbtypeid,
+			dbsize: col.dbsize, // Fixed issue #150
+			dbprecision: col.dbprecision, // Fixed issue #150
+			notnull: col.notnull,
+			identity: col.identity,
+		};
+		if (col.identity) {
+			schema.identity.push({
+				columnid: col.columnid,
+				seed: +col.identity.value,
+				step: +col.identity.step,
+			});
+			build();
+		}
+		if (col.check) {
+			schema.checks.push({
+				order: checkOrder(schema),
+				name: undefined,
+				expression: quotedColumns(col.check.expression, columnids),
+				column: col.columnid,
+			});
+			build();
+		}
+
+		if (col.default) {
+			defaults.push({columnid: col.columnid, expression: col.default});
+		}
+
+		if (col.primarykey) {
+			schema.pk = {columns: [col.columnid], prefixes: [undefined], name: undefined};
+			build();
+		}
+
+		if (col.unique) {
+			schema.uniques.push({
+				columns: [col.columnid],
+				expressions: null,
+				name: undefined,
+				column: col.columnid,
+			});
+			build();
+		}
+
+		if (col.foreignkey) {
+			var fk = col.foreignkey.table;
+			// The check uses the named column when the referenced table has it (#3153),
+			// otherwise the primary key of that table, as in 4.x (#1846)
+			var fkcolumnid = col.foreignkey.columnid;
+			var fkdb = internal.bind.table(fk, databaseid).db;
+			var fktable = fkdb.tables[fk.tableid];
+			var hasColumn =
+				typeof fkcolumnid !== 'undefined' &&
+				!!fktable.xcolumns &&
+				Object.prototype.hasOwnProperty.call(fktable.xcolumns, fkcolumnid);
+			if (!hasColumn && fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
+				fkcolumnid = fktable.pk.columns[0];
+			} else if (typeof fkcolumnid === 'undefined') {
+				throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
+			}
+			// Store foreignkey property in column for later access
+			newcol.foreignkey = {
+				tableid: fk.tableid,
+				columnid: fkcolumnid,
+			};
+			schema.foreignKeys.push({
+				order: checkOrder(schema),
+				columns: [col.columnid],
+				table: {databaseid: fk.databaseid || databaseid, tableid: fk.tableid},
+				refColumns: [fkcolumnid],
+				name: undefined,
+				column: col.columnid,
+			});
+			build();
+		}
+
+		if (col.onupdate) {
+			onupdate.push({columnid: col.columnid, expression: col.onupdate});
+		}
+
+		table.columns.push(newcol);
+		table.xcolumns[newcol.columnid] = newcol;
+		addSchemaColumn(table, newcol);
+	}
+
 	// CREATE TABLE
 	//yy.CreateTable.prototype.compile = returnUndefined;
 	yy.CreateTable.prototype.execute = function (databaseid, params, cb) {
@@ -165,100 +271,7 @@ export default function install(alasql, internal) {
 		var onupdate = [];
 		if (columns) {
 			columns.forEach(function (col) {
-				var dbtypeid = col.dbtypeid;
-				if (!alasql.fn[dbtypeid]) {
-					dbtypeid = dbtypeid.toUpperCase();
-				}
-
-				// Process SERIAL data type like Postgress
-				if (['SERIAL', 'SMALLSERIAL', 'BIGSERIAL'].indexOf(dbtypeid) > -1) {
-					col.identity = {value: 1, step: 1};
-				}
-
-				var newcol = {
-					columnid: col.columnid,
-					dbtypeid: dbtypeid,
-					dbsize: col.dbsize, // Fixed issue #150
-					dbprecision: col.dbprecision, // Fixed issue #150
-					notnull: col.notnull,
-					identity: col.identity,
-				};
-				if (col.identity) {
-					schema.identity.push({
-						columnid: col.columnid,
-						seed: +col.identity.value,
-						step: +col.identity.step,
-					});
-					build();
-				}
-				if (col.check) {
-					schema.checks.push({
-						order: checkOrder(schema),
-						name: undefined,
-						expression: quotedColumns(col.check.expression, columnids),
-						column: col.columnid,
-					});
-					build();
-				}
-
-				if (col.default) {
-					defaults.push({columnid: col.columnid, expression: col.default});
-				}
-
-				if (col.primarykey) {
-					schema.pk = {columns: [col.columnid], prefixes: [undefined], name: undefined};
-					build();
-				}
-
-				if (col.unique) {
-					schema.uniques.push({
-						columns: [col.columnid],
-						expressions: null,
-						name: undefined,
-						column: col.columnid,
-					});
-					build();
-				}
-
-				if (col.foreignkey) {
-					var fk = col.foreignkey.table;
-					// The check uses the named column when the referenced table has it (#3153),
-					// otherwise the primary key of that table, as in 4.x (#1846)
-					var fkcolumnid = col.foreignkey.columnid;
-					var fkdb = internal.bind.table(fk, databaseid).db;
-					var fktable = fkdb.tables[fk.tableid];
-					var hasColumn =
-						typeof fkcolumnid !== 'undefined' &&
-						!!fktable.xcolumns &&
-						Object.prototype.hasOwnProperty.call(fktable.xcolumns, fkcolumnid);
-					if (!hasColumn && fktable.pk && fktable.pk.columns && fktable.pk.columns.length > 0) {
-						fkcolumnid = fktable.pk.columns[0];
-					} else if (typeof fkcolumnid === 'undefined') {
-						throw new Error('FOREIGN KEY allowed only to tables with PRIMARY KEYs');
-					}
-					// Store foreignkey property in column for later access
-					newcol.foreignkey = {
-						tableid: fk.tableid,
-						columnid: fkcolumnid,
-					};
-					schema.foreignKeys.push({
-						order: checkOrder(schema),
-						columns: [col.columnid],
-						table: {databaseid: fk.databaseid || databaseid, tableid: fk.tableid},
-						refColumns: [fkcolumnid],
-						name: undefined,
-						column: col.columnid,
-					});
-					build();
-				}
-
-				if (col.onupdate) {
-					onupdate.push({columnid: col.columnid, expression: col.onupdate});
-				}
-
-				table.columns.push(newcol);
-				table.xcolumns[newcol.columnid] = newcol;
-				addSchemaColumn(table, newcol);
+				addColumn(table, col, columnids, databaseid, defaults, onupdate);
 			});
 		}
 		schema.defaults = defaults;
@@ -406,4 +419,5 @@ export default function install(alasql, internal) {
 	};
 
 	internal.indexColumnToJS = indexColumnToJS;
+	internal.addColumn = addColumn;
 }
