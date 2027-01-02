@@ -731,6 +731,8 @@ export default function install(alasql, internal) {
 		var s = 'var r = {};';
 		// the names an output row can have, beside those of a *
 		plan.outputs = Object.create(null);
+		var setOperation =
+			(self.union || self.unionall || self.except || self.intersect) && !self.columns.some(isStar);
 
 		self.columns.forEach(function (col) {
 			if (isStar(col)) {
@@ -749,7 +751,9 @@ export default function install(alasql, internal) {
 
 			// an alias is escaped here, a nick and the name of a column already are
 			s += "r['" + (col.as !== undefined ? escapeq(colas) : colas) + "']=";
-			plan.outputs[col.as !== undefined ? colas : group.unescapeq(colas)] = true;
+			var name = col.as !== undefined ? colas : group.unescapeq(colas);
+			plan.outputs[name] = true;
+			if (setOperation) query.columns.push({columnid: name});
 			if (col instanceof yy.Column) {
 				s += nanToUndefined(groupColumnJS(col, query)) + ';';
 			} else {
