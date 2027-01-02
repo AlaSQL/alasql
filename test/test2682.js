@@ -118,8 +118,7 @@ describe('Test 2682 - UPDATE, DELETE and INSERT on an array given as a parameter
 		);
 	});
 
-	// 4.x: every row of the array is written again (#3367)
-	it('D) INSERT turns an empty slot of the array into undefined', function () {
+	it('D) INSERT keeps an empty slot of the array', function () {
 		[
 			['INSERT INTO ? VALUES (3)', [3]],
 			['INSERT INTO ? SET a = 3', {a: 3}],
@@ -127,8 +126,8 @@ describe('Test 2682 - UPDATE, DELETE and INSERT on an array given as a parameter
 		].forEach(function ([sql, added]) {
 			const rows = [{a: 1}, , {a: 2}];
 			assert.strictEqual(alasql(sql, [rows]), 1);
-			assert.ok(1 in rows);
-			assert.deepStrictEqual(rows, [{a: 1}, undefined, {a: 2}, added]);
+			assert.ok(!(1 in rows));
+			assert.deepStrictEqual(rows, [{a: 1}, , {a: 2}, added]);
 		});
 	});
 
