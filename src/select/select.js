@@ -336,7 +336,7 @@ export default function install(alasql, internal) {
 			}
 
 			// 7. Compile DISTINCT, LIMIT and OFFSET
-			const compare = internal.compare[internal.rules.compare];
+			const compare = internal.compare[internal.featureFlags.compare];
 			query.distinct = this.distinct;
 			if (this.distinct) query.distinctkeyfn = compare.distinctKey;
 			query.distinctOn = !!this.distinctOn;

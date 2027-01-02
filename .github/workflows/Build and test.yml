@@ -350,8 +350,9 @@ jobs:
 
   parity-check:
     name: Parity check against the base of the pull request
-    # The reference is the commit the pull request starts from, so there is nothing to compare on a push
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    # The reference is the commit the pull request starts from, so there is nothing to compare on a push.
+    # In a stack that is the pull request below this one
+    if: github.event_name == 'pull_request'
     permissions:
       contents: read
     needs: [build, verify-formatting]
@@ -362,7 +363,7 @@ jobs:
         with:
           egress-policy: audit
 
-      # The whole history: the reference is the merge base with main, built from its own commit
+      # The whole history: the reference is the merge base with the base branch, built from its own commit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -388,8 +389,10 @@ jobs:
       # to find the statements the base itself answers differently run by run.
       # Then dist/ is rebuilt from the pull request.
       - name: Record the base
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          base=$(git merge-base origin/main HEAD)
+          base=$(git merge-base "origin/$BASE_REF" HEAD)
           echo "PARITY_BASE=$base" >> "$GITHUB_ENV"
           bun test/parity/run.js record base --ref "$base"
 

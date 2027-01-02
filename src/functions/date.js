@@ -1,3 +1,5 @@
+import {isNull} from '../engine/nullvalue.js';
+
 // Stateless, so other modules import it directly; install() also keeps it on alasql.utils, where users reach it.
 
 export var dateRegexp = /^\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2}/;
@@ -41,8 +43,7 @@ export default function install(alasql) {
 */
 	stdfn.COALESCE = function () {
 		for (var i = 0; i < arguments.length; i++) {
-			if (arguments[i] === null) continue;
-			if (typeof arguments[i] == 'undefined') continue;
+			if (isNull(arguments[i])) continue;
 			if (typeof arguments[i] == 'number' && isNaN(arguments[i])) continue;
 			return arguments[i];
 		}

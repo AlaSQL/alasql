@@ -1,3 +1,4 @@
+import {isNull} from '../engine/nullvalue.js';
 import {extend, hash} from '../utils/helpers.js';
 
 export default function install(alasql) {
@@ -35,7 +36,7 @@ export default function install(alasql) {
 		function toXML() {
 			// Helper function to escape XML special characters
 			function escapeXML(str) {
-				if (str === null || str === undefined) return '';
+				if (isNull(str)) return '';
 				return String(str)
 					.replace(/&/g, '&amp;')
 					.replace(/</g, '&lt;')

@@ -1,3 +1,5 @@
+import {isNull} from '../engine/nullvalue.js';
+
 // Stateless helpers, exported for plain imports; install() also puts them on alasql.utils.
 
 export var hash = function (str) {
@@ -286,7 +288,7 @@ export var distinctArray = function (data) {
   @return {string}
   */
 function isNullValue(v) {
-	return v === null || v === undefined || (typeof v === 'number' && isNaN(v));
+	return isNull(v) || (typeof v === 'number' && isNaN(v));
 }
 export function distinctRowKey(v) {
 	if (isNullValue(v)) return '';
@@ -722,7 +724,7 @@ export default function install(alasql) {
 	 */
 	utils.typeConverter = function (value, dbtypeid) {
 		// If value is null or undefined, return as is
-		if (value === null || value === undefined) {
+		if (isNull(value)) {
 			return value;
 		}
 

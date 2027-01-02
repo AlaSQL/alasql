@@ -1,3 +1,4 @@
+import {isNull} from '../engine/nullvalue.js';
 import {escapeqq} from '../utils/helpers.js';
 
 export default function install(alasql) {
@@ -43,7 +44,7 @@ export default function install(alasql) {
 				.map(function (col) {
 					var val = data[i][col.columnid];
 					// Handle null and undefined values
-					if (val === null || val === undefined) {
+					if (isNull(val)) {
 						return 'NULL';
 					}
 					// Check if value should be escaped as a string

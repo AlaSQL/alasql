@@ -1,4 +1,5 @@
 import {undefinedOrValue} from '../utils/helpers.js';
+import {isNull} from '../engine/nullvalue.js';
 import {Node} from '../expression/node.js';
 
 // Stateless, so other modules import it directly; install() also keeps it on alasql.utils, where users reach it.
@@ -288,7 +289,7 @@ export default function install(alasql, internal) {
 	// Concatination of strings
 	stdfn.CONCAT_WS = function () {
 		var args = Array.prototype.slice.call(arguments);
-		args = args.filter(x => !(x === null || typeof x === 'undefined'));
+		args = args.filter(x => !isNull(x));
 		return args.slice(1, args.length).join(args[0] || '');
 	};
 
@@ -319,17 +320,17 @@ export default function install(alasql, internal) {
 		if (stage === 1) {
 			// Initialize: create array to collect values
 			// Store as object with values array and metadata
-			if (v === null || v === undefined) {
+			if (isNull(v)) {
 				return {values: [], separator: separator, orderDirection: orderDirection};
 			}
 			return {values: [v], separator: separator, orderDirection: orderDirection};
 		} else if (stage === 2) {
 			// Accumulate: add to values array, skip null values
-			if (v === null || v === undefined) {
+			if (isNull(v)) {
 				return s;
 			}
 			// If accumulator is null/undefined, initialize it
-			if (s === null || s === undefined) {
+			if (isNull(s)) {
 				return {values: [v], separator: separator, orderDirection: orderDirection};
 			}
 			// Handle both old string format (for backwards compatibility) and new object format
@@ -341,7 +342,7 @@ export default function install(alasql, internal) {
 			return s;
 		} else {
 			// Stage 3 (or final): sort if needed and join
-			if (s === null || s === undefined) {
+			if (isNull(s)) {
 				return undefined;
 			}
 			// Handle both old string format and new object format
@@ -361,8 +362,8 @@ export default function install(alasql, internal) {
 				let ascending = s.orderDirection === 'ASC';
 				values = values.slice().sort((a, b) => {
 					if (a === b) return 0;
-					if (a === null || a === undefined) return 1;
-					if (b === null || b === undefined) return -1;
+					if (isNull(a)) return 1;
+					if (isNull(b)) return -1;
 					if (typeof a === 'string' && typeof b === 'string') {
 						return ascending ? a.localeCompare(b) : b.localeCompare(a);
 					}
