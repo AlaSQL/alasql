@@ -158,7 +158,6 @@ export function nanToUndefined(s) {
 
   */
 export function undefinedOrValue(s, r) {
-	//rename for clarity
 	return '(y=' + s + ',y==null?undefined:' + r + ')';
 }
 
