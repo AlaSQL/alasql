@@ -116,7 +116,7 @@ export default function install(alasql, internal) {
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			const value = source.runInside
-				? source.runInside(query.params, giveTo(source), idx, query)
+				? runInside(source, idx)
 				: arrive(source, source.open(query.params, true, query, idx));
 			if (value !== undefined) result = value;
 		});
@@ -124,14 +124,26 @@ export default function install(alasql, internal) {
 		insync = false;
 		return result;
 
-		// The callback of a function or an engine, which may give an error in place of rows
-		function giveTo(source) {
-			return function (rows, err) {
+		// Gives a function or an engine its callback, which may get an error in place of rows
+		function runInside(source, idx) {
+			let called = false;
+			const give = function (rows, err) {
+				called = true;
 				// They pass the source index as their second argument
 				if (!(err instanceof Error)) return arrive(source, rows);
 				if (insync) throw err;
 				return fail(err);
 			};
+			const value = source.runInside(query.params, give, idx, query);
+			// An async function can fail before it calls back, and then only its promise has the
+			// error. An error after that is not one of the query, and stays unhandled (#3385)
+			if (cb && !called && value instanceof Promise) {
+				value.catch(err => {
+					if (called) throw err;
+					fail(err);
+				});
+			}
+			return value;
 		}
 	}
 
@@ -579,66 +591,6 @@ export default function install(alasql, internal) {
 					}
 				}
 
-				// Optimization for WHERE column = expression
-			} else if (source.wxleftfn) {
-				if (!alasql.databases[source.databaseid].engineid) {
-					// Check if index exists
-					ixx =
-						alasql.databases[source.databaseid].tables[source.tableid].indices[
-							hash(source.wxleftfns + '`')
-						];
-				}
-				if (!alasql.databases[source.databaseid].tables[source.tableid].dirty && ixx) {
-					// Use old index if exists
-					source.ix = ixx;
-					// Reduce data (apply filter)
-					source.data = source.ix[source.wxrightfn(null, query.params, alasql)];
-				} else {
-					// Create new index
-					source.ix = {};
-					// Prepare scope
-					scope = {};
-					// Walking on each source line
-					i = 0;
-					ilen = source.data.length;
-					dataw;
-					//				while(source.getfn i<ilen) {
-
-					while (
-						(dataw = source.data[i]) ||
-						(source.getfn && (dataw = source.getfn(i))) ||
-						i < ilen
-					) {
-						if (source.getfn && !source.dontcache) source.data[i] = dataw;
-						//					for(var i=0, ilen=source.data.length; i<ilen; i++) {
-						scope[source.alias || source.tableid] = source.data[i];
-						// Create index entry
-						addr = source.wxleftfn(scope, query.params, alasql);
-						group = source.ix[addr];
-						if (!group) {
-							group = source.ix[addr] = [];
-						}
-						group.push(source.data[i]);
-						i++;
-					}
-					if (!alasql.databases[source.databaseid].engineid) {
-						alasql.databases[source.databaseid].tables[source.tableid].indices[
-							hash(source.wxleftfns + '`')
-						] = source.ix;
-					}
-				}
-				// Apply where filter to reduces rows
-				if (source.srcwherefns) {
-					if (source.data) {
-						scope = {};
-						source.data = source.data.filter(function (r) {
-							scope[source.alias] = r;
-							return source.srcwherefn.call(query, scope, query.params, alasql);
-						});
-					} else {
-						source.data = [];
-					}
-				}
 				// If there is no any optimization than apply srcwhere filter
 			} else if (source.srcwherefns && !source.dontcache) {
 				if (source.data) {

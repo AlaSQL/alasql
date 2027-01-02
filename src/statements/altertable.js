@@ -109,7 +109,6 @@ export default function install(alasql, internal) {
 				);
 			}
 
-			// 4.x: only the type changes, NOT NULL and DEFAULT are left out (v5.0.0, #3291)
 			var setsRules = internal.rules.modifyColumn !== 'v4';
 			var notnull = this.modifycolumn.notnull;
 			if (setsRules && notnull && table.data.some(row => typeof row[columnid] === 'undefined')) {

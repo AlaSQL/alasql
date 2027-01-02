@@ -1,6 +1,6 @@
 /*
-	The rules that differ between 4.x and 5.0, by name. Every default is the 4.x behaviour, so a
-	change of a result can be merged before 5.0 and still change nothing.
+	The rules that differ between 4.x and 5.0, by name. 'v4' is the 4.x behaviour. A rule starts
+	there, and its default changes when the 5.0 behaviour is ready.
 
 	The rules are internal. They are not on alasql, not in alasql.options and not documented.
 
@@ -21,12 +21,16 @@ export default function install(alasql, internal) {
 	internal.rules = {
 		// When two values are equal and which comes first: a name in internal.compare (compare.js)
 		compare: 'v4',
+		// What ALTER TABLE MODIFY COLUMN sets: 'full' is the type, NOT NULL and DEFAULT, and 'v4' is
+		// only the type
+		modifyColumn: 'full',
 		// Where NULL stands in ORDER BY without NULLS FIRST or NULLS LAST. Read from #3172 on
 		nullOrder: 'v4',
 		// The order of the rows of UNION, EXCEPT and INTERSECT. No code reads it yet
 		setOperationOrder: 'v4',
-		// If ALTER TABLE MODIFY COLUMN sets NOT NULL and DEFAULT (standard) or only the type
-		modifyColumn: 'v4',
+		// What REPLACE does with the columns of the old row that are not given: 'row' clears them, as
+		// the new row is written in full, and 'v4' keeps them
+		replaceColumns: 'row',
 	};
 
 	// Counts the changes. It is part of the key of the statement cache (cacheKey in core.js)

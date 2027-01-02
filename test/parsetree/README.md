@@ -27,7 +27,7 @@ A gap in the first two lists is a property of a class in `alasql.yy`, as `Select
 
 - In `printing.txt`, make `toString()` of that class write the part. New syntax needs this in the same pull request as the grammar.
 - In `compiling.txt`, keep what the compile works out on the compiled query or in a variable, and not on the parsed statement.
-- In `names.txt`, a new keyword took a name away from people who use it for a column or a table. Let the grammar accept it as a name.
+- In `names.txt`, a new keyword took a name away from people who use it for a column or a table. A keyword is a name by itself where the grammar has no other use for it, so the word is in the list `reserved` at the end of `src/alasqlparser.jison`, or a new rule uses it at that place.
 
 `FIXED` is a gap in the list that is gone. Remove it from the list, or run with `--update`. If you did not fix it, the last test with such a statement was removed or changed. Then keep a test for it.
 

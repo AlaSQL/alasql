@@ -12,9 +12,7 @@ Delete.queriesfn      changes
 ExistsValue.nick      changes
 FuncValue.nick        changes
 GroupExpression.nick  changes
-Insert.columns        changes
 Insert.queriesfn      changes
-Insert.values         changes
 JavaScript.nick       changes
 Join.joinmode         changes
 Join.using            changes

@@ -41,18 +41,19 @@ export default function install(alasql, internal) {
 		if (this.replaceonly) s = 'REPLACE ';
 		if (this.ignore) s += 'IGNORE ';
 		s += 'INTO ' + this.into.toString();
-		if (this.columns) s += '(' + this.columns.toString() + ')';
-		if (this.values) {
+		// INSERT ... SET is printed as it was written. The parser has made its columns and its
+		// one row of values from the SET list, so it compiles as VALUES does.
+		if (this.setcolumns) {
+			s += ' SET ';
+			s += this.setcolumns.map(col => col.toString()).join(', ');
+		} else if (this.columns) s += '(' + this.columns.toString() + ')';
+		if (this.values && !this.setcolumns) {
 			var values = this.values.map(function (value) {
 				return '(' + value.toString() + ')';
 			});
 			s += ' VALUES ' + values.join(',');
 		}
 		if (this.select) s += ' ' + this.select.toString();
-		if (this.setcolumns) {
-			s += ' SET ';
-			s += this.setcolumns.map(col => col.toString()).join(', ');
-		}
 		if (this.output) {
 			s += ' OUTPUT ';
 			s += this.output.columns.map(col => col.toString()).join(', ');
@@ -87,6 +88,10 @@ export default function install(alasql, internal) {
 	// The statement function gets the table to write to in target when that is an array (writeToArray)
 	function compileInsert(databaseid) {
 		var self = this;
+		// The insert of a table takes true to replace the whole row, and 'merge' to keep the columns
+		// of the old row that are not given, as in 4.x
+		const orreplace =
+			self.orreplace && internal.rules.replaceColumns === 'v4' ? 'merge' : self.orreplace;
 
 		const ref = internal.bind.table(self.into, databaseid);
 		databaseid = ref.databaseid;
@@ -119,6 +124,9 @@ export default function install(alasql, internal) {
 
 		// INSERT INTO table VALUES
 		if (this.values) {
+			// One tuple cannot read a preceding row. Keep the generator for multiple tuples
+			// and for VALUES ?, where a single parameter can supply any number of rows.
+			const singleTuple = this.values.length === 1 && Array.isArray(this.values[0]);
 			if (this.queries) {
 				this.queriesfn = internal.compileSubqueries(this.queries, databaseid);
 			}
@@ -248,6 +256,10 @@ export default function install(alasql, internal) {
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
+				// Object rows bypass the column list and its defaults above.
+				if (orreplace && orreplace !== 'merge' && sw && table.defaultfns) {
+					s += 'a={' + table.defaultfns + ',...a};';
+				}
 
 				// If this is a class
 				if (table.isclass) {
@@ -256,7 +268,7 @@ export default function install(alasql, internal) {
 					s += 'a.$id=db.counter++;';
 					s += 'db.objects[a.$id]=a;';
 				}
-				s += 'yield a;';
+				s += singleTuple ? 'return [a];' : 'yield a;';
 				if (rowsparam) {
 					s += '}';
 				}
@@ -264,7 +276,7 @@ export default function install(alasql, internal) {
 
 			rowsfn = new Function(
 				'db, params, alasql',
-				'var y;var a,x;' + dirty + 'return (function*(){' + s + '}).call(this);'
+				'var y;var a,x;' + dirty + (singleTuple ? s : 'return (function*(){' + s + '}).call(this);')
 			);
 			// 4.x: whether the rows go through the insert of the table is fixed here, when the
 			// statement compiles
@@ -291,7 +303,7 @@ export default function install(alasql, internal) {
 						function (r) {
 							return alasql.databases[databaseid].tables[tableid].insert(
 								r,
-								!!self.orreplace,
+								orreplace || false,
 								!!self.ignore
 							);
 						},
@@ -334,7 +346,7 @@ export default function install(alasql, internal) {
 							!target &&
 							!!db.tables[tableid].insert &&
 							function (r) {
-								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
+								return db.tables[tableid].insert(r, orreplace, self.ignore);
 							},
 						fill: function (row) {
 							var r = cloneDeep(row);
@@ -357,31 +369,6 @@ export default function install(alasql, internal) {
 				writeRows(target || db.tables[tableid], 'insert', [row], {push: true});
 				return 1;
 			};
-		} else if (this.setcolumns) {
-			// INSERT INTO table SET column = value - convert to VALUES equivalent
-			// Build column list and value expression list from SET columns
-			var columns = [];
-			var valueExprs = [];
-			this.setcolumns.forEach(function (setcol) {
-				columns.push(setcol.column);
-				valueExprs.push(setcol.expression);
-			});
-
-			// Temporarily transform to use VALUES path
-			var originalColumns = this.columns;
-			var originalValues = this.values;
-			this.columns = columns;
-			this.values = [valueExprs];
-
-			try {
-				// Reuse VALUES compilation logic by recursively calling compile
-				var compiledFn = compileInsert.call(this, databaseid);
-				return compiledFn;
-			} finally {
-				// Always restore original state
-				this.columns = originalColumns;
-				this.values = originalValues;
-			}
 		} else {
 			throw new Error('Wrong INSERT parameters');
 		}
