@@ -305,15 +305,16 @@ export default function install(alasql, internal) {
 					}
 					// TODO - add other cases
 				} else if (this.op === 'IS') {
+					// The grammar reads `a IS NOT b` as `a IS (NOT b)`. It is the opposite of `a IS b`
+					const isNot = this.right instanceof yy.UniOp && this.right.op === 'NOT';
+					const value = isNot ? this.right.right : this.right;
 					const leftOperand = leftJS();
-					const rightOperand = rightJS();
-					if (
-						this.right instanceof yy.NullValue ||
-						(this.right.op === 'NOT' && this.right.right instanceof yy.NullValue)
-					) {
-						s = `((${leftOperand} == null) === (${rightOperand} == null))`; // == null can't be ===
+					if (value instanceof yy.NullValue) {
+						s = `((${leftOperand} == null) === (${rightJS()} == null))`; // == null can't be ===
 					} else {
-						s = `((${leftOperand} == ${rightOperand}) || (${leftOperand} < 0 && true == ${rightOperand}))`;
+						const rightOperand = ref(value);
+						// Each number except 0 is TRUE
+						s = `${isNot ? '!' : ''}(${leftOperand} == ${rightOperand} || (${rightOperand} === true && !!Number(${leftOperand})))`;
 					}
 				} else if (this.op === '==') {
 					s = `alasql.utils.deepEqual(${leftJS()}, ${rightJS()})`;
