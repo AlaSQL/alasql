@@ -54,12 +54,13 @@ describe('Test 3170 - feature flags chosen when a statement is compiled', functi
 
 	const flag = {compare: 'test3170'};
 
-	it('C) Every feature flag is v4 by default', function () {
+	it('C) The defaults of the feature flags', function () {
 		assert.deepStrictEqual(internal.featureFlags, {
 			compare: 'v4',
 			nullValue: 'v4',
 			nullOrder: 'v4',
 			setOperationOrder: 'v4',
+			replaceColumns: 'row',
 		});
 	});
 
