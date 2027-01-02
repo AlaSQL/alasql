@@ -11,7 +11,8 @@
 	in the index of the key, table.uniqs[key.hh].
 */
 
-import {hash} from '../utils/helpers.js';
+import {hasNoValue} from '../engine/nullvalue.js';
+import {hash, extend, setOwn} from '../utils/helpers.js';
 
 // The schema of a table that has no rules yet. It is not enumerable, so that BEGIN TRANSACTION,
 // which keeps the database as JSON, and the storage engines see the table as before.
@@ -100,14 +101,18 @@ export function compileTableRules(table, alasql, internal) {
 		else table.checks.push(buildForeignKey(entry, schema, internal));
 	}
 
+	const valueJS = expression => {
+		const js = expression.toJS('r', '');
+		return internal.nullIsNull() ? internal.orNullJS(js) : js;
+	};
 	if (schema.defaults && once(schema.defaults)) {
 		table.defaultfns = schema.defaults
-			.map(d => JSON.stringify('' + d.columnid) + ':' + d.expression.toJS('r', ''))
+			.map(d => JSON.stringify('' + d.columnid) + ':' + valueJS(d.expression))
 			.join(',');
 	}
 	if (schema.onupdate && once(schema.onupdate)) {
 		table.onupdatefns = schema.onupdate
-			.map(u => `r[${JSON.stringify(u.columnid)}]=` + u.expression.toJS('r', ''))
+			.map(u => `r[${JSON.stringify(u.columnid)}]=` + valueJS(u.expression))
 			.join(';');
 	}
 }
@@ -119,6 +124,33 @@ function once(entry) {
 	if (built.has(entry)) return false;
 	built.add(entry);
 	return true;
+}
+
+/**
+ * With the feature flag nullValue (#2588): a function that makes a row of an object whose values
+ * are taken as they are, as in INSERT ... SELECT. The row has every declared column of the table.
+ * A column without a value gets its default, or else null, and NULL is null in every column.
+ * @param {object} table
+ * @returns {function} (object, db, params, alasql) gives a new object
+ */
+export function rowFiller(table) {
+	const columnids = (table.columns || []).map(col => col.columnid);
+	const defaultsOf = new Function(
+		'r,db,params,alasql',
+		'var y;return {' + (table.defaultfns || '') + '}'
+	);
+	return function (object, db, params, alasql) {
+		// VALUES ? can hold something else than an object, and it is stored as it is
+		if (object === null || typeof object !== 'object') return object;
+		const row = {};
+		for (const columnid of columnids) setOwn(row, columnid, null);
+		extend(row, defaultsOf(object, db, params, alasql));
+		for (const key of Object.keys(object)) {
+			const value = object[key];
+			setOwn(row, key, hasNoValue(value) ? null : value);
+		}
+		return row;
+	};
 }
 
 /**
@@ -296,7 +328,8 @@ function rebuildKeyIndex(table, key) {
 	});
 }
 
-export function checkRow(table, r, params, alasql) {
+// isMissing says what NOT NULL refuses. CREATE TABLE gives it (home in createtable.js)
+export function checkRow(table, r, params, alasql, isMissing) {
 	for (const check of table.checks || []) {
 		// A CHECK that gives NULL passes, only false fails
 		if (check.fn(r, params, alasql) === false) {
@@ -304,7 +337,7 @@ export function checkRow(table, r, params, alasql) {
 		}
 	}
 	for (const column of table.columns) {
-		if (column.notnull && typeof r[column.columnid] === 'undefined') {
+		if (column.notnull && isMissing(r[column.columnid])) {
 			throw new Error('Wrong NULL value in NOT NULL column ' + column.columnid);
 		}
 	}

@@ -203,7 +203,7 @@ function replaceRows(data, rows) {
 // One row of INSERT. Gives false when IGNORE skips the row. 4.x: alasql.inserted keeps the
 // row when a BEFORE or INSTEAD OF trigger stops it (#3314)
 export function insertRow(r, orreplace, ignore, home) {
-	var {alasql, databaseid, params} = home;
+	var {alasql, databaseid, params, isMissing} = home;
 	var oldinserted = alasql.inserted;
 	alasql.inserted = [r];
 
@@ -246,7 +246,7 @@ export function insertRow(r, orreplace, ignore, home) {
 	}
 
 	// 4.x: the checks of INSERT get no params (#3313)
-	checkRow(table, r, {}, alasql);
+	checkRow(table, r, {}, alasql, isMissing);
 	syncKeyIndexes(table);
 
 	var toreplace;
@@ -319,7 +319,7 @@ export function insertRow(r, orreplace, ignore, home) {
 // One row of UPDATE: the row at index i becomes a changed copy. Gives false when a BEFORE
 // UPDATE trigger stops it
 export function updateRow(assignfn, i, params, home) {
-	var {alasql, databaseid} = home;
+	var {alasql, databaseid, isMissing} = home;
 	var table = this;
 	// TODO: Analyze the speed
 	var r = cloneDeep(table.data[i]);
@@ -352,7 +352,7 @@ export function updateRow(assignfn, i, params, home) {
 	}
 	if (escape) return;
 
-	checkRow(table, r, params, alasql);
+	checkRow(table, r, params, alasql, isMissing);
 
 	if (!keysAfterUpdate(table, r, keys)) throw new Error('Record already exists');
 	reindexRow(table, r);

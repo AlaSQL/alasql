@@ -85,16 +85,15 @@ export default function install(alasql, internal) {
 				defaultfns: null, // TODO defaultfns!!!
 			};
 
-			var defaultfn = function () {};
-
 			table.columns.push(col);
 			table.xcolumns[columnid] = col;
 			// 4.x: the new column gets none of its rules: NOT NULL, DEFAULT, PRIMARY KEY, UNIQUE,
 			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, #3290)
 			if (table.schema) addSchemaColumn(table, col);
 
+			const empty = internal.makeNull();
 			for (let i = 0, ilen = table.data.length; i < ilen; i++) {
-				table.data[i][columnid] = defaultfn();
+				table.data[i][columnid] = empty;
 			}
 
 			return 1;

@@ -1,6 +1,7 @@
 import {cloneDeep} from '../utils/helpers.js';
 import {RunContext} from '../engine/runcontext.js';
 import {writeRows, writeToArray, outputRows} from './write.js';
+import {rowFiller} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -114,6 +115,30 @@ export default function install(alasql, internal) {
 		var sw = '';
 		var dirty = toArray ? '' : "db.tables['" + tableid + "'].dirty=true;";
 
+		// With the feature flag nullValue a row has every declared column, and null for NULL (#2588)
+		var nulls = internal.nullIsNull();
+		var fillrow = nulls && !toArray && rowFiller(table);
+
+		// A key of a row as code. The computed form is an own key for any name, and a plain name
+		// is a literal key, as an object of those is built faster
+		var keyJS = function (columnid) {
+			var name = JSON.stringify(columnid);
+			return /^[a-z]\w*$/i.test(columnid) ? name : '[' + name + ']';
+		};
+		// A value of VALUES as it is stored, converted as in 4.x, but NULL is null in every type
+		var storedJS = function (columnid, value, column) {
+			var type = column && column.dbtypeid;
+			var js = value.toJS();
+			if (['INT', 'FLOAT', 'NUMBER', 'MONEY'].includes(type)) {
+				js = internal.strictJS([js], ([y]) => '+' + y);
+			} else if (alasql.fn[type]) {
+				js = internal.strictJS([js], ([y]) => 'new ' + type + '(' + y + ')');
+			} else {
+				js = internal.orNullJS(js);
+			}
+			return keyJS(columnid) + ':' + js;
+		};
+
 		// rowsfn gives the rows of VALUES one at a time, so each row can read the rows before it
 		var rowsfn;
 		var selectfn;
@@ -130,6 +155,7 @@ export default function install(alasql, internal) {
 			//		console.log(1);
 			self.values.forEach(function (values) {
 				var ss = [];
+				var given = [];
 
 				//			s += 'db.tables[\''+tableid+'\'].data.push({';
 
@@ -144,6 +170,11 @@ export default function install(alasql, internal) {
 					self.columns.forEach(function (col, idx) {
 						// Leave the column out so the table default fills it
 						if (values[idx] instanceof yy.DefaultValue) return;
+						if (nulls) {
+							given.push(col.columnid);
+							ss.push(storedJS(col.columnid, values[idx], (table.xcolumns || {})[col.columnid]));
+							return;
+						}
 						//console.log(db.tables, tableid, table);
 						//			ss.push(col.columnid +':'+ self.values[idx].value.toString());
 						//			console.log(rec[f.name.value]);
@@ -186,6 +217,11 @@ export default function install(alasql, internal) {
 						}
 						table.columns.forEach(function (col, idx) {
 							if (values[idx] instanceof yy.DefaultValue) return;
+							if (nulls) {
+								given.push(col.columnid);
+								ss.push(storedJS(col.columnid, values[idx], col));
+								return;
+							}
 							var q = "'" + col.columnid + "':";
 							//						var val = values[idx].toJS();
 
@@ -240,15 +276,21 @@ export default function install(alasql, internal) {
 				if (table.defaultfns) {
 					ss.unshift(table.defaultfns);
 				}
+				// The columns without a value, in the order of the table
+				if (nulls && table.columns && table.columns.some(col => !given.includes(col.columnid))) {
+					ss.unshift(...table.columns.map(col => keyJS(col.columnid) + ':null'));
+				}
 				// VALUES ? with an array of records inserts each record (#696)
 				var rowsparam = sw && values instanceof yy.ParamValue;
 				if (rowsparam) {
 					s += 'var pa=' + sw + ';';
 					s +=
 						'if(!(Array.isArray(pa)&&pa.every(function(r){return r!==null&&typeof r==="object"})))pa=[pa];';
-					s += 'for(var pi=0;pi<pa.length;pi++){a=pa[pi];';
+					s +=
+						'for(var pi=0;pi<pa.length;pi++){a=' +
+						(fillrow ? 'fillrow(pa[pi],db,params,alasql);' : 'pa[pi];');
 				} else if (sw) {
-					s += 'a=' + sw + ';';
+					s += 'a=' + (fillrow ? 'fillrow(' + sw + ',db,params,alasql);' : sw + ';');
 				} else {
 					s += 'a={' + ss.join(',') + '};';
 				}
@@ -266,10 +308,13 @@ export default function install(alasql, internal) {
 				}
 			});
 
-			rowsfn = new Function(
-				'db, params, alasql',
-				'var y;var a,x;' + dirty + (singleTuple ? s : 'return (function*(){' + s + '}).call(this);')
-			);
+			s =
+				'var y;var a,x;' +
+				dirty +
+				(singleTuple ? s : 'return (function*(){' + s + '}).call(this);');
+			rowsfn = fillrow
+				? new Function('fillrow', 'return function(db,params,alasql){' + s + '}')(fillrow)
+				: new Function('db, params, alasql', s);
 			// 4.x: whether the rows go through the insert of the table is fixed here, when the
 			// statement compiles
 			var hasinsert = !!table.insert;
@@ -329,7 +374,11 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
+				var filledRows = function* (rows, db, params) {
+					for (var row of rows) yield fillrow(cloneDeep(row), db, params, alasql);
+				};
 				var insertfn = function (db, params, alasql, res, target) {
+					if (fillrow) res = filledRows(res, db, params);
 					var written = writeRows(target || db.tables[tableid], 'insert', res, {
 						output: !!self.output,
 						countSkipped: true,
@@ -340,11 +389,13 @@ export default function install(alasql, internal) {
 							function (r) {
 								return db.tables[tableid].insert(r, self.orreplace, self.ignore);
 							},
-						fill: function (row) {
-							var r = cloneDeep(row);
-							defaultfn(r, db, params, alasql);
-							return r;
-						},
+						fill:
+							!fillrow &&
+							function (row) {
+								var r = cloneDeep(row);
+								defaultfn(r, db, params, alasql);
+								return r;
+							},
 					});
 					if (self.output) return outputRows(self.output, written.output);
 
@@ -357,7 +408,9 @@ export default function install(alasql, internal) {
 			var defaultrowfn = new Function('db,params,alasql', 'return {' + table.defaultfns + '};');
 			// INSERT ... DEFAULT VALUES skips every rule and trigger, also with an insert function
 			var insertfn = function (db, params, alasql, res, target) {
-				var row = defaultrowfn.call(this, db, params, alasql);
+				var row = fillrow
+					? fillrow({}, db, params, alasql)
+					: defaultrowfn.call(this, db, params, alasql);
 				writeRows(target || db.tables[tableid], 'insert', [row], {push: true});
 				return 1;
 			};
