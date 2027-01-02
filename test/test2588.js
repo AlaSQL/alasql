@@ -927,4 +927,125 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.deepStrictEqual(run(sql, [[{i: 1}]]), [{l: [1, null], o: {a: null}}]);
 		});
 	});
+
+	describe('11. SEARCH, PIVOT and the storage engines', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+
+		it('A) A selector of SEARCH gives null', function () {
+			const rows = [{a: 1}, {a: null}, {}, {a: NaN}];
+			assert.deepStrictEqual(run('SEARCH / EX(a) FROM ?', [rows]), [1, null, null, null]);
+			assert.deepStrictEqual(run('SEARCH / RETURN(a, a + 1 AS b) FROM ?', [rows.slice(0, 3)]), [
+				{a: 1, b: 2},
+				{a: null, b: null},
+				{a: null, b: null},
+			]);
+			assert.deepStrictEqual(run('SEARCH / ROW(a) FROM ?', [rows]), [[1], [null], [null], [null]]);
+			assert.deepStrictEqual(run('SEARCH / WHERE(a IS NULL) FROM ?', [rows]).length, 3);
+			assert.strictEqual(run('SEARCH VALUE / EX(nosuch) FROM ?', [rows]), null);
+		});
+
+		it('B) SUM, AVG, MIN and MAX of SEARCH skip NULL', function () {
+			const rows = [{a: 4}, {a: null}, {}, {a: 2}];
+			const values = name => run('SEARCH ' + name + '(/ EX(a)) FROM ?', [rows]);
+			assert.deepStrictEqual(values('SUM'), [6]);
+			assert.deepStrictEqual(values('AVG'), [3]);
+			assert.deepStrictEqual(values('MIN'), [2]);
+			assert.deepStrictEqual(values('MAX'), [4]);
+			for (const name of ['SUM', 'AVG', 'MIN', 'MAX']) {
+				assert.deepStrictEqual(run('SEARCH ' + name + '(/ EX(a)) FROM ?', [[{}, {}]]), [null]);
+			}
+		});
+
+		it('C) DISTINCT, LIKE and / of SEARCH read a null', function () {
+			const rows = [{a: null}, {a: 'x'}, {a: null}, {a: 'null'}];
+			assert.strictEqual(run('SEARCH DISTINCT(/ a) FROM ?', [rows]).length, 3);
+			assert.deepStrictEqual(run('SEARCH / a LIKE "x%" FROM ?', [rows]), ['x']);
+			assert.deepStrictEqual(run('SEARCH / / FROM ?', [[null, {a: 1}]]), [1]);
+		});
+
+		it('D) An empty cell of PIVOT is null, and NULL is a group of its own', function () {
+			const rows = [
+				{g: 'p', d: 'mon', v: 1},
+				{g: 'q', d: 'tue', v: 2},
+				{g: '', d: 'mon', v: 3},
+				{d: 'mon', v: 4},
+				{g: null, d: 'tue', v: 5},
+			];
+			assert.deepStrictEqual(run('SELECT g, d, v FROM ? PIVOT (SUM(v) FOR d)', [rows]), [
+				{g: 'p', mon: 1, tue: null},
+				{g: 'q', tue: 2, mon: null},
+				{g: '', mon: 3, tue: null},
+				{g: null, mon: 4, tue: 5},
+			]);
+			assert.deepStrictEqual(
+				run('SELECT g, d, v FROM ? PIVOT (SUM(v) FOR d IN (mon, wed))', [rows.slice(0, 1)]),
+				[{g: 'p', mon: 1, wed: null}]
+			);
+			// As in GROUP BY, FIRST and LAST keep a NULL
+			const order = [
+				{g: 1, d: 'mon'},
+				{g: 1, d: 'mon', v: 7},
+				{g: 1, d: 'mon', v: 8},
+			];
+			const pivoted = name => run('SELECT g, d, v FROM ? PIVOT (' + name + '(v) FOR d)', [order]);
+			assert.deepStrictEqual(pivoted('FIRST'), [{g: 1, mon: null}]);
+			assert.deepStrictEqual(pivoted('LAST'), [{g: 1, mon: 8}]);
+			assert.deepStrictEqual(pivoted('MIN'), [{g: 1, mon: 7}]);
+		});
+
+		it('E) UNPIVOT gives null', function () {
+			assert.deepStrictEqual(
+				run('SELECT g, mon, tue FROM ? UNPIVOT (v FOR d IN (mon, tue))', [[{g: 1, mon: 5}]]),
+				[
+					{g: 1, d: 'mon', v: 5},
+					{g: 1, d: 'tue', v: null},
+				]
+			);
+		});
+
+		it('F) A table of localStorage has null in every column without a value', function () {
+			const previous = global.localStorage;
+			const DOMStorage = require('dom-storage');
+			global.localStorage = new DOMStorage(null, {strict: false});
+			featureFlag(flag, function (alasql) {
+				const autocommit = alasql.options.autocommit;
+				alasql.options.autocommit = true;
+				alasql('DROP localStorage DATABASE IF EXISTS ls2588');
+				alasql('CREATE localStorage DATABASE ls2588');
+				alasql('ATTACH localStorage DATABASE ls2588 AS test2588');
+				try {
+					alasql('CREATE TABLE test2588.t (a INT, b INT, c STRING)');
+					alasql('INSERT INTO test2588.t (a) VALUES (1)');
+					alasql('INSERT INTO test2588.t SELECT a FROM ?', [[{a: 2}]]);
+					alasql('SELECT a INTO test2588.t FROM ?', [[{a: 3}]]);
+					assert.deepStrictEqual(
+						alasql('SELECT * FROM test2588.t'),
+						[1, 2, 3].map(a => ({a, b: null, c: null}))
+					);
+					assert.deepStrictEqual(
+						alasql('SELECT COLUMN a FROM test2588.t WHERE b IS NULL'),
+						[1, 2, 3]
+					);
+				} finally {
+					alasql('DETACH DATABASE test2588');
+					alasql('DROP localStorage DATABASE IF EXISTS ls2588');
+					alasql.options.autocommit = autocommit;
+					global.localStorage = previous;
+				}
+			});
+		});
+
+		it('G) The engine for SQL.js writes the word NULL', function () {
+			featureFlag(flag, function (alasql) {
+				const written = [];
+				alasql.databases.test2588 = {sqldb: {exec: sql => written.push(sql)}};
+				try {
+					alasql.engines.SQLITE.intoTable('test2588', 't', [{a: 1, b: null}]);
+				} finally {
+					delete alasql.databases.test2588;
+				}
+				assert.deepStrictEqual(written, ['INSERT INTO t (a,b) VALUES (1,NULL)']);
+			});
+		});
+	});
 });

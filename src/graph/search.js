@@ -1,4 +1,5 @@
 import {RunContext} from '../engine/runcontext.js';
+import {hasNoValue, isNull} from '../engine/nullvalue.js';
 import {cloneDeep, distinctArray} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
@@ -52,13 +53,18 @@ export default function install(alasql, internal) {
 				// if(cb) res = cb(res);
 				return res;
 			};
-			statement.query = {};
+			// Without a value the result is null with the feature flag nullValue (src/select/select.js)
+			statement.query = {none: internal.makeNull()};
 			return statement;
 		}
 
 		#doSearch(databaseid, params, queriesfn, cb) {
 			var res;
-			var stope = {};
+			// With the feature flag nullValue a selector reads null and undefined alike, and gives null
+			const nulls = internal.nullIsNull();
+			var stope = {nulls};
+			// The numbers that SUM, AVG, MIN and MAX read
+			const numbersOf = found => (nulls ? found.filter(v => !hasNoValue(v)) : found);
 			var fromdata;
 			var selectors = cloneDeep(this.selectors);
 			// The selectors run with this as this, so their expressions find the subqueries, and a
@@ -160,14 +166,14 @@ export default function install(alasql, internal) {
 					} else if (sel.selid === 'DISTINCT') {
 						var nest;
 						if (typeof sel.args === 'undefined' || sel.args.length === 0) {
-							nest = distinctArray(value);
+							nest = distinctArray(value, nulls);
 						} else {
 							nest = processSelector(sel.args, 0, value);
 						}
 						if (nest.length === 0) {
 							return [];
 						} else {
-							var res = distinctArray(nest);
+							var res = distinctArray(nest, nulls);
 							if (sidx + 1 + 1 > selectors.length) {
 								return res;
 							} else {
@@ -243,7 +249,7 @@ export default function install(alasql, internal) {
 						sel.args.forEach(function (se) {
 							nest = nest.concat(processSelector(se, 0, value));
 						});
-						var nest = distinctArray(nest);
+						var nest = distinctArray(nest, nulls);
 						if (nest.length === 0) {
 							return [];
 						} else {
@@ -394,9 +400,8 @@ export default function install(alasql, internal) {
 					} else if (sel.selid === 'SUM') {
 						var nest = processSelector(sel.args, 0, value);
 						if (nest.length > 0) {
-							var val = nest.reduce(function (sum, current) {
-								return sum + current;
-							}, 0);
+							const numbers = numbersOf(nest);
+							val = numbers.length === 0 ? null : numbers.reduce((sum, v) => sum + v, 0);
 						} else {
 							return [];
 						}
@@ -408,10 +413,11 @@ export default function install(alasql, internal) {
 					} else if (sel.selid === 'AVG') {
 						nest = processSelector(sel.args, 0, value);
 						if (nest.length > 0) {
+							const numbers = numbersOf(nest);
 							val =
-								nest.reduce(function (sum, current) {
-									return sum + current;
-								}, 0) / nest.length;
+								numbers.length === 0
+									? null
+									: numbers.reduce((sum, v) => sum + v, 0) / numbers.length;
 						} else {
 							return [];
 						}
@@ -463,9 +469,9 @@ export default function install(alasql, internal) {
 						if (nest.length === 0) {
 							return [];
 						}
-						var val = nest.reduce(function (min, current) {
-							return Math.min(min, current);
-						}, Infinity);
+						const numbers = numbersOf(nest);
+						val =
+							numbers.length === 0 ? null : numbers.reduce((min, v) => Math.min(min, v), Infinity);
 						if (sidx + 1 + 1 > selectors.length) {
 							return [val];
 						} else {
@@ -476,9 +482,9 @@ export default function install(alasql, internal) {
 						if (nest.length === 0) {
 							return [];
 						}
-						var val = nest.reduce(function (max, current) {
-							return Math.max(max, current);
-						}, -Infinity);
+						const numbers = numbersOf(nest);
+						val =
+							numbers.length === 0 ? null : numbers.reduce((max, v) => Math.max(max, v), -Infinity);
 						if (sidx + 1 + 1 > selectors.length) {
 							return [val];
 						} else {
@@ -754,6 +760,15 @@ export default function install(alasql, internal) {
 		}
 	};
 
+	// The function of an expression in a selector. x is the current value
+	const expressionFn = js =>
+		new Function('x,alasql,params', internal.declareYJS() + 'return ' + js);
+	// The code of a value that a selector gives or stores
+	const valueJS = (internal.storedJS = function (expression) {
+		const js = expression.toJS('x', '');
+		return internal.nullIsNull() ? internal.orNullJS(js) : js;
+	});
+
 	// List of search functions
 	alasql.srch = {
 		PROP(val, args, stope) {
@@ -786,16 +801,16 @@ export default function install(alasql, internal) {
 				typeof args !== 'object' ||
 				typeof val[args[0]] === 'undefined'
 			) {
-				return {status: 1, values: [undefined]};
+				return {status: 1, values: [internal.makeNull()]};
 			} else {
 				return {status: 1, values: [val[args[0]]]};
 			}
 		},
 
 		EQ(val, args, stope, params) {
-			var exprs = args[0].toJS('x', '');
-			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
-			if (val === exprfn.call(this, val, alasql, params)) {
+			var exprfn = expressionFn(args[0].toJS('x', ''));
+			// NULL is not equal to NULL
+			if (val === exprfn.call(this, val, alasql, params) && !(stope.nulls && isNull(val))) {
 				return {status: 1, values: [val]};
 			} else {
 				return {status: -1, values: []};
@@ -804,21 +819,14 @@ export default function install(alasql, internal) {
 
 		// Test expression
 		LIKE(val, args, stope, params) {
-			var exprs = args[0].toJS('x', '');
-			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
+			var exprfn = expressionFn(args[0].toJS('x', ''));
+			const pattern = exprfn.call(this, val, alasql, params);
+			if (stope.nulls && (isNull(val) || isNull(pattern))) return {status: -1, values: []};
 			if (
 				val
 					.toUpperCase()
 					.match(
-						new RegExp(
-							'^' +
-								exprfn
-									.call(this, val, alasql, params)
-									.toUpperCase()
-									.replace(/%/g, '.*')
-									.replace(/\?|_/g, '.') +
-								'$'
-						),
+						new RegExp('^' + pattern.toUpperCase().replace(/%/g, '.*').replace(/\?|_/g, '.') + '$'),
 						'g'
 					)
 			) {
@@ -873,7 +881,7 @@ export default function install(alasql, internal) {
 
 		CHILD(val, args, stope) {
 			//    	console.log(641,val);
-			if (typeof val === 'object') {
+			if (typeof val === 'object' && !(stope.nulls && val === null)) {
 				if (Array.isArray(val)) {
 					return {status: 1, values: val};
 				} else {
@@ -911,8 +919,7 @@ export default function install(alasql, internal) {
 
 		// Test expression
 		WHERE(val, args, stope, params) {
-			var exprs = args[0].toJS('x', '');
-			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
+			var exprfn = expressionFn(args[0].toJS('x', ''));
 			if (exprfn.call(this, val, alasql, params)) {
 				return {status: 1, values: [val]};
 			} else {
@@ -968,8 +975,7 @@ export default function install(alasql, internal) {
 
 		// Transform expression
 		EX(val, args, stope, params) {
-			var exprs = args[0].toJS('x', '');
-			var exprfn = new Function('x,alasql,params', 'return ' + exprs);
+			var exprfn = expressionFn(valueJS(args[0]));
 			return {status: 1, values: [exprfn.call(this, val, alasql, params)]};
 		},
 
@@ -978,8 +984,7 @@ export default function install(alasql, internal) {
 			var res = {};
 			if (args && args.length > 0) {
 				args.forEach(arg => {
-					var exprs = arg.toJS('x', '');
-					var exprfn = new Function('x,alasql,params', 'return ' + exprs);
+					var exprfn = expressionFn(valueJS(arg));
 					if (typeof arg.as === 'undefined') {
 						arg.as = arg.toString();
 					}
@@ -1061,7 +1066,7 @@ export default function install(alasql, internal) {
 		// Transform expression
 		AT(val, args) {
 			var v = alasql.vars[args[0]];
-			return {status: 1, values: [v]};
+			return {status: 1, values: [v === undefined ? internal.makeNull() : v]};
 		},
 
 		// Transform expression
@@ -1084,15 +1089,15 @@ export default function install(alasql, internal) {
 			var s = args
 				.map(function (st) {
 					if (st.method === '@') {
-						return `alasql.vars[${JSON.stringify(st.variable)}]=` + st.expression.toJS('x', '');
+						return `alasql.vars[${JSON.stringify(st.variable)}]=` + valueJS(st.expression);
 					} else if (st.method === '$') {
-						return `params[${JSON.stringify(st.variable)}]=` + st.expression.toJS('x', '');
+						return `params[${JSON.stringify(st.variable)}]=` + valueJS(st.expression);
 					} else {
-						return `x[${JSON.stringify(st.column.columnid)}]=` + st.expression.toJS('x', '');
+						return `x[${JSON.stringify(st.column.columnid)}]=` + valueJS(st.expression);
 					}
 				})
 				.join(';');
-			var setfn = new Function('x,params,alasql', s);
+			var setfn = new Function('x,params,alasql', internal.declareYJS() + s);
 
 			setfn.call(this, val, params, alasql);
 
@@ -1101,7 +1106,7 @@ export default function install(alasql, internal) {
 
 		ROW(val, args, stope, params) {
 			var s = 'var y;return [';
-			s += args.map(arg => arg.toJS('x', '')).join(',');
+			s += args.map(valueJS).join(',');
 			s += ']';
 			var setfn = new Function('x,params,alasql', s);
 			var rv = setfn.call(this, val, params, alasql);
@@ -1211,7 +1216,7 @@ export default function install(alasql, internal) {
 			s += 'return 0;';
 			s += sk + 'return -1';
 			//console.log(s);
-			return new Function('a,b', s);
+			return new Function('a,b', internal.declareYJS() + s);
 		}
 	};
 }

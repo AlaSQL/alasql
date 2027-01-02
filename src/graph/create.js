@@ -1,6 +1,6 @@
 import {extend} from '../utils/helpers.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -56,10 +56,10 @@ export default function install(alasql) {
 		if (this.sets && this.sets.length > 0) {
 			var s = this.sets
 				.map(function (st) {
-					return `x[${JSON.stringify(st.column.columnid)}]=` + st.expression.toJS('x', '');
+					return `x[${JSON.stringify(st.column.columnid)}]=` + internal.storedJS(st.expression);
 				})
 				.join(';');
-			var setfn = new Function('x,params,alasql', s);
+			var setfn = new Function('x,params,alasql', internal.declareYJS() + s);
 		}
 
 		// Todo: check for content, select and default
@@ -129,7 +129,7 @@ export default function install(alasql) {
 		if (this.sets && this.sets.length > 0) {
 			var s = this.sets
 				.map(function (st) {
-					return `x[${JSON.stringify(st.column.columnid)}]=` + st.expression.toJS('x', '');
+					return `x[${JSON.stringify(st.column.columnid)}]=` + internal.storedJS(st.expression);
 				})
 				.join(';');
 			var setfn = new Function('x,params,alasql', 'var y;' + s);

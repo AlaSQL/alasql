@@ -47,6 +47,13 @@ export default function install(alasql, internal) {
 	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${hasNoValueJS('y')}?null:y)`);
 
 	/**
+	 * With the flag: the start of a generated function that does not declare y in 4.x, where the
+	 * code of an expression writes a global y.
+	 * @returns {string} Code
+	 */
+	internal.declareYJS = () => (internal.nullIsNull() ? 'var y;' : '');
+
+	/**
 	 * With the flag: a value as a part of a key, where NULL is one value, and not the same as the
 	 * text 'null'.
 	 * @param {string} js The code of the value

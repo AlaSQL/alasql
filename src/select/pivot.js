@@ -1,7 +1,7 @@
-import {isNull} from '../engine/nullvalue.js';
-import {cloneDeep} from '../utils/helpers.js';
+import {isNull, NULL_KEY} from '../engine/nullvalue.js';
+import {cloneDeep, setOwn} from '../utils/helpers.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	// Pivot functions
 	/**
@@ -19,6 +19,10 @@ export default function install(alasql) {
 		var columnid = self.pivot.columnid;
 		var aggr = self.pivot.expr.aggregatorid;
 		var inlist = self.pivot.inlist;
+
+		// With the feature flag nullValue: NULL is a group of its own and not that of '', and a
+		// cell without a row is null
+		const nulls = internal.nullIsNull();
 
 		var exprcolid = null;
 
@@ -69,7 +73,7 @@ export default function install(alasql) {
 
 				var gx = cols
 					.map(function (colid) {
-						return isNull(d[colid]) ? '' : d[colid];
+						return isNull(d[colid]) ? (nulls ? NULL_KEY : '') : d[colid];
 					})
 					.join('`');
 
@@ -79,7 +83,7 @@ export default function install(alasql) {
 					gr[gx] = g;
 					data.push(g);
 					cols.forEach(function (colid) {
-						g[colid] = d[colid];
+						g[colid] = nulls ? (d[colid] ?? null) : d[colid];
 					});
 				}
 
@@ -88,7 +92,7 @@ export default function install(alasql) {
 				}
 
 				var pivotColValue = d[columnid];
-				var aggValue = d[exprcolid];
+				var aggValue = nulls ? (d[exprcolid] ?? null) : d[exprcolid];
 
 				// Increment count only for non-null/undefined values when calculating AVG
 				if (ga[gx][pivotColValue]) {
@@ -176,6 +180,13 @@ export default function install(alasql) {
 				newcols = inlist;
 			} else {
 				newcols.sort();
+			}
+			if (nulls) {
+				for (const row of data) {
+					for (const newcol of newcols) {
+						if (!Object.hasOwn(row, newcol)) setOwn(row, newcol, null);
+					}
+				}
 			}
 
 			// Find original column definition - might be basic if SELECT * was used
@@ -344,7 +355,7 @@ export default function install(alasql) {
 			})
 			.concat([{columnid: forcolumnid}, {columnid: tocolumnid}]);
 
-		//	console.log(inlist, tocolumnid, forcolumnid);
+		const valueOf = internal.nullIsNull() ? value => value ?? null : value => value;
 
 		return function () {
 			// The query of the run this is called on, not the compiled query (#2596)
@@ -363,10 +374,10 @@ export default function install(alasql) {
 				inlist.forEach(function (colid) {
 					var nd = {};
 					xcols.forEach(function (xcolid) {
-						nd[xcolid] = d[xcolid];
+						nd[xcolid] = valueOf(d[xcolid]);
 					});
 					nd[forcolumnid] = colid;
-					nd[tocolumnid] = d[colid];
+					nd[tocolumnid] = valueOf(d[colid]);
 					data.push(nd);
 				});
 			});

@@ -1,4 +1,6 @@
-export default function install(alasql) {
+import {isNull} from '../engine/nullvalue.js';
+
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	//
 	// 93sqlite.js
@@ -160,6 +162,7 @@ export default function install(alasql) {
 			s += keys
 				.map(function (k) {
 					var v = d[k];
+					if (isNull(v) && internal.nullIsNull()) return 'NULL';
 					if (typeof v == 'string') v = "'" + v + "'";
 					return v;
 				})
