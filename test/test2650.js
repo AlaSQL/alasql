@@ -135,7 +135,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 		]);
 	});
 
-	it('B) INSERT SELECT counts and outputs the rows that IGNORE skips', function () {
+	it('B) INSERT SELECT does not count or output the rows that IGNORE skips (#3308)', function () {
 		check([
 			['CREATE TABLE b0 (x INT)', 1],
 			['INSERT INTO b0 VALUES (1), (2), (1)', 3],
@@ -144,15 +144,9 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 				'INSERT INTO b1 SELECT x AS id FROM b0',
 				'ERR Cannot insert record, because it already exists in primary key index',
 			],
-			['INSERT IGNORE INTO b1 SELECT x AS id FROM b0', 3],
-			[
-				'INSERT IGNORE INTO b1 SELECT x AS id, 6 AS v FROM b0 OUTPUT *',
-				[
-					{id: 1, v: 6},
-					{id: 2, v: 6},
-					{id: 1, v: 6},
-				],
-			],
+			// The INSERT that threw left 1 and 2 in the table, so IGNORE skips all three rows
+			['INSERT IGNORE INTO b1 SELECT x AS id FROM b0', 0],
+			['INSERT IGNORE INTO b1 SELECT x AS id, 6 AS v FROM b0 OUTPUT *', []],
 			['INSERT INTO b1 SELECT x + 10 AS id FROM b0 WHERE x = 2 OUTPUT id, v', [{id: 12, v: 5}]],
 			[
 				'INSERT OR REPLACE INTO b1 SELECT x AS id, 9 AS v FROM b0 OUTPUT *',
@@ -222,7 +216,8 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			],
 			['UPDATE e1 SET v = 4 WHERE id = 3 OUTPUT *', [{id: 3, v: 4, w: 9}]],
 			['CREATE TRIGGER e1b BEFORE UPDATE ON e1 NO2650', 1],
-			['UPDATE e1 SET v = 0', 3],
+			// The trigger stops every row, so none is counted (#3309)
+			['UPDATE e1 SET v = 0', 0],
 			[
 				() => took(),
 				[
@@ -296,11 +291,12 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TRIGGER g2i INSTEAD OF INSERT ON g2 LOG2650', 1],
 			['CREATE TRIGGER g2u INSTEAD OF UPDATE ON g2 LOG2650', 1],
 			['CREATE TRIGGER g2d INSTEAD OF DELETE ON g2 LOG2650', 1],
-			['INSERT INTO g2 VALUES (1, 2) OUTPUT *', [{a: 1, b: 2}]],
+			// The INSTEAD OF triggers take the rows, so INSERT and UPDATE output none (#3309)
+			['INSERT INTO g2 VALUES (1, 2) OUTPUT *', []],
 			[() => took(), [[{a: 1, b: 2}]]],
 			['SELECT * FROM g2', []],
 			[t => t.g2.data.push({a: 1, b: 2}), 1],
-			['UPDATE g2 SET b = 3 OUTPUT *', [{a: 1, b: 2}]],
+			['UPDATE g2 SET b = 3 OUTPUT *', []],
 			[
 				() => took(),
 				[
@@ -431,7 +427,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TRIGGER l1d BEFORE DELETE ON l1 NO2650', 1],
 			[t => t.l1.delete(0), false],
 			['CREATE TRIGGER l1i BEFORE INSERT ON l1 NO2650', 1],
-			[t => t.l1.insert({id: 2, v: 6}), undefined],
+			[t => t.l1.insert({id: 2, v: 6}), false],
 			[() => alasql.inserted, [{id: 2, v: 6}]],
 			[
 				() => took(),
