@@ -371,7 +371,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('I) ALTER TABLE MODIFY COLUMN changes the type only (4.x)', function () {
+	it('I) ALTER TABLE MODIFY COLUMN changes the type and NOT NULL', function () {
 		check([
 			['CREATE TABLE i1 (id INT PRIMARY KEY, v INT)', 1],
 			['ALTER TABLE i1 MODIFY COLUMN v STRING NOT NULL', 1],
@@ -395,14 +395,14 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 						dbtypeid: 'STRING',
 						dbsize: undefined,
 						dbprecision: undefined,
-						notnull: undefined,
+						notnull: true,
 						identity: undefined,
 						dbenum: undefined,
 					},
 				],
 			],
-			['INSERT INTO i1 (id) VALUES (1)', 1],
-			['SELECT * FROM i1', [{id: 1, v: undefined}]],
+			['INSERT INTO i1 (id) VALUES (1)', 'ERR Wrong NULL value in NOT NULL column v'],
+			['SELECT * FROM i1', []],
 		]);
 	});
 

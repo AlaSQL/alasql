@@ -21,6 +21,9 @@ export default function install(alasql, internal) {
 	internal.rules = {
 		// When two values are equal and which comes first: a name in internal.compare (compare.js)
 		compare: 'v4',
+		// What ALTER TABLE MODIFY COLUMN sets: 'full' is the type, NOT NULL and DEFAULT, and 'v4' is
+		// only the type
+		modifyColumn: 'full',
 		// Where NULL stands in ORDER BY without NULLS FIRST or NULLS LAST. Read from #3172 on
 		nullOrder: 'v4',
 		// The order of the rows of UNION, EXCEPT and INTERSECT. No code reads it yet

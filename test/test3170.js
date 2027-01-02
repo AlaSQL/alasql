@@ -57,6 +57,7 @@ describe('Test 3170 - internal rules chosen when a statement is compiled', funct
 	it('C) The defaults of the rules', function () {
 		assert.deepStrictEqual(internal.rules, {
 			compare: 'v4',
+			modifyColumn: 'full',
 			nullOrder: 'v4',
 			setOperationOrder: 'v4',
 			replaceColumns: 'row',
