@@ -43,7 +43,6 @@ CreateVertex               unparsable always
 Declare                    unparsable
 DefaultValue               differs
 Delete                     unparsable
-DomainValueValue           differs always
 DropDatabase               unparsable
 DropDatabase.databaseid    unparsable
 DropDatabase.engineid      differs always
@@ -76,7 +75,8 @@ ParamValue.array           differs always
 ParamValue.as              differs
 ParamValue.param           differs unparsable
 Require                    unparsable
-Search                     unparsable always
+Search                     differs always
+Search.from                unparsable always
 Select                     differs unparsable
 Select.all                 differs always
 Select.as                  differs
@@ -94,6 +94,7 @@ Select.removecolumns       differs always
 Select.top                 differs
 Select.unionall            differs unparsable
 Select.unpivot             differs always
+Select.where               unparsable
 SetVariable                unparsable
 SetVariable.props          differs always
 SetVariable.variable       unparsable
