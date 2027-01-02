@@ -260,6 +260,9 @@ export default function install(alasql) {
 				columns
 					.map(function (col) {
 						var s = d[col.columnid];
+						if (s === null || s === undefined) {
+							return '';
+						}
 						// escape the character wherever it appears in the field
 						if (opt.quote !== '') {
 							s = (s + '').replace(new RegExp('\\' + opt.quote, 'g'), opt.quote + opt.quote);
