@@ -120,7 +120,12 @@ export default function install(alasql, internal) {
 
 				var table = target || db.tables[tableid];
 				table.dirty = true;
-				var written = writeRows(table, 'delete', null, {output: !!self.output});
+				var written = writeRows(table, 'delete', null, {
+					alasql: alasql,
+					databaseid: databaseid,
+					params: params,
+					output: !!self.output,
+				});
 
 				if (!target && alasql.options.autocommit && db.engineid) {
 					alasql.engines[db.engineid].saveTableData(databaseid, tableid);

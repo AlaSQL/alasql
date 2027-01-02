@@ -264,7 +264,8 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			[() => took(), [['before'], ['no', {id: 3, v: 3}], ['after']]],
 			['SELECT * FROM f1', [{id: 4, v: 4}]],
 			['DELETE FROM f1 OUTPUT *', [{id: 4, v: 4}]],
-			[() => took(), []],
+			// DELETE without WHERE runs the triggers too (#3312)
+			[() => took(), [['before'], ['no', {id: 4, v: 4}], ['after']]],
 			['SELECT * FROM f1', []],
 		]);
 	});
@@ -311,7 +312,8 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 				],
 			],
 			['DELETE FROM g2 OUTPUT *', [{a: 1, b: 2}]],
-			[() => took(), []],
+			// DELETE without WHERE runs the triggers too (#3312)
+			[() => took(), [[{a: 1, b: 2}]]],
 			['SELECT * FROM g2', []],
 			[() => alasql.inserted, [{a: 1, b: 2}]],
 		]);
