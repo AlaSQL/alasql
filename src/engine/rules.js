@@ -25,6 +25,8 @@ export default function install(alasql, internal) {
 		nullOrder: 'v4',
 		// The order of the rows of UNION, EXCEPT and INTERSECT. No code reads it yet
 		setOperationOrder: 'v4',
+		// Where a start of zero or below points in SUBSTRING, SUBSTR and MID: 'v4' or 'mysql'
+		substring: 'v4',
 	};
 
 	// Counts the changes. It is part of the key of the statement cache (cacheKey in core.js)

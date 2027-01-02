@@ -219,6 +219,15 @@ export default function install(alasql, internal) {
 		stdlib.SUBSTR =
 		stdlib.MID =
 			function (a, b, c) {
+				if (internal.rules.substring === 'mysql' && arguments.length > 1)
+					return undefinedOrValue(
+						a,
+						`((str, start, len) =>
+							start === 0 || start < -str.length
+								? ''
+								: str.substr(start > 0 ? start - 1 : start, len)
+						)(y, +(${b}), ${c})`
+					);
 				if (arguments.length == 2) return undefinedOrValue(a, 'y.substr(' + b + '-1)');
 				else if (arguments.length == 3)
 					return undefinedOrValue(a, 'y.substr(' + b + '-1,' + c + ')');
