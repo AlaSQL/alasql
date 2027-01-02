@@ -36,7 +36,8 @@
 
 export default function install(alasql, internal) {
 	/**
-	 * The database a table reference points at
+	 * The database a table reference points at. The statement being compiled then depends on it:
+	 * a schema change in that database compiles the statement again (#2885)
 	 * @param {object} ref The reference as parsed: a yy.Table, or anything with tableid and an optional databaseid (db.table)
 	 * @param {string} databaseid The database the statement runs in, used for a reference without one
 	 * @returns {{databaseid: string, tableid: string, db: object}} db is undefined when there is no such database.
@@ -45,6 +46,7 @@ export default function install(alasql, internal) {
 	 */
 	function table(ref, databaseid) {
 		const id = ref.databaseid || databaseid;
+		internal.readsDatabase(id);
 		return {databaseid: id, tableid: ref.tableid, db: alasql.databases[id]};
 	}
 

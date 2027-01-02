@@ -128,7 +128,7 @@ export function errorsToCallback(source) {
 	return errorsToCallback(sources[sources.length - 1]);
 }
 
-function tableSource(alasql, source, join) {
+function tableSource(alasql, internal, source, join) {
 	const {databaseid, tableid} = source;
 	const db = alasql.databases[databaseid];
 	const table = db.tables[tableid];
@@ -140,12 +140,11 @@ function tableSource(alasql, source, join) {
 		});
 	}
 	if (table.view) {
-		// Compile the view on first use and again after a schema change.
+		// Compile the view on first use and after a schema change in a database it reads.
 		return selectSource(source, () => {
 			const view = alasql.databases[databaseid].tables[tableid];
-			if (view.viewSelect && (!view.select || view.selectSchemaVersion !== alasql.schemaVersion)) {
-				view.select = view.viewSelect.compile(view.viewDatabaseid);
-				view.selectSchemaVersion = alasql.schemaVersion;
+			if (view.viewSelect && !(view.select && internal.isCurrent(view.select))) {
+				view.select = internal.compileStatement(view.viewSelect, view.viewDatabaseid);
 			}
 			return view.select;
 		});
@@ -182,7 +181,7 @@ function functionSource(alasql, source, item) {
 }
 
 // FROM and JOIN bind the same kinds of input. Only the join conditions are compiled separately.
-export function compileSource(alasql, bind, query, item, ofHead) {
+export function compileSource(alasql, internal, query, item, ofHead) {
 	const yy = alasql.yy;
 	const join = item instanceof yy.Join;
 	const alias = query.columnScope.sources[query.sources.length].alias;
@@ -208,14 +207,14 @@ export function compileSource(alasql, bind, query, item, ofHead) {
 		: item;
 	const databaseid = query.database.databaseid;
 	if (!join || item.table) {
-		source.databaseid = bind.table(input, databaseid).databaseid;
+		source.databaseid = internal.bind.table(input, databaseid).databaseid;
 		source.tableid = input.tableid;
 	}
 
 	if (input instanceof yy.Table) {
 		const {databaseid, tableid} = source;
 		query.aliases[alias] = join ? {tableid, databaseid} : {tableid, databaseid, type: 'table'};
-		source.open = tableSource(alasql, source, join);
+		source.open = tableSource(alasql, internal, source, join);
 		return source;
 	}
 

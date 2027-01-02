@@ -1,6 +1,6 @@
 import {hash} from '../utils/helpers.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	// Alasql Linq library
 
@@ -25,11 +25,9 @@ export default function install(alasql) {
 		var hh = hash(sql);
 		//	console.log(sql);
 
-		var statement = this.compile(databaseid);
+		var statement = internal.compileStatement(this, databaseid);
 		if (!statement) return;
 		statement.sql = sql;
-		statement.dbversion = db.dbversion;
-		statement.schemaVersion = alasql.schemaVersion;
 
 		// Secure sqlCache size
 		if (db.sqlCacheSize > alasql.MAXSQLCACHESIZE) {

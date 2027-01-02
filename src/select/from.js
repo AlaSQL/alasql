@@ -18,7 +18,7 @@ export default function install(alasql, internal) {
 		if (!this.from) return;
 
 		for (const item of this.from) {
-			query.sources.push(compileSource(alasql, internal.bind, query, item, this.parenthesised));
+			query.sources.push(compileSource(alasql, internal, query, item, this.parenthesised));
 		}
 		query.defaultTableid = query.sources[0].alias;
 	};

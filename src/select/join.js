@@ -27,7 +27,7 @@ export default function install(alasql, internal) {
 				jn.joinmode = 'INNER';
 			}
 
-			const source = compileSource(alasql, internal.bind, query, jn);
+			const source = compileSource(alasql, internal, query, jn);
 			if (jn instanceof yy.Apply) {
 				query.sources.push(source);
 				return;
