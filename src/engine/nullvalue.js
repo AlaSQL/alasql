@@ -30,6 +30,11 @@ const hasNoValueJS = name => `${name}==null||${name}!==${name}`;
 // Code that is a number or a text, as a literal gives it, is never NULL and needs no test
 const literal = /^(?:[+-]?\d+(?:\.\d+)?|\([+-]\(\d+(?:\.\d+)?\)\)|'(?:[^'\\]|\\.)*')$/;
 
+// One read as givenJS writes it, like (params[0]??null), and that code without the ??null. A test
+// for NULL reads undefined as one too, and testing twice made a WHERE a third slower on Bun
+const given = /^\(([\w.]+(?:\[(?:\d+|'(?:[^'\\]|\\.)*')\])+)\?\?null\)$/;
+const ungivenJS = js => js.replace(given, (_, read) => read);
+
 export default function install(alasql, internal) {
 	internal.makeNull = () => (internal.featureFlags.nullValue === 'v4' ? undefined : null);
 
@@ -44,7 +49,8 @@ export default function install(alasql, internal) {
 	 * @param {string} js The code of the expression
 	 * @returns {string} Code. It uses y, which every generated function declares
 	 */
-	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${hasNoValueJS('y')}?null:y)`);
+	internal.orNullJS = js =>
+		literal.test(js) ? js : `(y=${ungivenJS(js)},${hasNoValueJS('y')}?null:y)`;
 
 	/**
 	 * With the flag: a value as a part of a key, where NULL is one value, and not the same as the
@@ -52,7 +58,7 @@ export default function install(alasql, internal) {
 	 * @param {string} js The code of the value
 	 * @returns {string} Code
 	 */
-	internal.nullKeyJS = js => `(y=${js},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
+	internal.nullKeyJS = js => `(y=${ungivenJS(js)},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
 
 	/**
 	 * A value that the user gives, as code: a parameter, a variable or a column. With the flag a
@@ -61,6 +67,9 @@ export default function install(alasql, internal) {
 	 * @returns {string} Code
 	 */
 	internal.givenJS = js => (internal.nullIsNull() ? `(${js}??null)` : js);
+
+	// For a place that tests the value for NULL itself
+	internal.ungivenJS = ungivenJS;
 
 	/**
 	 * With the flag: a call that is NULL when one of its arguments is NULL, and else its result.
@@ -75,11 +84,11 @@ export default function install(alasql, internal) {
 			// Without a function call. Only for the first argument, as the code of a call can
 			// write to y once it has read that
 			const call = callJS(['y', ...others]);
-			return `(y=${first},${hasNoValueJS('y')}?null:${internal.orNullJS(call)})`;
+			return `(y=${ungivenJS(first)},${hasNoValueJS('y')}?null:${internal.orNullJS(call)})`;
 		}
 		const names = args.map((arg, i) => 'a' + i);
 		const test = names.map(hasNoValueJS).join('||');
 		// y is a parameter here, as a y shared with the function around it would be slower there
-		return `((${names},y)=>${test}?null:${internal.orNullJS(callJS(names))})(${args.join(',')})`;
+		return `((${names},y)=>${test}?null:${internal.orNullJS(callJS(names))})(${args.map(ungivenJS).join(',')})`;
 	};
 }
