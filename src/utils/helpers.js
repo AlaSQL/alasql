@@ -145,7 +145,7 @@ export function nanToUndefined(s) {
 }
 
 /**
-  Return undefined if s undefined
+  Return undefined if s is undefined or null
   @param {string} s JavaScript string to be modified
   @return {string} Covered expression
 
@@ -153,11 +153,12 @@ export function nanToUndefined(s) {
 
   123,a       => a
   undefined,a => undefined
+  null,a      => undefined
   NaN,a       => undefined
 
   */
 export function undefinedOrValue(s, r) {
-	return '(y=' + s + ',typeof y=="undefined"?undefined:' + r + ')';
+	return '(y=' + s + ',y==null?undefined:' + r + ')';
 }
 
 /**
