@@ -10,6 +10,7 @@ export class RunContext {
 		this.cb = cb;
 		this.limit = undefined;
 		this.offset = undefined;
+		this.top = undefined;
 	}
 
 	// The context of a run of a subquery for one outer row. It shares the parameters, the
