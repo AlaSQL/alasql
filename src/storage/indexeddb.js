@@ -1,3 +1,5 @@
+import {isNull} from '../engine/nullvalue.js';
+
 export default function install(alasql) {
 	//
 	// 91indexeddb.js
@@ -356,8 +358,7 @@ export default function install(alasql) {
 				for (var columnid in table.identities) {
 					var ident = table.identities[columnid];
 					for (var i = 0; i < value.length; i++) {
-						var userProvided =
-							typeof value[i][columnid] !== 'undefined' && value[i][columnid] !== null;
+						var userProvided = !isNull(value[i][columnid]);
 						if (!userProvided) {
 							value[i][columnid] = ident.value;
 						}

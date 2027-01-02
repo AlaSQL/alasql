@@ -1,3 +1,4 @@
+import {isNull} from '../engine/nullvalue.js';
 import {cloneDeep} from '../utils/helpers.js';
 
 export default function install(alasql) {
@@ -68,7 +69,7 @@ export default function install(alasql) {
 
 				var gx = cols
 					.map(function (colid) {
-						return d[colid] === undefined || d[colid] === null ? '' : d[colid];
+						return isNull(d[colid]) ? '' : d[colid];
 					})
 					.join('`');
 
@@ -91,11 +92,11 @@ export default function install(alasql) {
 
 				// Increment count only for non-null/undefined values when calculating AVG
 				if (ga[gx][pivotColValue]) {
-					if (aggValue !== null && typeof aggValue !== 'undefined') {
+					if (!isNull(aggValue)) {
 						ga[gx][pivotColValue]++;
 					}
 				} else {
-					ga[gx][pivotColValue] = aggValue !== null && typeof aggValue !== 'undefined' ? 1 : 0;
+					ga[gx][pivotColValue] = !isNull(aggValue) ? 1 : 0;
 				}
 
 				if (!gnewcols[pivotColValue]) {
@@ -105,39 +106,30 @@ export default function install(alasql) {
 
 				// Apply the specified aggregation
 				if (aggr == 'SUM' || aggr == 'AVG' || aggr == 'TOTAL') {
-					if (aggValue !== null && typeof aggValue !== 'undefined') {
-						g[pivotColValue] =
-							typeof g[pivotColValue] === 'undefined' || g[pivotColValue] === null
-								? Number(aggValue)
-								: g[pivotColValue] + Number(aggValue);
+					if (!isNull(aggValue)) {
+						g[pivotColValue] = isNull(g[pivotColValue])
+							? Number(aggValue)
+							: g[pivotColValue] + Number(aggValue);
 					} else if (typeof g[pivotColValue] === 'undefined') {
 						g[pivotColValue] = null;
 					}
 				} else if (aggr == 'COUNT') {
-					if (exprcolid === '*' || (aggValue !== null && typeof aggValue !== 'undefined')) {
+					if (exprcolid === '*' || !isNull(aggValue)) {
 						g[pivotColValue] = (g[pivotColValue] || 0) + 1;
 					} else if (typeof g[pivotColValue] === 'undefined') {
 						g[pivotColValue] = 0;
 					}
 				} else if (aggr == 'MIN') {
-					if (aggValue !== null && typeof aggValue !== 'undefined') {
-						if (
-							typeof g[pivotColValue] === 'undefined' ||
-							g[pivotColValue] === null ||
-							aggValue < g[pivotColValue]
-						) {
+					if (!isNull(aggValue)) {
+						if (isNull(g[pivotColValue]) || aggValue < g[pivotColValue]) {
 							g[pivotColValue] = aggValue;
 						}
 					} else if (typeof g[pivotColValue] === 'undefined') {
 						g[pivotColValue] = null;
 					}
 				} else if (aggr == 'MAX') {
-					if (aggValue !== null && typeof aggValue !== 'undefined') {
-						if (
-							typeof g[pivotColValue] === 'undefined' ||
-							g[pivotColValue] === null ||
-							aggValue > g[pivotColValue]
-						) {
+					if (!isNull(aggValue)) {
+						if (isNull(g[pivotColValue]) || aggValue > g[pivotColValue]) {
 							g[pivotColValue] = aggValue;
 						}
 					} else if (typeof g[pivotColValue] === 'undefined') {

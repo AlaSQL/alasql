@@ -808,7 +808,7 @@ export default function install(alasql, internal) {
 		// it only when it is small, and the one of 4.x was a few bytes under that limit for
 		// one SUM
 		plan.newGroup = [];
-		var compare = internal.compare[internal.rules.compare];
+		var compare = internal.compare[internal.featureFlags.compare];
 		plan.emptyKey = compare.groupKey(undefined, []);
 		var s = '';
 		plan.sets.forEach(function (set, setIdx) {

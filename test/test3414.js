@@ -45,12 +45,12 @@ describe('Test 3414 - omitted columns of a replaced row', function () {
 		]);
 	});
 
-	// The rules can only be set on the source, which a browser does not load
+	// The feature flags can only be set on the source, which a browser does not load
 	if (typeof exports !== 'object') return;
-	const {withRules} = require('./lib/rules');
+	const {featureFlag} = require('./lib/featureflags');
 
-	it('The rule v4 keeps the omitted column', function () {
-		const rows = withRules({replaceColumns: 'v4'}, sql => replace(sql, select));
+	it('The feature flag on v4 keeps the omitted column', function () {
+		const rows = featureFlag({replaceColumns: 'v4'}, sql => replace(sql, select));
 		assert.deepStrictEqual(rows, [{id: 1, u: 5, v: 9, z: 42}]);
 	});
 });

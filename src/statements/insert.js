@@ -91,7 +91,7 @@ export default function install(alasql, internal) {
 		// The insert of a table takes true to replace the whole row, and 'merge' to keep the columns
 		// of the old row that are not given, as in 4.x
 		const orreplace =
-			self.orreplace && internal.rules.replaceColumns === 'v4' ? 'merge' : self.orreplace;
+			self.orreplace && internal.featureFlags.replaceColumns === 'v4' ? 'merge' : self.orreplace;
 
 		const ref = internal.bind.table(self.into, databaseid);
 		databaseid = ref.databaseid;

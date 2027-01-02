@@ -2,8 +2,8 @@ import {deepEqual} from '../utils/helpers.js';
 
 /*
 	When two values are equal and which comes first, for ORDER BY, DISTINCT, GROUP BY and the set
-	operations. The rule compare (rules.js) names the entry of internal.compare that a statement is
-	compiled with.
+	operations. The feature flag compare (featureflags.js) names the entry of internal.compare that
+	a statement is compiled with.
 
 	v4 holds today's rules, which differ from each other: DISTINCT merges 1 and '1' and UNION does
 	not, UNION merges two different dates and DISTINCT does not.

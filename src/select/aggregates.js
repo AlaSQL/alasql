@@ -23,12 +23,13 @@
 	The built-ins keep every result of 4.x, also where a result is not what SQL says: SUM of
 	one text is that text, MIN and MAX leave text out, TOTAL of two texts is 0.
 */
+import {isNull} from '../engine/nullvalue.js';
+
 export default function install(alasql, internal) {
 	// The state of an aggregate that has read no row, where no value can say so
 	const NONE = Object.freeze({});
 
 	const isNumber = v => typeof v == 'number';
-	const isMissing = v => typeof v == 'undefined' || v === null;
 	// neither a number nor an object, or NULL
 	const noAmount = v => v == null || (typeof v !== 'number' && typeof v !== 'object');
 
@@ -225,7 +226,7 @@ export default function install(alasql, internal) {
 	// COUNT(*) counts rows: its value is one that is never NULL (x.star in the text)
 	const COUNT = {
 		init: () => 0,
-		step: (state, value) => (isMissing(value) ? state : state + 1),
+		step: (state, value) => (isNull(value) ? state : state + 1),
 		result: state => state,
 		firstJS: (s, x) =>
 			x.star ? `${s}=1;` : `${s}=(typeof ${x.v}=="undefined"||${x.v}===null)?0:1;`,
@@ -243,10 +244,10 @@ export default function install(alasql, internal) {
 			if (state.count === undefined) {
 				state.avg = isDate ? undefined : value;
 				state.sum = isDate ? undefined : value || 0;
-				state.count = isMissing(value) ? 0 : 1;
+				state.count = isNull(value) ? 0 : 1;
 				return state;
 			}
-			state.count += isMissing(value) ? 0 : 1;
+			state.count += isNull(value) ? 0 : 1;
 			if (isDate || (state.sum && state.sum instanceof Date)) {
 				state.sum = undefined;
 				state.avg = undefined;
@@ -292,12 +293,12 @@ export default function install(alasql, internal) {
 			orderDirection: options.direction,
 		}),
 		step(state, value) {
-			if (value !== null && value !== undefined) state.values.push(value);
+			if (!isNull(value)) state.values.push(value);
 			return state;
 		},
 		result(state) {
 			// 4.x: no state gives no text, and a text is a result already (#3268)
-			if (state === null || state === undefined) return undefined;
+			if (isNull(state)) return undefined;
 			if (typeof state === 'string') return state;
 			let values = state.values;
 			if (values.length === 0) return undefined;
@@ -305,8 +306,8 @@ export default function install(alasql, internal) {
 				const ascending = state.orderDirection === 'ASC';
 				values = values.slice().sort((a, b) => {
 					if (a === b) return 0;
-					if (a === null || a === undefined) return 1;
-					if (b === null || b === undefined) return -1;
+					if (isNull(a)) return 1;
+					if (isNull(b)) return -1;
 					if (typeof a === 'string' && typeof b === 'string') {
 						return ascending ? a.localeCompare(b) : b.localeCompare(a);
 					}

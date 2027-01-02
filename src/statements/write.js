@@ -1,3 +1,4 @@
+import {isNull} from '../engine/nullvalue.js';
 import {cloneDeep, setOwn} from '../utils/helpers.js';
 import {
 	syncKeyIndexes,
@@ -239,7 +240,7 @@ export function insertRow(r, orreplace, ignore, home) {
 	for (var columnid in table.identities) {
 		var ident = table.identities[columnid];
 		// Only auto-assign identity value if not explicitly provided or if NULL
-		if (typeof r[columnid] === 'undefined' || r[columnid] === null) {
+		if (isNull(r[columnid])) {
 			r[columnid] = ident.value;
 		}
 	}
@@ -279,11 +280,7 @@ export function insertRow(r, orreplace, ignore, home) {
 			var ident = table.identities[columnid];
 			// Only increment if we used the auto-generated value
 			// If user provided explicit value >= current counter, update counter
-			if (
-				typeof r[columnid] !== 'undefined' &&
-				r[columnid] !== null &&
-				+r[columnid] >= ident.value
-			) {
+			if (!isNull(r[columnid]) && +r[columnid] >= ident.value) {
 				ident.value = +r[columnid] + ident.step;
 			} else {
 				ident.value += ident.step;
