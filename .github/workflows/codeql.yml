@@ -28,22 +28,22 @@ jobs:
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@cb605e52c26070c328afc4562f0b4ada7618a84e
+        uses: step-security/harden-runner@617de1d11dea286f7a53941812f4667f646e72da
         with:
           egress-policy: audit
 
       - name: Checkout repository
-        uses: actions/checkout@cbb722410c2e876e24abbe8de2cc27693e501dcb
+        uses: actions/checkout@85e6279cec87321a52edac9c87bce653a07cf6c2
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@db7177a1c66bea89f5e7ce32d0ea48bea4a0d460
+        uses: github/codeql-action/init@4c3e5362829f0b0bb62ff5f6c938d7f95574c306
         with:
           languages: ${{ matrix.language }}
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@db7177a1c66bea89f5e7ce32d0ea48bea4a0d460
+        uses: github/codeql-action/autobuild@4c3e5362829f0b0bb62ff5f6c938d7f95574c306
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@db7177a1c66bea89f5e7ce32d0ea48bea4a0d460
+        uses: github/codeql-action/analyze@4c3e5362829f0b0bb62ff5f6c938d7f95574c306
         with:
           category: '/language:${{ matrix.language }}'

@@ -1,4 +1,4 @@
-- _AlaSQL is an unfunded open source project installed 250k+ times each month. [Please donate your time](https://github.com/AlaSQL/alasql/issues?q=is%3Aopen+label%3A%22Help+wanted%22+sort%3Aupdated-desc). We appreciate any and all contributions we can get._
+- _AlaSQL is an unfunded open source project installed 500k+ times each month. [Please donate your time](https://github.com/AlaSQL/alasql/issues?q=is%3Aopen+label%3A%22Help+wanted%22+sort%3Aupdated-desc). We appreciate any and all contributions we can get._
 
 - _Have a question? [Ask the AlaSQL bot](https://chat.openai.com/g/g-XcBL24WTe-alasql-bot) or post on [Stack Overflow](http://stackoverflow.com/questions/ask?tags=AlaSQL)._
 
@@ -626,7 +626,7 @@ Thanks to all the people who already contributed!
 * [Andrey Gershun](https://github.com/alasql)
 * [Mathias Rangel Wulff](https://twitter.com/rangelwulff)
 
-AlaSQL is an [OPEN Open Source Project](http://openopensource.org/). This means that:
+AlaSQL is an [OPEN Open Source Project](https://openopensource.github.io/). This means that:
 
 > Individuals making significant and valuable contributions are given commit-access to the project to contribute as they see fit. This project is more like an open wiki than a standard guarded open source project.
 

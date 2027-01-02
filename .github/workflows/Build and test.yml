@@ -15,7 +15,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2204
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@cb605e52c26070c328afc4562f0b4ada7618a84e # v2.10.4
+        uses: step-security/harden-runner@c6295a65d1254861815972266d5933fd6e532bdf # v2.11.1
         with:
           egress-policy: audit
 
@@ -29,14 +29,14 @@ jobs:
       - run: yarn install --frozen-lockfile
       - run: yarn build-only
 
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
           path: dist/
 
       - run: tar -cvf node_modules.tar node_modules
 
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: node_modules
           path: node_modules.tar
@@ -51,7 +51,7 @@ jobs:
         node-version: [16.x, 18.x, 20.x, 22.x, 23.x, latest]
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@cb605e52c26070c328afc4562f0b4ada7618a84e # v2.10.4
+        uses: step-security/harden-runner@c6295a65d1254861815972266d5933fd6e532bdf # v2.11.1
         with:
           egress-policy: audit
 
@@ -62,12 +62,12 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - uses: actions/download-artifact@7fba95161a0924506ed1ae69cdbae8371ee00b3f # master
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # master
         with:
           name: dist
           path: dist/
 
-      - uses: actions/download-artifact@7fba95161a0924506ed1ae69cdbae8371ee00b3f # master
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # master
         with:
           name: node_modules
           path: ./
@@ -82,13 +82,13 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2204
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@cb605e52c26070c328afc4562f0b4ada7618a84e # v2.10.4
+        uses: step-security/harden-runner@c6295a65d1254861815972266d5933fd6e532bdf # v2.11.1
         with:
           egress-policy: audit
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/download-artifact@7fba95161a0924506ed1ae69cdbae8371ee00b3f # master
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # master
         with:
           name: dist
           path: dist/
