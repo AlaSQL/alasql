@@ -341,7 +341,7 @@ Please be aware that AlaSQL has [bugs](https://github.com/alasql/alasql/labels/B
 
 4. Please use aliases when you want fields with the same name from different tables (`SELECT a.id AS a_id, b.id AS b_id FROM ?`).
 
-5. AlaSQL uses the [FileSaver.js](https://github.com/eligrey/FileSaver.js/) library for saving files locally from the browser. Please be aware that it does not save files in Safari 8.0.
+5. AlaSQL saves files from the browser by clicking an `<a download>` link, so the browser decides where the file is saved and whether to ask the user first.
 
 There are probably many others. Please help us fix them by [submitting an issue](https://github.com/alasql/alasql/issues). Thank you!
 
