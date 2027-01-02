@@ -1,6 +1,14 @@
 import {arrayIntersect} from '../utils/helpers.js';
 import {compileSource} from '../engine/source.js';
 
+// The join key of the columns of USING as code. Without this test two rows with a NULL in the same
+// one of several columns would share the text 'undefined`1'
+function usingKeyJS(values) {
+	const key = values.join('+"`"+');
+	if (values.length < 2) return key;
+	return `(${values.map(value => value + '==null').join('||')})?undefined:${key}`;
+}
+
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
@@ -66,17 +74,19 @@ export default function install(alasql, internal) {
 
 			if (jn.using) {
 				const prevSource = query.sources[query.sources.length - 1];
-				source.onleftfns = jn.using
-					.map(
+				source.onleftfns = usingKeyJS(
+					jn.using.map(
 						col => "p['" + (prevSource.alias || prevSource.tableid) + "']['" + col.columnid + "']"
 					)
-					.join('+"`"+');
+				);
 
 				source.onleftfn = new Function('p,params,alasql', 'let y;return ' + source.onleftfns);
 
-				source.onrightfns = jn.using
-					.map(col => "p['" + (source.alias || source.tableid) + "']['" + col.columnid + "']")
-					.join('+"`"+');
+				source.onrightfns = usingKeyJS(
+					jn.using.map(
+						col => "p['" + (source.alias || source.tableid) + "']['" + col.columnid + "']"
+					)
+				);
 				source.onrightfn = new Function('p,params,alasql', 'let y;return ' + source.onrightfns);
 				source.optimization = 'ix';
 			} else if (jn.on) {

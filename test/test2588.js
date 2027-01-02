@@ -285,6 +285,31 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			]);
 		});
 
+		it('D2) INSERT SELECT stores its own copy of a value, for columns in any order', function () {
+			const day = new Date('2024-01-02');
+			const given = [
+				{a: 1, b: {x: [1]}, c: day},
+				{c: day, b: {x: [1]}, a: 1},
+				{a: 1, b: new Number(NaN), c: new String('x')},
+				{a: NaN, b: undefined, c: null, d: 4},
+			];
+			const rows = stored('CREATE TABLE t (a INT, b JSON, c JSON)', [
+				'INSERT INTO t SELECT * FROM ?',
+				[given],
+			]);
+			assert.deepStrictEqual(rows, [
+				{a: 1, b: {x: [1]}, c: day},
+				{a: 1, b: {x: [1]}, c: day},
+				{a: 1, b: null, c: 'x'},
+				{a: null, b: null, c: null, d: 4},
+			]);
+			rows.slice(0, 2).forEach(function (row, i) {
+				assert.deepStrictEqual(Object.keys(row), ['a', 'b', 'c']);
+				assert.notStrictEqual(row.b, given[i].b);
+				assert.notStrictEqual(row.c, day);
+			});
+		});
+
 		it('E) A table without declared columns keeps the keys it is given', function () {
 			const rows = stored('CREATE TABLE t', 'INSERT INTO t VALUES {a: 1}', [
 				'INSERT INTO t VALUES ?',
