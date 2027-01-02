@@ -768,4 +768,89 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.deepStrictEqual(right, [{a: 1}]);
 		});
 	});
+
+	describe('9. Outer joins', function () {
+		const create = [
+			'CREATE DATABASE test2588; USE test2588',
+			'CREATE TABLE a (id INT, k INT, x STRING)',
+			'CREATE TABLE b (k INT, y STRING)',
+			"INSERT INTO a VALUES (1, 1, 'a1'), (2, 2, 'a2')",
+			"INSERT INTO b VALUES (1, 'b1'), (3, 'b3')",
+		];
+		beforeEach(function () {
+			featureFlag(flag, alasql => create.forEach(sql => alasql(sql)));
+		});
+		afterEach(function () {
+			source('DROP DATABASE test2588');
+		});
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+
+		it('A) A named column of the side without a match is null', function () {
+			const select = 'SELECT a.x, b.y FROM a ';
+			const matched = {x: 'a1', y: 'b1'};
+			const left = {x: 'a2', y: null};
+			const right = {x: null, y: 'b3'};
+			assert.deepStrictEqual(run(select + 'LEFT JOIN b ON a.k = b.k'), [matched, left]);
+			assert.deepStrictEqual(run(select + 'RIGHT JOIN b ON a.k = b.k'), [matched, right]);
+			assert.deepStrictEqual(run(select + 'OUTER JOIN b ON a.k = b.k'), [matched, left, right]);
+			assert.deepStrictEqual(run(select + 'LEFT JOIN b ON a.k = b.k WHERE b.y IS NULL'), [left]);
+		});
+
+		it('B) SELECT * has every declared column, and a shared one from the side that has it', function () {
+			assert.deepStrictEqual(run('SELECT * FROM a OUTER JOIN b ON a.k = b.k'), [
+				{id: 1, k: 1, x: 'a1', y: 'b1'},
+				{id: 2, k: 2, x: 'a2', y: null},
+				{id: null, k: 3, x: null, y: 'b3'},
+			]);
+			assert.deepStrictEqual(run('SELECT * FROM a LEFT JOIN b USING k'), [
+				{id: 1, k: 1, x: 'a1', y: 'b1'},
+				{id: 2, k: 2, x: 'a2', y: null},
+			]);
+			assert.deepStrictEqual(run('SELECT b.* FROM a LEFT JOIN b USING k'), [
+				{k: 1, y: 'b1'},
+				{k: null, y: null},
+			]);
+		});
+
+		it('C) A subquery and OUTER APPLY', function () {
+			assert.deepStrictEqual(
+				run('SELECT * FROM a LEFT JOIN (SELECT k, y FROM b) s ON a.k = s.k')[1],
+				{id: 2, k: 2, x: 'a2', y: null}
+			);
+			assert.deepStrictEqual(
+				run('SELECT a.id, s.y FROM a OUTER APPLY (SELECT y FROM b WHERE b.k = a.k) s'),
+				[
+					{id: 1, y: 'b1'},
+					{id: 2, y: null},
+				]
+			);
+		});
+
+		it('D) Grouping, COUNT and a chain of joins', function () {
+			assert.deepStrictEqual(
+				run(
+					'SELECT b.y, COUNT(b.y) AS n, COUNT(*) AS m FROM a LEFT JOIN b ON a.k = b.k GROUP BY b.y'
+				),
+				[
+					{y: 'b1', n: 1, m: 1},
+					{y: null, n: 0, m: 1},
+				]
+			);
+			assert.deepStrictEqual(
+				run(
+					'SELECT a.id, b.y, c.y AS z FROM a LEFT JOIN b ON a.k = b.k LEFT JOIN b c ON c.k = b.k'
+				),
+				[
+					{id: 1, y: 'b1', z: 'b1'},
+					{id: 2, y: null, z: null},
+				]
+			);
+		});
+
+		it('E) The row of the side without a match is a new one each time', function () {
+			const rows = run('SELECT b._ AS r FROM a LEFT JOIN b ON a.k = b.k AND b.k > 5');
+			assert.deepStrictEqual(rows, [{r: {k: null, y: null}}, {r: {k: null, y: null}}]);
+			assert.notStrictEqual(rows[0].r, rows[1].r);
+		});
+	});
 });

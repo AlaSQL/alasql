@@ -1,4 +1,17 @@
+import {setOwn} from '../utils/helpers.js';
+
 export default function install(alasql, internal) {
+	// With the feature flag nullValue: the row of a source that matched nothing, which has null in
+	// each column that is known when the query is compiled. undefined without the flag
+	internal.unmatchedRow = function (source) {
+		if (!internal.nullIsNull()) return undefined;
+		const row = {};
+		(source.columns || []).forEach(column => setOwn(row, column.columnid, null));
+		return row;
+	};
+	// A new one each time, as a query can give the row itself to the user (b._)
+	const unmatched = source => Object.assign({}, source.unmatched);
+
 	//
 	// Join all lines over sources
 	//
@@ -134,7 +147,7 @@ export default function install(alasql, internal) {
 				!pass
 			) {
 				// Clear the scope after the loop
-				scope[tableid] = {};
+				scope[tableid] = unmatched(source);
 				doJoin(query, scope, h + 1);
 			}
 
@@ -147,7 +160,7 @@ export default function install(alasql, internal) {
 						nextsource.joinmode == 'RIGHT' ||
 						nextsource.joinmode == 'ANTI'
 					) {
-						scope[source.alias] = {};
+						scope[source.alias] = unmatched(source);
 
 						let j = 0;
 						let jlen = nextsource.data.length;
@@ -221,7 +234,7 @@ export default function install(alasql, internal) {
 				doJoin(query, scope, h + 1);
 			}
 		} else if (source.applymode == 'OUTER') {
-			scope[source.alias] = {};
+			scope[source.alias] = unmatched(source);
 			doJoin(query, scope, h + 1);
 		}
 	}

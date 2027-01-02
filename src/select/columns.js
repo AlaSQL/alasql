@@ -152,8 +152,9 @@ export default function install(alasql, internal) {
 								key: key,
 							};
 						} else {
-							var newValue =
-								value + ' !== undefined ? ' + value + ' : ' + columnIds[tcol.columnid].value;
+							// The value of the last source that has one. null is none with the flag
+							var hasValue = internal.nullIsNull() ? ' != null ? ' : ' !== undefined ? ';
+							var newValue = value + hasValue + value + ' : ' + columnIds[tcol.columnid].value;
 							ss[columnIds[tcol.columnid].id] = columnIds[tcol.columnid].key + newValue;
 							columnIds[tcol.columnid].value = newValue;
 						}
