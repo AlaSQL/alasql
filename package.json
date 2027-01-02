@@ -67,8 +67,13 @@
 		"cross-fetch": "4.1.0",
 		"yargs": "16"
 	},
-	"optionalDependencies": {
+	"peerDependencies": {
 		"react-native-fs": "^2.20.0"
+	},
+	"peerDependenciesMeta": {
+		"react-native-fs": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
 		"blueimp-md5": "2.19.0",
@@ -77,6 +82,7 @@
 		"esbuild": "0.28.2",
 		"jison": "^0.4.18",
 		"prettier": "3.10.3",
+		"react-native-fs": "^2.20.0",
 		"rexreplace": "7.1.16"
 	},
 	"resolutions": {
