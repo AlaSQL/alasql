@@ -66,17 +66,20 @@ export default function install(alasql, internal) {
 
 			if (jn.using) {
 				const prevSource = query.sources[query.sources.length - 1];
-				source.onleftfns = jn.using
-					.map(
+				const {joinKeyJS} = internal.compare[internal.featureFlags.compare];
+				source.onleftfns = joinKeyJS(
+					jn.using.map(
 						col => "p['" + (prevSource.alias || prevSource.tableid) + "']['" + col.columnid + "']"
 					)
-					.join('+"`"+');
+				);
 
 				source.onleftfn = new Function('p,params,alasql', 'let y;return ' + source.onleftfns);
 
-				source.onrightfns = jn.using
-					.map(col => "p['" + (source.alias || source.tableid) + "']['" + col.columnid + "']")
-					.join('+"`"+');
+				source.onrightfns = joinKeyJS(
+					jn.using.map(
+						col => "p['" + (source.alias || source.tableid) + "']['" + col.columnid + "']"
+					)
+				);
 				source.onrightfn = new Function('p,params,alasql', 'let y;return ' + source.onrightfns);
 				source.optimization = 'ix';
 			} else if (jn.on) {

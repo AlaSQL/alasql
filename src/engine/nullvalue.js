@@ -32,6 +32,9 @@ export default function install(alasql, internal) {
 	// Whether NULL is null, for the code that is not the same in 4.x
 	internal.nullIsNull = () => internal.makeNull() === null;
 
+	// Whether the value of a variable is NULL or NaN, as code
+	internal.hasNoValueJS = hasNoValueJS;
+
 	/**
 	 * With the flag: the value of an expression, with null for undefined and NaN.
 	 * @param {string} js The code of the expression

@@ -57,6 +57,7 @@ export default function install(alasql, internal) {
 
 		var conditions = whereConjuncts(this.where);
 
+		var compare = internal.compare[internal.featureFlags.compare];
 		var aliasToIdx = {};
 		query.sources.forEach(function (source, idx) {
 			aliasToIdx[source.alias] = idx;
@@ -111,7 +112,7 @@ export default function install(alasql, internal) {
 				if (aliasToIdx[leftAliases[0]] !== undefined) {
 					addSourceWhereCondition(
 						query.sources[aliasToIdx[leftAliases[0]]],
-						'(' + ls + '==' + rs + ')'
+						'(' + compare.maybeEqualJS(ls, rs) + ')'
 					);
 					pinned[aliasToIdx[leftAliases[0]]] = 2;
 				}
@@ -120,7 +121,7 @@ export default function install(alasql, internal) {
 				if (aliasToIdx[rightAliases[0]] !== undefined) {
 					addSourceWhereCondition(
 						query.sources[aliasToIdx[rightAliases[0]]],
-						'(' + ls + '==' + rs + ')'
+						'(' + compare.maybeEqualJS(ls, rs) + ')'
 					);
 					pinned[aliasToIdx[rightAliases[0]]] = 2;
 				}
