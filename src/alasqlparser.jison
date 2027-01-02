@@ -105,6 +105,7 @@ COLUMNS 										return 'COLUMN'
 'CREATE'										return 'CREATE'
 "CROSS"											return 'CROSS'
 'CUBE'											return 'CUBE'
+CURRENT_TIMESTAMP\s*"("\s*")"					return 'CURRENT_TIMESTAMP'
 "CURRENT_TIMESTAMP"								return 'CURRENT_TIMESTAMP'
 "CURRENT_DATE"									return 'CURRENT_DATE'
 "CURDATE"										return 'CURRENT_DATE'
@@ -1474,8 +1475,19 @@ FuncValue
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEDIFF' : 'datediff', args:[$3,$5,$7]}) }
 	| TIMESTAMPDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'TIMESTAMPDIFF' : 'timestampdiff', args:[$3,$5,$7]}) }
-	| INTERVAL Expression Literal
-		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:($3).toLowerCase()})]}); }
+	| INTERVAL Expression IntervalUnit
+		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:$3})]}); }
+	;
+
+/* Not keywords, as they are common names of tables and columns, like CREATE TABLE month (year INT) (#1979) */
+IntervalUnit
+	: Literal
+		{
+			$$ = $1.toLowerCase();
+			if (!/^(microsecond|millisecond|second|minute|hour|day|weekday|week|month|quarter|year)$/.test($$)) {
+				throw new SyntaxError('Unknown interval unit: ' + $1);
+			}
+		}
 	;
 
 ExprList

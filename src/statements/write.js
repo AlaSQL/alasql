@@ -261,9 +261,12 @@ export function insertRow(r, orreplace, ignore, home) {
 	}
 
 	if (toreplace) {
-		// Do UPDATE!!!
+		// The update gives a copy of the old row. It is emptied, unless the rows are merged as in 4.x
 		table.update(
 			function (t) {
+				if (orreplace !== 'merge') {
+					for (const key of Object.keys(t)) delete t[key];
+				}
 				for (var f in r) setOwn(t, f, r[f]);
 			},
 			table.data.indexOf(toreplace),
