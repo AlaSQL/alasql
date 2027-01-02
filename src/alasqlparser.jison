@@ -244,6 +244,7 @@ SETS                                        	return 'SET'
 'STRATEGY'										return 'STRATEGY'
 'STORE'                                        	return 'STORE'
 'SUM'											return 'SUM'
+'SUBSTRING'\s*/'('								return 'SUBSTRING'
 'TOTAL'											return 'TOTAL'
 'TABLE'											return 'TABLE'
 'TABLES'										return 'TABLE'
@@ -1474,6 +1475,12 @@ FuncValue
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEDIFF' : 'datediff', args:[$3,$5,$7]}) }
 	| TIMESTAMPDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'TIMESTAMPDIFF' : 'timestampdiff', args:[$3,$5,$7]}) }
+	| SUBSTRING LPAR Expression FROM Expression FOR Expression RPAR
+       { $$ = new yy.FuncValue({ funcid: 'SUBSTRING', args: [$3, $5, $7] }); }
+    | SUBSTRING LPAR Expression FROM Expression RPAR
+       { $$ = new yy.FuncValue({ funcid: 'SUBSTRING', args: [$3, $5] }); }
+    | SUBSTRING LPAR ExprList RPAR OverClause
+       { $$ = new yy.FuncValue({ funcid: 'SUBSTRING', args: $3, over: $5 }); }
 	| INTERVAL Expression Literal
 		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:($3).toLowerCase()})]}); }
 	;
