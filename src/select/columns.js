@@ -1,6 +1,12 @@
 import {cloneDeep, escapeq, nanToUndefined, setOwnJS} from '../utils/helpers.js';
 
 export default function install(alasql, internal) {
+	// The code of a value of the select list. NaN is undefined, and with the feature flag nullValue
+	// both are null
+	const outputJS = js => (internal.nullIsNull() ? internal.orNullJS(js) : nanToUndefined(js));
+	// The same for a column, where 4.x gives the value as it is
+	const outputColumnJS = js => (internal.nullIsNull() ? internal.orNullJS(js) : js);
+
 	// For a column of the select list whose code is not written from the binding: what bind.column
 	// says it refers to, beside the lookup that writes the code. written is the "'name':code"
 	// that the lookup wrote for the row p, when it wrote one. This is only worked out when a test
@@ -123,11 +129,8 @@ export default function install(alasql, internal) {
 								alias +
 								'_' +
 								escapedColumnId +
-								"':p['" +
-								alias +
-								"']['" +
-								escapedColumnId +
-								"']"
+								"':" +
+								outputColumnJS("p['" + alias + "']['" + escapedColumnId + "']")
 						);
 					} else if (joinstar && alasql.options.joinstar == 'json') {
 						//				ss.push('\''+alias+'_'+tcol.columnid+'\':p[\''+alias+'\'][\''+tcol.columnid+'\']');
@@ -136,16 +139,14 @@ export default function install(alasql, internal) {
 							alias +
 							"']['" +
 							escapedColumnId +
-							"']=p['" +
-							alias +
-							"']['" +
-							escapedColumnId +
-							"'];";
+							"']=" +
+							outputColumnJS("p['" + alias + "']['" + escapedColumnId + "']") +
+							';';
 					} else {
 						var value = "p['" + alias + "']['" + escapedColumnId + "']";
 						if (!columnIds[tcol.columnid]) {
 							var key = "'" + escapedColumnId + "':";
-							ss.push(key + value);
+							ss.push(key + outputColumnJS(value));
 							columnIds[tcol.columnid] = {
 								id: ss.length - 1,
 								value: value,
@@ -155,7 +156,8 @@ export default function install(alasql, internal) {
 							// The value of the last source that has one. null is none with the flag
 							var hasValue = internal.nullIsNull() ? ' != null ? ' : ' !== undefined ? ';
 							var newValue = value + hasValue + value + ' : ' + columnIds[tcol.columnid].value;
-							ss[columnIds[tcol.columnid].id] = columnIds[tcol.columnid].key + newValue;
+							ss[columnIds[tcol.columnid].id] =
+								columnIds[tcol.columnid].key + outputColumnJS(newValue);
 							columnIds[tcol.columnid].value = newValue;
 						}
 					}
@@ -389,7 +391,7 @@ export default function install(alasql, internal) {
 									"'" +
 										escapeq(col.as || col.columnid) +
 										"':" +
-										columnJS(col, 'select', 'p', lookup)
+										outputColumnJS(columnJS(col, 'select', 'p', lookup))
 								);
 								fromBinding = true;
 								if (needsRuntimeResolution) {
@@ -505,7 +507,7 @@ export default function install(alasql, internal) {
 							"'" +
 								escapeq(col.as) +
 								"':" +
-								nanToUndefined(col.expression.toJS('p', query.defaultTableid, query.columnScope))
+								outputJS(col.expression.toJS('p', query.defaultTableid, query.columnScope))
 						);
 					} else if (col.aggregatorid === 'COUNT') {
 						ss.push("'" + escapeq(col.as) + "':1");
@@ -525,7 +527,7 @@ export default function install(alasql, internal) {
 				if (arrowPath && arrowPath.length > 1) {
 					// For arrow expressions in INTO OBJECT(), generate nested object assignment
 					// This will be added to sp (post-processing) instead of ss (inline object)
-					var valueJs = nanToUndefined(col.toJS('p', query.defaultTableid, query.columnScope));
+					var valueJs = outputJS(col.toJS('p', query.defaultTableid, query.columnScope));
 					// Generate code to create nested structure
 					// e.g., for path ['details', 'stock']: r['details'] = r['details'] || {}; r['details']['stock'] = value;
 					for (var i = 0; i < arrowPath.length - 1; i++) {
@@ -560,7 +562,7 @@ export default function install(alasql, internal) {
 						"'" +
 							escapeq(col.as || col.columnid || col.toString()) +
 							"':" +
-							nanToUndefined(col.toJS('p', query.defaultTableid, query.columnScope))
+							outputJS(col.toJS('p', query.defaultTableid, query.columnScope))
 					);
 					//			ss.push('\''+escapeq(col.toString())+'\':'+col.toJS("p",query.defaultTableid));
 					//if(col instanceof yy.Expression) {
@@ -754,9 +756,9 @@ export default function install(alasql, internal) {
 			s += "r['" + (col.as !== undefined ? escapeq(colas) : colas) + "']=";
 			plan.outputs[col.as !== undefined ? colas : group.unescapeq(colas)] = true;
 			if (col instanceof yy.Column) {
-				s += nanToUndefined(groupColumnJS(col, query)) + ';';
+				s += outputJS(groupColumnJS(col, query)) + ';';
 			} else {
-				s += nanToUndefined(group.rewrite(col, query, 'select').toJS('g', '')) + ';';
+				s += outputJS(group.rewrite(col, query, 'select').toJS('g', '')) + ';';
 			}
 
 			for (var i = 0; i < query.removeKeys.length; i++) {

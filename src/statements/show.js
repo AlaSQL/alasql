@@ -90,7 +90,7 @@ export default function install(alasql, internal) {
 				return {
 					columnid: col.columnid,
 					dbtypeid: col.dbtypeid,
-					dbsize: col.dbsize,
+					dbsize: col.dbsize === undefined ? internal.makeNull() : col.dbsize,
 				};
 			});
 			if (cb) cb(res);

@@ -718,6 +718,28 @@ export default function install(alasql, internal) {
 			return col.columnid === '_' ? row : `${row}['${col.columnid}']`;
 		}
 
+		// The code that reads a column, before NULL is made of a missing one (Column.toJS)
+		function readColumnJS(col, context, tableid, defcols) {
+			const scope = internal.bind.current();
+			if (scope && defcols) return col.boundJS(context, tableid, defcols, scope);
+			if (!scope) return col.lookupJS(context, tableid, defcols);
+			// The binding is made here too, as in the arguments of a FROM function, so that a
+			// read of an outer SELECT marks the subquery correlated (#3164)
+			const b = internal.bind.beside(col, scope);
+			const onBind = Column.onBind;
+			if (!onBind) return col.lookupJS(context, tableid, defcols);
+			// test mode: no code is written from the binding here, and it is still compared
+			let js;
+			try {
+				js = col.lookupJS(context, tableid, defcols);
+			} catch (err) {
+				onBind(col, b.ref, undefined, err, context, tableid, defcols, scope, b.read);
+				throw err;
+			}
+			onBind(col, b.ref, js, undefined, context, tableid, defcols, scope, b.read);
+			return js;
+		}
+
 		class Column extends Node {
 			// Check if identifier needs to be wrapped in brackets
 			// (numeric values, or contains spaces, dots, or other special characters)
@@ -764,24 +786,9 @@ export default function install(alasql, internal) {
 			// unresolved or ambiguous after the rules, which is the lookup's error), and for the
 			// case that the binding throws: it must not be able to break a query.
 			toJS(context, tableid, defcols) {
-				const scope = internal.bind.current();
-				if (scope && defcols) return this.boundJS(context, tableid, defcols, scope);
-				if (!scope) return this.lookupJS(context, tableid, defcols);
-				// The binding is made here too, as in the arguments of a FROM function, so that a
-				// read of an outer SELECT marks the subquery correlated (#3164)
-				const b = internal.bind.beside(this, scope);
-				const onBind = Column.onBind;
-				if (!onBind) return this.lookupJS(context, tableid, defcols);
-				// test mode: no code is written from the binding here, and it is still compared
-				let js;
-				try {
-					js = this.lookupJS(context, tableid, defcols);
-				} catch (err) {
-					onBind(this, b.ref, undefined, err, context, tableid, defcols, scope, b.read);
-					throw err;
-				}
-				onBind(this, b.ref, js, undefined, context, tableid, defcols, scope, b.read);
-				return js;
+				const js = readColumnJS(this, context, tableid, defcols);
+				// NULL is null, also where the row does not have the column. `_` is a row
+				return this.columnid === '_' ? js : internal.givenJS(js);
 			}
 
 			// In HAVING, for a column of a table that is not in FROM: the table can be one of the

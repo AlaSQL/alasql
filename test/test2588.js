@@ -910,4 +910,78 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.notStrictEqual(rows[0].r, rows[1].r);
 		});
 	});
+
+	describe('10. Columns that a row does not have', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+		const rows = [{i: 1, a: 5}, {i: 2}, {i: 3, a: null}, {i: 4, a: NaN}, {i: 5, a: undefined}];
+		const nulls = name => rows.map((row, at) => ({[name]: at === 0 ? 5 : null}));
+
+		it('A) A column of the select list is null', function () {
+			assert.deepStrictEqual(run('SELECT a FROM ?', [rows]), nulls('a'));
+			assert.deepStrictEqual(run('SELECT t.a AS b FROM ? t', [rows]), nulls('b'));
+			assert.deepStrictEqual(run('SELECT a FROM (SELECT * FROM ?) t', [rows]), nulls('a'));
+			assert.deepStrictEqual(run('SELECT nosuch FROM ?', [[{a: 1}]]), [{nosuch: null}]);
+			assert.deepStrictEqual(run('SELECT a->b AS c FROM ?', [[{a: {}}, {}]]), [
+				{c: null},
+				{c: null},
+			]);
+			assert.deepStrictEqual(
+				run('SELECT x.a, y.b FROM ? x JOIN ? y ON x.i = y.i WHERE x.i = 2', [rows, rows]),
+				[{a: null, b: null}]
+			);
+			assert.deepStrictEqual(run('SELECT i, a FROM ? GROUP BY i ORDER BY i', [rows])[1], {
+				i: 2,
+				a: null,
+			});
+		});
+
+		it('B) The rows of SELECT * over an array stay as they are', function () {
+			assert.deepStrictEqual(run('SELECT * FROM ?', [rows]), rows);
+		});
+
+		it('C) SELECT * of a table with declared columns has every column', function () {
+			featureFlag(flag, function (alasql) {
+				alasql('CREATE DATABASE test2588; USE test2588');
+				try {
+					alasql('CREATE TABLE t (a INT, b INT)');
+					// rows that the user puts into the table, or that 4.x wrote
+					alasql.tables.t.data = [{a: 1}, {b: undefined}, {a: NaN, b: 2}];
+					const expected = [
+						{a: 1, b: null},
+						{a: null, b: null},
+						{a: null, b: 2},
+					];
+					assert.deepStrictEqual(alasql('SELECT * FROM t'), expected);
+					assert.deepStrictEqual(alasql('SELECT a, b FROM t'), expected);
+					assert.deepStrictEqual(alasql('SELECT t.* FROM t'), expected);
+					assert.deepStrictEqual(alasql.tables.t.data[0], {a: 1});
+				} finally {
+					alasql('DROP DATABASE test2588');
+				}
+			});
+		});
+
+		it('D) A function of the user gets null, and its undefined is null', function () {
+			featureFlag(flag, function (alasql) {
+				alasql.fn.seen2588 = (x = 'default') => (x === null ? 'null' : typeof x);
+				alasql.fn.none2588 = () => undefined;
+				try {
+					assert.deepStrictEqual(alasql('SELECT COLUMN seen2588(a) FROM ?', [[{a: 1}, {}]]), [
+						'number',
+						'null',
+					]);
+					assert.strictEqual(alasql('SELECT VALUE seen2588(NULL)'), 'null');
+					assert.strictEqual(alasql('SELECT VALUE none2588()'), null);
+				} finally {
+					delete alasql.fn.seen2588;
+					delete alasql.fn.none2588;
+				}
+			});
+		});
+
+		it('E) A list and an object made in the statement hold null', function () {
+			const sql = 'SELECT ARRAY[i, a] AS l, {a: a} AS o FROM ?';
+			assert.deepStrictEqual(run(sql, [[{i: 1}]]), [{l: [1, null], o: {a: null}}]);
+		});
+	});
 });
