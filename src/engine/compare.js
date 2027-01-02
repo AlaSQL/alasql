@@ -1,4 +1,5 @@
-import {deepEqual} from '../utils/helpers.js';
+import {deepEqual, setOwn} from '../utils/helpers.js';
+import {hasNoValue, NULL_KEY} from './nullvalue.js';
 
 /*
 	When two values are equal and which comes first, for ORDER BY, DISTINCT, GROUP BY and the set
@@ -29,7 +30,8 @@ function valueKey(value) {
 
 // A text that two rows share exactly when deepEqual says they are the same row. Only a plain
 // object whose values are all text, numbers other than NaN, bigints, booleans or NULL has one.
-function rowKey(row) {
+// With noNull a column that is NULL is left out, as if it was not there.
+function rowKey(row, noNull) {
 	if (row === null || typeof row !== 'object') return undefined;
 	const proto = Object.getPrototypeOf(row);
 	if (proto !== Object.prototype && proto !== null) return undefined;
@@ -38,7 +40,10 @@ function rowKey(row) {
 	const names = Object.keys(row).sort();
 	for (let i = 0; i < names.length; i++) {
 		const value = valueKey(row[names[i]]);
-		if (value === undefined) return undefined;
+		if (value === undefined || value === 'z') {
+			if (noNull && hasNoValue(row[names[i]])) continue;
+			if (value === undefined) return undefined;
+		}
 		key += names[i].length + ':' + names[i] + value;
 	}
 	return key;
@@ -46,28 +51,92 @@ function rowKey(row) {
 
 // The rows that a set operation compares a row with. Rows with a key are found in a Set.
 // The rows without one are walked, and a row without a key walks them all.
-function rowSet() {
+// With noNull a row is compared without its columns that are NULL.
+function rowSet(noNull) {
 	const rows = [];
 	const keys = new Set();
 	const keyless = [];
+	const read = noNull ? withoutNull : row => row;
+	// What the rows are compared as. Only a row without a key needs it, so it is made late
+	const compared = [];
+	function everyRow() {
+		for (let i = compared.length; i < rows.length; i++) compared.push(read(rows[i]));
+		return compared;
+	}
+
+	function add(row, key) {
+		rows.push(row);
+		if (key === undefined) keyless.push(read(row));
+		else keys.add(key);
+	}
+	function has(row, key) {
+		if (key !== undefined && keys.has(key)) return true;
+		const others = key === undefined ? everyRow() : keyless;
+		if (others.length === 0) return false;
+		const same = read(row);
+		return others.some(other => deepEqual(same, other));
+	}
 	return {
 		rows,
-		add(row, key) {
-			rows.push(row);
-			if (key === undefined) keyless.push(row);
-			else keys.add(key);
-		},
-		has(row, key) {
-			if (key === undefined) return rows.some(other => deepEqual(row, other));
-			return keys.has(key) || keyless.some(other => deepEqual(row, other));
+		add: row => add(row, rowKey(row, noNull)),
+		has: row => has(row, rowKey(row, noNull)),
+		addNew(row) {
+			const key = rowKey(row, noNull);
+			if (!has(row, key)) add(row, key);
 		},
 	};
 }
 
-function rowSetOf(rows) {
-	const set = rowSet();
-	for (let i = 0; i < rows.length; i++) set.add(rows[i], rowKey(rows[i]));
-	return set;
+/*
+	UNION, EXCEPT and INTERSECT. With noNull a column that is NULL and one that is not there are
+	the same.
+*/
+function setOperations(noNull) {
+	function rowSetOf(rows) {
+		const set = rowSet(noNull);
+		rows.forEach(row => set.add(row));
+		return set;
+	}
+	return {
+		// All rows of the right side, then the left rows that match no row kept so far
+		union(left, right) {
+			const kept = rowSetOf(right);
+			left.forEach(row => kept.addNew(row));
+			return kept.rows;
+		},
+
+		// The left rows, duplicates included, that match no row of the right side
+		except(left, right) {
+			const other = rowSetOf(right);
+			return left.filter(row => !other.has(row));
+		},
+
+		// The left rows, duplicates included, that match some row of the right side
+		intersect(left, right) {
+			const other = rowSetOf(right);
+			return left.filter(row => other.has(row));
+		},
+	};
+}
+
+// The DISTINCT key of a row: its values under keys, an object as JSON, joined with a backtick
+const distinctKeyOf = read => (row, keys) =>
+	keys
+		.map(function (k) {
+			var val = read(row[k]);
+			return typeof val === 'object' ? JSON.stringify(val) : val;
+		})
+		.join('`');
+
+// A row without its columns that are NULL, as a column that is NULL and one that is not there
+// are the same. A row that has none is given back as it is
+function withoutNull(row) {
+	if (row === null || typeof row !== 'object') return row;
+	const names = Object.keys(row);
+	if (!names.some(name => hasNoValue(row[name]))) return row;
+	const copy = Object.create(Object.getPrototypeOf(row));
+	names.forEach(name => hasNoValue(row[name]) || setOwn(copy, name, row[name]));
+	return copy;
 }
 
 // The JavaScript operator of a comparison, where it is not written the same
@@ -131,15 +200,7 @@ export default function install(alasql, internal) {
 				return s + 'return 0;' + sk + 'return -1';
 			},
 
-			// The DISTINCT key of a row: its values under keys, an object as JSON, joined with a backtick
-			distinctKey(row, keys) {
-				return keys
-					.map(function (k) {
-						var val = row[k];
-						return typeof val === 'object' ? JSON.stringify(val) : val;
-					})
-					.join('`');
-			},
+			distinctKey: distinctKeyOf(value => value),
 
 			/*
 				The key of a group: the rows of a grouping set with the same key are one group.
@@ -163,26 +224,13 @@ export default function install(alasql, internal) {
 			sameRow: deepEqual,
 			rowKey,
 
-			// All rows of the right side, then the left rows that match no row kept so far
-			union(left, right) {
-				const kept = rowSetOf(right);
-				for (let i = 0; i < left.length; i++) {
-					const key = rowKey(left[i]);
-					if (!kept.has(left[i], key)) kept.add(left[i], key);
-				}
-				return kept.rows;
-			},
+			...setOperations(false),
 
-			// The left rows, duplicates included, that match no row of the right side
-			except(left, right) {
-				const other = rowSetOf(right);
-				return left.filter(row => !other.has(row, rowKey(row)));
-			},
-
-			// The left rows, duplicates included, that match some row of the right side
-			intersect(left, right) {
-				const other = rowSetOf(right);
-				return left.filter(row => other.has(row, rowKey(row)));
+			// With the feature flag nullValue, DISTINCT and the set operations read null, undefined,
+			// NaN and a key that is not there as one NULL. It is not the text 'null'
+			oneNull: {
+				distinctKey: distinctKeyOf(value => (hasNoValue(value) ? NULL_KEY : value)),
+				...setOperations(true),
 			},
 		},
 	};

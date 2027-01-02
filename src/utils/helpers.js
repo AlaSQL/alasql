@@ -1,4 +1,4 @@
-import {isNull} from '../engine/nullvalue.js';
+import {isNull, NULL_KEY} from '../engine/nullvalue.js';
 
 // Stateless helpers, exported for plain imports; install() also puts them on alasql.utils.
 
@@ -254,14 +254,17 @@ export var arrayIntersect = function (a, b) {
 /**
   Array with distinct records
   @param {array} data
+  @param {boolean} [oneNull] Is NULL one value, which is not the text 'null'? Without it a null throws
   @return {array}
   */
-export var distinctArray = function (data) {
+export var distinctArray = function (data, oneNull = false) {
 	var uniq = {};
 	// TODO: Speedup, because Object.keys is slow
 	for (var i = 0, ilen = data.length; i < ilen; i++) {
 		var uix;
-		if (typeof data[i] === 'object') {
+		if (oneNull && isNull(data[i])) {
+			uix = NULL_KEY;
+		} else if (typeof data[i] === 'object') {
 			uix = Object.keys(data[i])
 				.sort()
 				.map(function (k) {
