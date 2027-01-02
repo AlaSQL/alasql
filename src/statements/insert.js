@@ -28,7 +28,7 @@ export default function install(alasql, internal) {
 		return lists[0].map(function (v) {
 			if (v instanceof yy.Column) return v;
 			// A column named default (#2238)
-			if (v instanceof yy.DefaultValue) return new yy.Column({columnid: 'default'});
+			if (v instanceof yy.DefaultValue) return new yy.Column({columnid: v.name || 'default'});
 			if (v instanceof yy.StringValue && v.doubleQuoted && v.value && !/['\\]/.test(v.value)) {
 				return new yy.Column({columnid: v.value});
 			}

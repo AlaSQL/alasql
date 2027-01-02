@@ -2,7 +2,7 @@ import makeParser from '../generated/parser.js';
 import {asError, errorsToCallback} from './source.js';
 
 export default function install(alasql, internal) {
-	var alasqlparser = makeParser(alasql);
+	var alasqlparser = makeParser(alasql, internal);
 	/**
 	Database class for Alasql.js
 */
@@ -763,18 +763,27 @@ export default function install(alasql, internal) {
 	alasql.compile = function (sql, databaseid) {
 		databaseid = databaseid || alasql.useid;
 
-		let ast = alasql.parse(sql); // Create AST
+		function parseOne() {
+			const ast = alasql.parse(sql);
+			if (1 !== ast.statements.length)
+				throw new Error('Cannot compile, because number of statements in SQL is not equal to 1');
+			return ast.statements[0];
+		}
 
-		if (1 !== ast.statements.length)
-			throw new Error('Cannot compile, because number of statements in SQL is not equal to 1');
-
-		var compiled = ast.statements[0].compile(databaseid);
+		var parsed = parseOne();
+		var keywordNames = internal.rules.keywordNames;
+		var compiled = parsed.compile(databaseid);
 		var schemaVersion = alasql.schemaVersion;
 
 		// Compile again when the schema of any database changed since the last compile
 		var statement = function (params, cb) {
 			if (schemaVersion !== alasql.schemaVersion) {
-				compiled = ast.statements[0].compile(databaseid);
+				// A change of the name rule changes the parsed statement itself.
+				if (keywordNames !== internal.rules.keywordNames) {
+					parsed = parseOne();
+					keywordNames = internal.rules.keywordNames;
+				}
+				compiled = parsed.compile(databaseid);
 				schemaVersion = alasql.schemaVersion;
 				Object.assign(statement, compiled);
 			}
@@ -782,7 +791,7 @@ export default function install(alasql, internal) {
 			// asynchronous run), this call gets its own copy, as in alasql.dexec (#1953, #2596),
 			// unless the statement keeps no state of a run
 			if (compiled.running && !sharesRuns(compiled)) {
-				return runStatement(alasql.parse(sql).statements[0].compile(databaseid), params, cb);
+				return runStatement(parseOne().compile(databaseid), params, cb);
 			}
 			return runStatement(compiled, params, cb);
 		};

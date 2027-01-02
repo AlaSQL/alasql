@@ -746,10 +746,10 @@ case 298:
  this.$ = new yy.Column({columnid: '@'+$$[$0], tableid: $$[$0-3]});
 break;
 case 299:
- this.$ = new yy.Column({columnid: 'inserted'});
+ this.$ = new yy.Column({columnid: keepKeywordCase() ? $$[$0] : 'inserted'});
 break;
 case 300:
- this.$ = new yy.Column({columnid: 'deleted'});
+ this.$ = new yy.Column({columnid: keepKeywordCase() ? $$[$0] : 'deleted'});
 break;
 case 301:
  this.$ = new yy.Column({columnid: $$[$0]});
@@ -1312,10 +1312,10 @@ case 516: case 517: case 520: case 529:
 this.$ = $$[$0-2]; $$[$0-2].push($$[$0])
 break;
 case 519:
- this.$ = [new yy.DefaultValue()]; 
+ this.$ = [new yy.DefaultValue(keepKeywordCase() ? {name:$$[$0]} : undefined)]; 
 break;
 case 521:
-this.$ = $$[$0-2]; $$[$0-2].push(new yy.DefaultValue())
+this.$ = $$[$0-2]; $$[$0-2].push(new yy.DefaultValue(keepKeywordCase() ? {name:$$[$0]} : undefined))
 break;
 case 530:
 
@@ -2210,6 +2210,11 @@ var reserved = words(
 	'WHERE WITH'
 );
 
+// INSERTED, DELETED and DEFAULT have their own grammar actions even when used as names.
+function keepKeywordCase() {
+	return internal.rules.keywordNames !== 'v4' && alasql.options.casesensitive;
+}
+
 // The keywords that were names before #3375. They differ from the others in two ways, and 4.x keeps
 // both. The name is in lower case, and a mistake after such a name is not always an error.
 var names4x = words(
@@ -2233,7 +2238,8 @@ var plainNames4x = words('CLOSE KEY OPEN SEPARATOR');
 function keywordAsName(stack, popStack, symbol, lexer, recovering) {
 	var row = parser.table[stack[stack.length - 1]];
 
-	if (plainNames4x[symbol] && row[BRALITERAL]) {
+	var name4x = internal.rules.keywordNames === 'v4' && names4x[symbol];
+	if (name4x && plainNames4x[symbol] && row[BRALITERAL]) {
 		lexer.yytext = lexer.yytext.toLowerCase();
 		return {symbol: symbol, action: nameAction(row), recovering: recovering};
 	}
@@ -2241,7 +2247,7 @@ function keywordAsName(stack, popStack, symbol, lexer, recovering) {
 	if (symbol === NAME4X) {
 		// The parser finished what is before the name, and now no name can stand here
 		if (!row[BRALITERAL]) lexer.token4x = symbolOf(lexer.lex());
-	} else if (names4x[symbol] ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
+	} else if (name4x ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
 		lexer.token4x = symbol;
 	} else if (row[BRALITERAL] && !reserved[symbol] && /^[a-z_]+$/i.test(lexer.yytext)) {
 		return {symbol: symbol, action: nameAction(row), recovering: recovering};
