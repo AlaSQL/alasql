@@ -25,7 +25,7 @@ After a recording against another dist, `dist/` is rebuilt with the project's `b
 
 ## In CI
 
-The job "Parity check against the base of the pull request" (`.github/workflows/Build and test.yml`) runs on every pull request against `main`. It records the merge base with `main` and the pull request, both with the test files of the pull request, and writes the compare report to the job summary.
+The job "Parity check against the base of the pull request" (`.github/workflows/Build and test.yml`) runs on every pull request. It records the pull request and its merge base with the branch it points to, which in a stack is the pull request below, both with the test files of the pull request, and writes the compare report to the job summary.
 
 A pull request that fixes something differs from its base on purpose. So the job compares with `--allow-differences`: a difference in a result, an error, parameters or generated code, and a statement or file in only one recording, is reported for the reviewer and does not fail. The job fails when:
 
