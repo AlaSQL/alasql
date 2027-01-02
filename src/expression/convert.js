@@ -69,6 +69,9 @@ export default function install(alasql) {
  Convert one type to another
  */
 	alasql.stdfn.CONVERT = function (value, args) {
+		// CAST and CONVERT of NULL give NULL, whatever the target type
+		if (value === null || value === undefined) return value;
+
 		var val = value;
 		var udbtypeid = args.dbtypeid?.toUpperCase();
 

@@ -169,11 +169,6 @@ SELECT CAST('12abc' AS INT)
   sqlite: [[12]]
   why: Fault: wrong under any reference (#2593).
 
-SELECT CAST(NULL AS INT)
-  alasql: [[0]]
-  sqlite: [[null]]
-  why: Fault: wrong under any reference (#2593).
-
 SELECT CAST(12 AS TEXT)
   alasql: [[12]]
   sqlite: [["12"]]
