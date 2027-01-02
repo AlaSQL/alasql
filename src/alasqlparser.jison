@@ -1876,17 +1876,17 @@ Insert
 		{ $$ = new yy.Insert({into:$3, values: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $4}); yy.extend($$,$5); }
-	| INSERT IGNORE Into TargetTable Values ValuesListsList OutputClause
+	| INSERT InsertIgnore Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$4, values: $6, ignore:true}); yy.extend($$,$7); }
-	| INSERT IGNORE Into TargetTable ValuesListsList OutputClause
+	| INSERT InsertIgnore Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$4, values: $5, ignore:true}); yy.extend($$,$6); }
-	| INSERT IGNORE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+	| INSERT InsertIgnore Into TargetTable ValuesListsList Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), values: $7, ignore:true}); yy.extend($$,$8); }
-	| INSERT IGNORE Into TargetTable ValuesListsList ValuesListsList OutputClause
+	| INSERT InsertIgnore Into TargetTable ValuesListsList ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), values: $6, ignore:true}); yy.extend($$,$7); }
-	| INSERT IGNORE Into TargetTable Select OutputClause
+	| INSERT InsertIgnore Into TargetTable Select OutputClause
 		{ $$ = new yy.Insert({into:$4, select: $5, ignore:true}); yy.extend($$,$6); }
-	| INSERT IGNORE Into TargetTable ValuesListsList Select OutputClause
+	| INSERT InsertIgnore Into TargetTable ValuesListsList Select OutputClause
 		{ $$ = new yy.Insert({into:$4, columns: yy.Insert.columnsFromValues($5), select: $6, ignore:true}); yy.extend($$,$7); }
 	| INSERT OR REPLACE Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$5, values: $7, orreplace:true}); yy.extend($$,$8); }
@@ -1927,6 +1927,11 @@ Insert
 			});
 			yy.extend($$,$6);
 		}
+	;
+
+InsertIgnore
+	: IGNORE
+	| OR IGNORE
 	;
 
 Values
