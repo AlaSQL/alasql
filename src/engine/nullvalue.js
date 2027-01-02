@@ -58,7 +58,7 @@ export default function install(alasql, internal) {
 	 * @param {string} js The code of the value
 	 * @returns {string} Code
 	 */
-	internal.nullKeyJS = js => `(y=${js},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
+	internal.nullKeyJS = js => `(y=${ungivenJS(js)},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
 
 	/**
 	 * A value that the user gives, as code: a parameter or a variable. With the flag a missing one

@@ -30,7 +30,8 @@ function valueKey(value) {
 
 // A text that two rows share exactly when deepEqual says they are the same row. Only a plain
 // object whose values are all text, numbers other than NaN, bigints, booleans or NULL has one.
-function rowKey(row) {
+// With noNull a column that is NULL is left out, as if it was not there.
+function rowKey(row, noNull) {
 	if (row === null || typeof row !== 'object') return undefined;
 	const proto = Object.getPrototypeOf(row);
 	if (proto !== Object.prototype && proto !== null) return undefined;
@@ -39,7 +40,10 @@ function rowKey(row) {
 	const names = Object.keys(row).sort();
 	for (let i = 0; i < names.length; i++) {
 		const value = valueKey(row[names[i]]);
-		if (value === undefined) return undefined;
+		if (value === undefined || value === 'z') {
+			if (noNull && hasNoValue(row[names[i]])) continue;
+			if (value === undefined) return undefined;
+		}
 		key += names[i].length + ':' + names[i] + value;
 	}
 	return key;
@@ -47,47 +51,49 @@ function rowKey(row) {
 
 // The rows that a set operation compares a row with. Rows with a key are found in a Set.
 // The rows without one are walked, and a row without a key walks them all.
-// read(row) gives what a row is compared as.
-function rowSet(read) {
+// With noNull a row is compared without its columns that are NULL.
+function rowSet(noNull) {
 	const rows = [];
-	const compared = [];
 	const keys = new Set();
 	const keyless = [];
+	const read = noNull ? withoutNull : row => row;
+	// What the rows are compared as. Only a row without a key needs it, so it is made late
+	const compared = [];
+	function everyRow() {
+		for (let i = compared.length; i < rows.length; i++) compared.push(read(rows[i]));
+		return compared;
+	}
 
-	function add(row, same, key) {
+	function add(row, key) {
 		rows.push(row);
-		compared.push(same);
-		if (key === undefined) keyless.push(same);
+		if (key === undefined) keyless.push(read(row));
 		else keys.add(key);
 	}
-	function has(same, key) {
-		if (key === undefined) return compared.some(other => deepEqual(same, other));
-		return keys.has(key) || keyless.some(other => deepEqual(same, other));
+	function has(row, key) {
+		if (key !== undefined && keys.has(key)) return true;
+		const others = key === undefined ? everyRow() : keyless;
+		if (others.length === 0) return false;
+		const same = read(row);
+		return others.some(other => deepEqual(same, other));
 	}
 	return {
 		rows,
-		add(row) {
-			const same = read(row);
-			add(row, same, rowKey(same));
-		},
-		has(row) {
-			const same = read(row);
-			return has(same, rowKey(same));
-		},
+		add: row => add(row, rowKey(row, noNull)),
+		has: row => has(row, rowKey(row, noNull)),
 		addNew(row) {
-			const same = read(row);
-			const key = rowKey(same);
-			if (!has(same, key)) add(row, same, key);
+			const key = rowKey(row, noNull);
+			if (!has(row, key)) add(row, key);
 		},
 	};
 }
 
 /*
-	UNION, EXCEPT and INTERSECT. read(row) gives what a row is compared as.
+	UNION, EXCEPT and INTERSECT. With noNull a column that is NULL and one that is not there are
+	the same.
 */
-function setOperations(read) {
+function setOperations(noNull) {
 	function rowSetOf(rows) {
-		const set = rowSet(read);
+		const set = rowSet(noNull);
 		rows.forEach(row => set.add(row));
 		return set;
 	}
@@ -218,13 +224,13 @@ export default function install(alasql, internal) {
 			sameRow: deepEqual,
 			rowKey,
 
-			...setOperations(row => row),
+			...setOperations(false),
 
 			// With the feature flag nullValue, DISTINCT and the set operations read null, undefined,
 			// NaN and a key that is not there as one NULL. It is not the text 'null'
 			oneNull: {
 				distinctKey: distinctKeyOf(value => (hasNoValue(value) ? NULL_KEY : value)),
-				...setOperations(withoutNull),
+				...setOperations(true),
 			},
 		},
 	};
