@@ -57,12 +57,12 @@ export default function install(alasql, internal) {
 	 * @param {object} select The yy.Select
 	 * @param {string} databaseid The database the statement runs in
 	 * @param {object} [outer] The scope of the SELECT around it
-	 * @returns {{sources: {alias: string, name: string, columns: {columnid: string}[]|null}[], outer: object|undefined}}
+	 * @returns {{sources: {alias: string, name: string, columns: {columnid: string}[]|null, table: object|undefined}[], outer: object|undefined}}
 	 *   name is what the query calls the source, and alias is the key of its row. They are the
 	 *   same, but for tables of one name from more than one database, each without an alias: their
 	 *   rows are keyed database.table (#2604). columns is null when the source does not say which
-	 *   columns it has. Never throws: a missing table or database is the error of the compile step
-	 *   that reads it.
+	 *   columns it has. table is what table() gives for a source that is a table. Never throws: a
+	 *   missing table or database is the error of the compile step that reads it.
 	 */
 	function scope(select, databaseid, outer) {
 		const sources = [];
@@ -71,14 +71,15 @@ export default function install(alasql, internal) {
 		const add = (alias, ref, aliased) => {
 			let columns = null;
 			let db;
+			let t;
 			if (ref && ref.tableid) {
-				const t = table(ref, databaseid);
+				t = table(ref, databaseid);
 				const def = t.db && t.db.tables && t.db.tables[ref.tableid];
 				// the table's own list, not a copy: a scope is made for every compile
 				if (def && def.columns && def.columns.length) columns = def.columns;
 				if (!aliased) db = t.databaseid;
 			}
-			sources.push({alias, name: alias, columns});
+			sources.push({alias, name: alias, columns, table: t});
 			dbs.push(db);
 		};
 		if (select.from) {
@@ -420,8 +421,23 @@ export default function install(alasql, internal) {
 	 * @param {object} col The yy.Column of the *, with tableid when it is written as source.*
 	 * @param {object} query The compiled query, after FROM and JOIN are compiled
 	 * @returns {string[]} The aliases
+	 * @throws When it is written as database.table.* and FROM does not call that table by its name
 	 */
 	function starSources(col, query) {
+		if (col.databaseid) {
+			const {databaseid, tableid} = col;
+			const uses = query.columnScope.sources.filter(
+				({table: t}) => t && t.databaseid === databaseid && t.tableid === tableid
+			);
+			const source = uses.find(s => s.name === tableid);
+			if (source) return [source.alias];
+			const name = `${databaseid}.${tableid}`;
+			throw new Error(
+				uses.length
+					? `Table ${name} has the alias ${uses[0].name} in this query, so use ${uses[0].name}.* instead of ${name}.*`
+					: `Cannot resolve ${name}.*: table ${name} is not used in this query`
+			);
+		}
 		if (col.tableid) {
 			// Every source the query calls by that name: tables of one name from different
 			// databases are more than one (#2604)

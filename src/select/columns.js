@@ -703,7 +703,9 @@ export default function install(alasql, internal) {
 				//				console.log("colas:",colas);
 				// }
 			} else {
-				query.groupStar = col.tableid || 'default';
+				query.groupStar = col.databaseid
+					? internal.bind.starSources(col, query)[0]
+					: col.tableid || 'default';
 			}
 		});
 
