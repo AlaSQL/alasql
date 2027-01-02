@@ -172,7 +172,7 @@ export default function install(alasql, internal) {
 		return `((${a}) ?? (${b}))`;
 	};
 	stdlib.INSTR = function (s, p) {
-		return und(s, 'y.indexOf(' + p + ') + 1');
+		return undefinedOrValue(s, 'y.indexOf(' + p + ') + 1');
 	};
 
 	//stdlib.LEN = stdlib.LENGTH = function(s) {return '('+s+'+"").length';};

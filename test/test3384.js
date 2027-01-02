@@ -32,6 +32,10 @@ describe('Test 3384 - string functions of NULL give no value', function () {
 		);
 	});
 
+	it('INSTR finds the position in a present value', function () {
+		assert.deepStrictEqual(alasql("SELECT INSTR('abc', 'b') AS r"), [{r: 2}]);
+	});
+
 	it('gives no value for LEN, LENGTH, LOWER and UPPER of NULL too', function () {
 		assert.deepStrictEqual(
 			alasql('SELECT LEN(b) AS a, LENGTH(b) AS b, LOWER(b) AS c, UPPER(b) AS d FROM ?', [
