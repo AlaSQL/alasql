@@ -245,7 +245,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 		]);
 	});
 
-	it('F) DELETE runs AFTER DELETE once every row is gone, and takes a row a trigger kept', function () {
+	it('F) DELETE runs AFTER DELETE after each row, and takes a row a trigger kept', function () {
 		check([
 			['CREATE TABLE f1 (id INT PRIMARY KEY, v INT)', 1],
 			['INSERT INTO f1 VALUES (1, 1), (2, 2), (3, 3), (4, 4)', 4],
@@ -258,7 +258,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 					{id: 2, v: 2},
 				],
 			],
-			[() => took(), [['before'], ['before'], ['after'], ['after']]],
+			[() => took(), [['before'], ['after'], ['before'], ['after']]],
 			['CREATE TRIGGER f1n BEFORE DELETE ON f1 NO2650', 1],
 			['DELETE FROM f1 WHERE id = 3 OUTPUT id, inserted.v', [{id: 3, v: 3}]],
 			[() => took(), [['before'], ['no', {id: 3, v: 3}], ['after']]],
@@ -326,7 +326,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TABLE h3 (a INT)', 1],
 			['INSERT INTO h3 VALUES (1), (2)', 2],
 			['CREATE TRIGGER h3a AFTER DELETE ON h3 INSERT INTO h3 VALUES (9)', 1],
-			['DELETE FROM h3 WHERE a = 1', 0],
+			['DELETE FROM h3 WHERE a = 1', 1],
 			['SELECT * FROM h3', [{a: 2}, {a: 9}]],
 			['CREATE TABLE h4 (a INT)', 1],
 			['INSERT INTO h4 VALUES (1), (2)', 2],
