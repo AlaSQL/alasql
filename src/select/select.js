@@ -167,7 +167,8 @@ export default function install(alasql, internal) {
 	 */
 		toJS(context) {
 			let outerContext = context === 'g' ? 'g.row' : context;
-			return `this.queriesfn[${this.queriesidx}].get(this.ctx, ${outerContext})`;
+			const js = `this.queriesfn[${this.queriesidx}].get(this.ctx, ${outerContext})`;
+			return internal.nullIsNull() ? internal.orNullJS(js) : js;
 		}
 
 		isFromDual(databaseid) {
@@ -263,6 +264,8 @@ export default function install(alasql, internal) {
 			query.explaination = [];
 			query.explid = 1;
 			query.modifier = this.modifier;
+			// What SELECT VALUE and the other modifiers give where there is no value
+			query.none = internal.makeNull();
 
 			query.database = db;
 			// The rows of a run are on the copy of that run (#2596). The compiled query shows an
@@ -629,6 +632,7 @@ export default function install(alasql, internal) {
 			explaination: q.explaination,
 			explid: q.explid,
 			modifier: q.modifier,
+			none: q.none,
 			database: q.database,
 			data: q.data,
 			columnScope: q.columnScope,
@@ -891,60 +895,70 @@ export default function install(alasql, internal) {
 	/*
 		The modifiers
 
-		A modifier reads the finished result, {columns, rows, distinct}, and gives what the
+		A modifier reads the finished result, {columns, rows, distinct, none}, and gives what the
 		statement returns in its place: SELECT VALUE, SELECT COLUMN and so on, or the modifier
-		of alasql.options.modifier.
+		of alasql.options.modifier. none is NULL: what it gives without a row, or for a key that a row
+		does not have.
 	*/
 	// The first column of the result
 	const firstKey = (res, columns) =>
 		columns && columns.length > 0 ? columns[0].columnid : Object.keys(res[0])[0];
+
+	const valueOr = (none, value) => (value === undefined ? none : value);
 
 	// The names inside are those of 4.x, as JavaScriptCore quotes the code in the error for a
 	// result that is no list of rows
 	const modifiers = new Map([
 		[
 			'VALUE',
-			({rows: res, columns}) => {
-				if (res.length === 0) return undefined;
+			({rows: res, columns, none}) => {
+				if (res.length === 0) return none;
 				const keyValue = firstKey(res, columns);
-				return res[0][keyValue];
+				return valueOr(none, res[0][keyValue]);
 			},
 		],
-		['ROW', ({rows: res}) => (res.length === 0 ? undefined : Object.values(res[0]))],
+		[
+			'ROW',
+			({rows: res, none}) =>
+				res.length === 0 ? none : Object.values(res[0]).map(value => valueOr(none, value)),
+		],
 		[
 			'COLUMN',
-			({rows: res, columns, distinct}) => {
+			({rows: res, columns, distinct, none}) => {
 				if (res.length === 0) return [];
 				const key = firstKey(res, columns);
 				const ar = [];
 				for (var i = 0, ilen = res.length; i < ilen; i++) {
-					ar.push(res[i][key]);
+					ar.push(valueOr(none, res[i][key]));
 				}
 				return distinct ? alasql.utils.distinctArray(ar) : ar;
 			},
 		],
 		[
 			'MATRIX',
-			({rows: res, columns}) => {
-				if (res.length === 0) return undefined;
-				return res.map(row => columns.map(col => row[col.columnid]));
+			({rows: res, columns, none}) => {
+				if (res.length === 0) return none;
+				return res.map(row => columns.map(col => valueOr(none, row[col.columnid])));
 			},
 		],
 		[
 			'INDEX',
-			({rows: res, columns}) => {
-				if (res.length === 0) return undefined;
+			({rows: res, columns, none}) => {
+				if (res.length === 0) return none;
 				const keyIndex = firstKey(res, columns);
 				const valIndex =
 					columns && columns.length > 1 ? columns[1].columnid : Object.keys(res[0])[1];
-				return res.reduce((acc, row) => ({...acc, [row[keyIndex]]: row[valIndex]}), {});
+				return res.reduce(
+					(acc, row) => ({...acc, [row[keyIndex]]: valueOr(none, row[valIndex])}),
+					{}
+				);
 			},
 		],
 		['RECORDSET', ({rows: res, columns}) => new alasql.Recordset({columns: columns, data: res})],
 		[
 			'TEXTSTRING',
-			({rows: res, columns}) => {
-				if (res.length === 0) return undefined;
+			({rows: res, columns, none}) => {
+				if (res.length === 0) return none;
 				const keyTextString = firstKey(res, columns);
 				return res.map(row => row[keyTextString]).join('\n');
 			},
@@ -967,7 +981,12 @@ export default function install(alasql, internal) {
 			return res;
 		}
 
-		var result = {columns: resultColumns(query, res), rows: res, distinct: query.distinct};
+		var result = {
+			columns: resultColumns(query, res),
+			rows: res,
+			distinct: query.distinct,
+			none: query.none,
+		};
 		var modifier = modifiers.get(query.modifier || alasql.options.modifier);
 		return modifier ? modifier(result) : res;
 	}
