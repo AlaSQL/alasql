@@ -142,13 +142,14 @@ export default function install(alasql, internal) {
 
 			if (h == 0) {
 				for (var nh = h + 1; nh < query.sources.length; nh++) {
+					// An unmatched row of a source has no row of any source before it, so each of
+					// them is cleared, also when it was joined by INNER or LEFT (#518)
+					scope[source.alias] = {};
 					if (
 						nextsource.joinmode == 'OUTER' ||
 						nextsource.joinmode == 'RIGHT' ||
 						nextsource.joinmode == 'ANTI'
 					) {
-						scope[source.alias] = {};
-
 						let j = 0;
 						let jlen = nextsource.data.length;
 						let dataw;

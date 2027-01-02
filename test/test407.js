@@ -49,26 +49,27 @@ describe('Test 407 - TWO JOINS', function () {
 		done();
 	});
 
-	it.skip('1.3. INNER AND RIGHT', function (done) {
+	it('1.3. INNER AND RIGHT', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one INNER JOIN two ON one.id = two.id RIGHT JOIN three ON two.id = three.id'
 		);
 		assert.deepStrictEqual(res, [
+			['ABC', 'ABC', 'ABC'],
 			[undefined, undefined, 'C'],
 			[undefined, undefined, 'BC'],
 			[undefined, undefined, 'AC'],
-			['ABC', 'ABC', 'ABC'],
 		]);
 		done();
 	});
 
-	it.skip('1.4. INNER AND OUTER', function (done) {
+	it('1.4. INNER AND OUTER', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one INNER JOIN two ON one.id = two.id OUTER JOIN three ON two.id = three.id'
 		);
 		assert.deepStrictEqual(res, [
 			['AB', 'AB', undefined],
-			['ABC', 'ABC', 'ABC'][(undefined, undefined, 'C')],
+			['ABC', 'ABC', 'ABC'],
+			[undefined, undefined, 'C'],
 			[undefined, undefined, 'BC'],
 			[undefined, undefined, 'AC'],
 		]);
@@ -96,21 +97,21 @@ describe('Test 407 - TWO JOINS', function () {
 		done();
 	});
 
-	it.skip('2.3. LEFT AND RIGHT', function (done) {
+	it('2.3. LEFT AND RIGHT', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one LEFT JOIN two ON one.id = two.id RIGHT JOIN three ON two.id = three.id'
 		);
 		// console.log(res);
 		assert.deepStrictEqual(res, [
+			['ABC', 'ABC', 'ABC'],
 			[undefined, undefined, 'C'],
 			[undefined, undefined, 'BC'],
 			[undefined, undefined, 'AC'],
-			['ABC', 'ABC', 'ABC'],
 		]);
 		done();
 	});
 
-	it.skip('2.4. LEFT AND OUTER', function (done) {
+	it('2.4. LEFT AND OUTER', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one LEFT JOIN two ON one.id = two.id OUTER JOIN three ON two.id = three.id'
 		);
@@ -151,29 +152,29 @@ describe('Test 407 - TWO JOINS', function () {
 		done();
 	});
 
-	it.skip('3.3. RIGHT AND RIGHT', function (done) {
+	it('3.3. RIGHT AND RIGHT', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one RIGHT JOIN two ON one.id = two.id RIGHT JOIN three ON two.id = three.id'
 		);
 		assert.deepStrictEqual(res, [
-			[undefined, undefined, 'C'],
-			[undefined, 'BC', 'BC'],
-			[undefined, undefined, 'AC'],
 			['ABC', 'ABC', 'ABC'],
+			[undefined, 'BC', 'BC'],
+			[undefined, undefined, 'C'],
+			[undefined, undefined, 'AC'],
 		]);
 		done();
 	});
 
-	it.skip('3.4. RIGHT AND OUTER', function (done) {
+	it('3.4. RIGHT AND OUTER', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one RIGHT JOIN two ON one.id = two.id OUTER JOIN three ON two.id = three.id'
 		);
 		// console.log(res);
 		assert.deepStrictEqual(res, [
-			[undefined, 'B', undefined],
 			['AB', 'AB', undefined],
-			[undefined, 'BC', 'BC'],
 			['ABC', 'ABC', 'ABC'],
+			[undefined, 'B', undefined],
+			[undefined, 'BC', 'BC'],
 			[undefined, undefined, 'C'],
 			[undefined, undefined, 'AC'],
 		]);
@@ -206,20 +207,20 @@ describe('Test 407 - TWO JOINS', function () {
 		done();
 	});
 
-	it.skip('4.3. OUTER AND RIGHT', function (done) {
+	it('4.3. OUTER AND RIGHT', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one OUTER JOIN two ON one.id = two.id RIGHT JOIN three ON two.id = three.id'
 		);
 		assert.deepStrictEqual(res, [
-			[undefined, undefined, 'C'],
-			[undefined, 'BC', 'BC'],
-			[undefined, undefined, 'AC'],
 			['ABC', 'ABC', 'ABC'],
+			[undefined, 'BC', 'BC'],
+			[undefined, undefined, 'C'],
+			[undefined, undefined, 'AC'],
 		]);
 		done();
 	});
 
-	it.skip('4.4. OUTER AND OUTER', function (done) {
+	it('4.4. OUTER AND OUTER', function (done) {
 		var res = alasql(
 			'SELECT one.id AS a, two.id AS b, three.id AS c FROM one OUTER JOIN two ON one.id = two.id OUTER JOIN three ON two.id = three.id'
 		);
