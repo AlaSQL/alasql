@@ -353,8 +353,11 @@ export default function install(alasql, internal) {
 				};
 			}
 		} else if (this.default) {
-			// 4.x: an array has no defaultfns, and its row gets a key named undefined (#3362)
-			var defaultrowfn = new Function('db,params,alasql', 'return {' + table.defaultfns + '};');
+			// An array given as a parameter has no defaults
+			var defaultrowfn = new Function(
+				'db,params,alasql',
+				'return {' + (table.defaultfns || '') + '};'
+			);
 			// INSERT ... DEFAULT VALUES skips every rule and trigger, also with an insert function
 			var insertfn = function (db, params, alasql, res, target) {
 				var row = defaultrowfn.call(this, db, params, alasql);
