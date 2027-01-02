@@ -67,6 +67,8 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? 0 : state),
 
+		// The step of two numbers, for skipsNull
+		numberJS: s => `${s}+=$n||0;`,
 		firstJS: (s, x) =>
 			`${s}=(y=${x.v},(y instanceof Date)?undefined:((y||typeof y=='number')?y:undefined));`,
 		stepJS(s, x) {
@@ -114,6 +116,7 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? 0 : state),
 
+		numberJS: s => `${s}+=$n||0;`,
 		firstJS: (s, x) =>
 			`${s}=(${x.v})||typeof ${x.v}=='number'?${x.v}:${x.v}=='string'&&typeof Number(${x.v})=='number'?Number(${x.v}):typeof ${x.v}==='boolean'?Number(${x.v}):0;`,
 		stepJS: (s, x) => `{
@@ -170,6 +173,7 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? undefined : state),
 
+		numberJS: s => `if($n${op}${s})${s}=$n;`,
 		// 4.x: MAX of anything but a function call reads its value up to five times here
 		firstJS: (s, x) =>
 			op === '>' && x.w === undefined
@@ -263,6 +267,7 @@ export default function install(alasql, internal) {
 		result: state => state.avg,
 
 		parts: ['sum', 'count'],
+		numberJS: (s, c) => `${c.count}++;${c.sum}+=$n||0;${s}=${c.sum}/${c.count};`,
 		firstJS: (s, x, c) =>
 			`${s}=(function(){var t=${x.v};return (t instanceof Date)?undefined:t;})();` +
 			`${c.sum}=(function(){var t=${x.v};return (t instanceof Date)?undefined:(t||0);})();` +
@@ -398,22 +403,46 @@ export default function install(alasql, internal) {
 	 */
 	function skipsNull(agg) {
 		const orNull = state => (state === undefined ? null : state);
-		const valueJS = (s, x, c, startJS) => {
+		// One more value that is not NULL. The state is the one of the text, where undefined says
+		// that there was no value yet
+		const next = (state, value) =>
+			orNull(agg.step(state === undefined ? agg.init() : state, value));
+		// The same for AVG, whose text keeps its state in three places
+		function nextParts(avg, sum, count, value) {
+			const state = agg.step(avg === undefined ? agg.init() : {avg, sum, count}, value);
+			state.avg = orNull(state.avg);
+			return state;
+		}
+		// fn is the code of this aggregate, for the steps after the first row of a group
+		const valueJS = (s, x, c, fn) => {
 			const one = Object.assign({}, x, {v: '$n', w: undefined, args: '$n'});
 			const first = `${agg.firstJS(s, one, c)}if(${s}===undefined)${s}=null;`;
-			const next = `${agg.stepJS(s, one, c)}if(${s}===undefined)${s}=null;`;
-			const body = startJS ? first : `if(${s}===undefined){${first}}else{${next}}`;
-			return `{const $n=${x.v};if($n!=null&&$n===$n){${body}}}`;
+			let body = first;
+			if (fn && agg.numberJS) {
+				// Almost every step has two numbers. The rest is a call, as the function that runs
+				// for every row is fast only when it is small
+				const rest = agg.parts
+					? `const $s=${fn}.nextParts(${s},${c.sum},${c.count},$n);${s}=$s.avg;${c.sum}=$s.sum;${c.count}=$s.count;`
+					: `${s}=${fn}.next(${s},$n);`;
+				const number = agg.parts ? c.sum : s;
+				body = `if(typeof $n=='number'&&typeof ${number}=='number'){${agg.numberJS(s, c)}}else{${rest}}`;
+			} else if (fn) {
+				const step = `${agg.stepJS(s, one, c)}if(${s}===undefined)${s}=null;`;
+				body = `if(${s}===undefined){${first}}else{${step}}`;
+			}
+			return `{const $n=${x.raw};if($n!=null&&$n===$n){${body}}}`;
 		};
 		return Object.assign({}, agg, {
+			next,
+			nextParts,
 			step(state, value) {
 				if (hasNoValue(value)) return state === NONE ? EMPTY : state;
 				const isFirst = state === NONE || state === EMPTY;
 				return orNull(agg.step(isFirst ? agg.init() : state, value));
 			},
 			result: state => (state === EMPTY ? undefined : agg.result(state)),
-			firstJS: (s, x, c) => valueJS(s, x, c, true),
-			stepJS: (s, x, c) => valueJS(s, x, c, false),
+			firstJS: (s, x, c) => valueJS(s, x, c),
+			stepJS: (s, x, c, fn) => valueJS(s, x, c, fn),
 		});
 	}
 

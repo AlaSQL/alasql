@@ -383,7 +383,7 @@ export default function install(alasql, internal) {
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
 				var filledRows = function* (rows, db, params) {
-					for (var row of rows) yield fillrow(cloneDeep(row), db, params, alasql);
+					for (var row of rows) yield fillrow(row, db, params, alasql, cloneDeep);
 				};
 				var insertfn = function (db, params, alasql, res, target) {
 					if (fillrow) res = filledRows(res, db, params);
