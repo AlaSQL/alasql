@@ -55,8 +55,8 @@ export default function install(alasql, internal) {
 	internal.nullKeyJS = js => `(y=${js},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
 
 	/**
-	 * A value that the user gives, as code: a parameter or a variable. With the flag a missing one
-	 * is null. A NaN is left, as it is not made by AlaSQL.
+	 * A value that the user gives, as code: a parameter, a variable or a column. With the flag a
+	 * missing one is null. A NaN is left, as it is not made by AlaSQL.
 	 * @param {string} js The code that reads the value
 	 * @returns {string} Code
 	 */

@@ -247,7 +247,7 @@ export default function install(alasql, internal) {
 	function nameJS(plan, name, beforeStar) {
 		if (plan.byName) return `g['${escapeq(name)}']`;
 		const cell = plan.names.get(name);
-		const js = cell ? cell.js : 'undefined';
+		const js = cell ? cell.js : String(internal.makeNull());
 		if (plan.star === undefined || beforeStar || (cell && !cell.key)) return js;
 		const row = `g.row['${plan.star}']`;
 		const quoted = `'${escapeq(name)}'`;
