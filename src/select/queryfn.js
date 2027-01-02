@@ -535,11 +535,14 @@ export default function install(alasql, internal) {
 				// valid for the values of this run, so it is neither reused nor kept (#3075).
 				// A view is re-executed on every query, so an index cached on it can be stale
 				// after its base tables change (#3065)
+				// A storage engine reads its own rows on every query and can change them without
+				// marking the table as dirty, so an index cached on the table can be stale (#1091)
 				var ixkeyfns = source.onrightfns + '`';
 				var cacheable =
 					!source.srcwherefns &&
 					!/\bparams\[|\balasql\.(vars|fn)\[/.test(ixkeyfns) &&
 					source.databaseid &&
+					!alasql.databases[source.databaseid].engineid &&
 					alasql.databases[source.databaseid].tables[source.tableid] &&
 					!alasql.databases[source.databaseid].tables[source.tableid].view;
 				// If there is no table.indices - create it
