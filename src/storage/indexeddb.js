@@ -54,6 +54,53 @@ export default function install(alasql) {
 		});
 	}
 
+	/**
+	 * The names of the object stores and the properties their rows have, in the order first seen
+	 * @param {string} ixdbid
+	 * @returns {Promise<Object<string, string[]>>}
+	 */
+	function _readColumns(ixdbid) {
+		return new Promise((resolve, reject) => {
+			const request = indexedDB.open(ixdbid);
+			request.onerror = () => reject(request.error);
+			request.onsuccess = () => {
+				const ixdb = request.result;
+				const stores = Array.from(ixdb.objectStoreNames);
+				const res = {};
+				stores.forEach(storeid => (res[storeid] = []));
+				if (!stores.length) {
+					ixdb.close();
+					resolve(res);
+					return;
+				}
+				const tx = ixdb.transaction(stores);
+				stores.forEach(storeid => {
+					const cur = tx.objectStore(storeid).openCursor();
+					cur.onsuccess = () => {
+						const cursor = cur.result;
+						if (!cursor) return;
+						const r = cursor.value;
+						// A row stored by other code can be a value that is not a record
+						if (r && typeof r === 'object' && !Array.isArray(r)) {
+							Object.keys(r).forEach(columnid => {
+								if (!res[storeid].includes(columnid)) res[storeid].push(columnid);
+							});
+						}
+						cursor.continue();
+					};
+				});
+				tx.oncomplete = () => {
+					ixdb.close();
+					resolve(res);
+				};
+				tx.onabort = () => {
+					ixdb.close();
+					reject(tx.error);
+				};
+			};
+		});
+	}
+
 	//
 	// SHOW DATABASES
 	// work only in chrome
@@ -171,21 +218,31 @@ export default function install(alasql) {
 			throw err;
 		}
 
-		const stores = await new Promise((resolve, reject) => {
-			const request = indexedDB.open(ixdbid);
-			request.onsuccess = () => {
-				resolve(request.result.objectStoreNames);
-				request.result.close();
-			};
+		// IndexedDB keeps no schema, so the columns of a table are the properties of its rows. Without
+		// them SHOW COLUMNS returned nothing and ALTER TABLE failed on the table (#1152)
+		const columns = await _readColumns(ixdbid).catch(err => {
+			if (cb) {
+				cb(null, err);
+				return null;
+			}
+			throw err;
 		});
+
+		if (columns === null) {
+			return; // Error already handled via callback
+		}
 
 		const db = new alasql.Database(dbid || ixdbid);
 		db.engineid = 'INDEXEDDB';
 		db.ixdbid = ixdbid;
 		db.tables = [];
 
-		for (var i = 0; i < stores.length; i++) {
-			db.tables[stores[i]] = {};
+		for (const tableid in columns) {
+			const table = new alasql.Table({
+				columns: columns[tableid].map(columnid => ({columnid})),
+			});
+			table.indexColumns();
+			db.tables[tableid] = table;
 		}
 
 		/*/*
@@ -297,6 +354,62 @@ export default function install(alasql) {
 				null,
 				new Error(`Cannot drop table "${tableid}" because database "${databaseid}" is blocked`)
 			);
+		};
+	};
+
+	/**
+	 * ALTER TABLE ... RENAME TO: the rows are kept in an object store named after the table, so the
+	 * store is renamed too (#1152)
+	 */
+	IDB.renameTable = async function (databaseid, tableid, newtableid, cb) {
+		const ixdbid = alasql.databases[databaseid].ixdbid;
+		const found = await _databaseExists(ixdbid).catch(err => {
+			if (cb) {
+				cb(null, err);
+				return null;
+			}
+			throw err;
+		});
+
+		if (found === null) {
+			return; // Error already handled via callback
+		}
+
+		if (!found) {
+			const err = new Error(
+				`IndexedDB: Cannot rename table "${tableid}" because database "${ixdbid}" does not exist`
+			);
+			if (cb) {
+				cb(null, err);
+				return;
+			}
+			throw err;
+		}
+
+		const request = indexedDB.open(ixdbid, found.version + 1);
+
+		let err;
+		request.onupgradeneeded = function (evt) {
+			if (request.result.objectStoreNames.contains(tableid)) {
+				request.transaction.objectStore(tableid).name = newtableid;
+			} else {
+				err = new Error(`IndexedDB: Cannot rename table "${tableid}" because it does not exist`);
+				evt.target.transaction.abort();
+			}
+		};
+		request.onsuccess = function () {
+			request.result.close();
+			if (cb) cb(1);
+		};
+		request.onerror = function (event) {
+			cb && cb(null, err || event);
+		};
+		request.onblocked = function () {
+			cb &&
+				cb(
+					null,
+					new Error(`Cannot rename table "${tableid}" because database "${databaseid}" is blocked`)
+				);
 		};
 	};
 

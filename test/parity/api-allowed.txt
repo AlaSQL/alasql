@@ -7,3 +7,4 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.engines.INDEXEDDB.renameTable # ALTER TABLE ... RENAME TO renames the object store of the table (#1152)

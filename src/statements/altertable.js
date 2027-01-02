@@ -45,13 +45,40 @@ export default function install(alasql, internal) {
 				if (renamed.schema) renamed.schema.tableid = newtableid;
 				res = 1;
 			}
+			// IndexedDB keeps the rows in an object store named after the table (#1152)
+			if (db.engineid && alasql.engines[db.engineid].renameTable) {
+				return alasql.engines[db.engineid].renameTable(dbid, oldtableid, newtableid, cb);
+			}
 			if (cb) cb(res);
 			return res;
 		}
 
+		var tableid = this.table.tableid;
+
+		// An engine with updateTable keeps the rows itself, as UPDATE shows. The schema is changed
+		// in memory and the rows through the engine, as IndexedDB cannot load them here (#1152)
+		if (db.engineid && alasql.engines[db.engineid].updateTable) {
+			var res = this.alterColumn(db.tables[tableid], tableid);
+			var change = rowChange(this);
+			if (!change) {
+				return cb ? cb(res) : res;
+			}
+			var addcolumn = this.addcolumn;
+			return alasql.engines[db.engineid].updateTable(
+				dbid,
+				tableid,
+				change,
+				isRecord,
+				params,
+				function (num) {
+					res = addcolumn ? 1 : num;
+					return cb ? cb(res) : res;
+				}
+			);
+		}
+
 		// A table in a storage engine is loaded before the change and saved after it, as INSERT,
 		// UPDATE and DELETE do. Without this the change is lost on the next statement (#1107)
-		var tableid = this.table.tableid;
 		var engine = alasql.options.autocommit && db.engineid && alasql.engines[db.engineid];
 		if (engine && engine.loadTableData) {
 			engine.loadTableData(dbid, tableid);
@@ -62,6 +89,38 @@ export default function install(alasql, internal) {
 		}
 		return cb ? cb(res) : res;
 	};
+
+	// A row stored by other code in IndexedDB can be a value that is not a record
+	function isRecord(r) {
+		return r !== null && typeof r === 'object' && !Array.isArray(r);
+	}
+
+	/**
+ What ADD, RENAME or DROP COLUMN does to one row, in memory or in a storage engine (#1152)
+ @return {function|undefined} Undefined when the rows do not change
+ */
+	function rowChange(stmt) {
+		if (stmt.addcolumn) {
+			var columnid = stmt.addcolumn.columnid;
+			return function (r) {
+				r[columnid] = undefined; // TODO defaultfns!!!
+			};
+		}
+		if (stmt.renamecolumn && stmt.renamecolumn != stmt.to) {
+			var fromid = stmt.renamecolumn;
+			var toid = stmt.to;
+			return function (r) {
+				r[toid] = r[fromid];
+				delete r[fromid];
+			};
+		}
+		if (stmt.dropcolumn) {
+			var dropid = stmt.dropcolumn;
+			return function (r) {
+				delete r[dropid];
+			};
+		}
+	}
 
 	/**
  Add, modify, rename or drop a column of a table in memory
@@ -85,17 +144,13 @@ export default function install(alasql, internal) {
 				defaultfns: null, // TODO defaultfns!!!
 			};
 
-			var defaultfn = function () {};
-
 			table.columns.push(col);
 			table.xcolumns[columnid] = col;
 			// 4.x: the new column gets none of its rules: NOT NULL, DEFAULT, PRIMARY KEY, UNIQUE,
 			// CHECK, IDENTITY and REFERENCES are left out, also of the schema (v5.0.0, #3290)
 			if (table.schema) addSchemaColumn(table, col);
 
-			for (let i = 0, ilen = table.data.length; i < ilen; i++) {
-				table.data[i][columnid] = defaultfn();
-			}
+			table.data.forEach(rowChange(this));
 
 			return 1;
 		}
@@ -152,10 +207,7 @@ export default function install(alasql, internal) {
 				// 4.x: the keys, checks, foreign keys, DEFAULT, ON UPDATE and IDENTITY of the table
 				// keep the old name, in the rules and in the schema (v5.0.0, #3292)
 
-				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
-					table.data[i][tocolumnid] = table.data[i][columnid];
-					delete table.data[i][columnid];
-				}
+				table.data.forEach(rowChange(this));
 				return table.data.length;
 			}
 			return 0;
@@ -185,9 +237,7 @@ export default function install(alasql, internal) {
 			// 4.x: the rules of the table that read the column stay, in the rules and in the
 			// schema (v5.0.0, #3293)
 
-			for (i = 0, ilen = table.data.length; i < ilen; i++) {
-				delete table.data[i][columnid];
-			}
+			table.data.forEach(rowChange(this));
 
 			return table.data.length;
 		}
