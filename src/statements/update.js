@@ -78,6 +78,7 @@ export default function install(alasql, internal) {
 			if (col.expression instanceof yy.DefaultValue) {
 				value = '({' + (table.defaultfns || '') + '})[' + JSON.stringify(col.column.columnid) + ']';
 			}
+			if (internal.nullIsNull()) value = internal.orNullJS(value);
 			s += "r['" + col.column.columnid + "']=" + value + ';';
 		});
 		// console.log(423623, s);

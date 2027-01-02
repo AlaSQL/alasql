@@ -191,4 +191,222 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.strictEqual(withFlag("-'a'"), null);
 		});
 	});
+
+	describe('3. Stored values', function () {
+		beforeEach(function () {
+			source('CREATE DATABASE test2588; USE test2588');
+		});
+		afterEach(function () {
+			source('DROP DATABASE test2588');
+		});
+		// Runs the statements with the flag and gives the rows of the table t as they are stored
+		const stored = (...statements) =>
+			featureFlag(flag, function (alasql) {
+				statements.forEach(s => (Array.isArray(s) ? alasql(...s) : alasql(s)));
+				return alasql.tables.t.data;
+			});
+
+		it('A) INSERT stores null in every type, and never NaN or 0', function () {
+			const types = 'INT FLOAT NUMBER MONEY INTEGER DECIMAL STRING DATE Date String BOOLEAN JSON';
+			types.split(' ').forEach(function (type) {
+				[
+					['INSERT INTO t VALUES (1, NULL)'],
+					['INSERT INTO t VALUES (1, ?)', [null]],
+					['INSERT INTO t VALUES (1, ?)', [undefined]],
+					['INSERT INTO t (a, b) VALUES (1, NULL)'],
+					['INSERT INTO t (a, b) VALUES (1, ?)', [null]],
+					['INSERT INTO t (a) VALUES (1)'],
+					['INSERT INTO t SET a = 1, b = NULL'],
+					['INSERT INTO t VALUES (1, DEFAULT)'],
+					['INSERT INTO t VALUES ?', [[{a: 1}]]],
+					['INSERT INTO t VALUES ?', [[{a: 1, b: undefined}]]],
+					['INSERT INTO t VALUES {a: 1}'],
+					['INSERT INTO t SELECT a FROM ?', [[{a: 1}]]],
+					['INSERT INTO t SELECT a, b FROM ?', [[{a: 1}]]],
+					['SELECT a, b INTO t FROM ?', [[{a: 1}]]],
+					['SELECT a INTO t FROM ?', [[{a: 1}]]],
+				].forEach(function (insert) {
+					const rows = stored('CREATE TABLE t (a INT, b ' + type + ')', insert, ['SELECT 1']);
+					assert.deepStrictEqual(rows, [{a: 1, b: null}], type + ' ' + insert[0]);
+					assert.deepStrictEqual(Object.keys(rows[0]), ['a', 'b'], type + ' ' + insert[0]);
+					source('DROP TABLE t');
+				});
+			});
+		});
+
+		it('B) Values that are not NULL are converted as before', function () {
+			const rows = stored(
+				'CREATE TABLE t (a INT, b STRING, c Date)',
+				"INSERT INTO t VALUES ('5', 'x', '2024-01-02'), ('', '', '2024-01-02')",
+				"INSERT INTO t (a) VALUES ('x')"
+			);
+			const c = new Date('2024-01-02');
+			assert.deepStrictEqual(rows, [
+				{a: 5, b: 'x', c},
+				{a: 0, b: '', c},
+				{a: null, b: null, c: null},
+			]);
+		});
+
+		it('C) A default is used where no value is given, and not for NULL', function () {
+			const create = 'CREATE TABLE t (a INT, b INT DEFAULT 7, c INT)';
+			const rows = stored(
+				create,
+				'INSERT INTO t (a) VALUES (1)',
+				'INSERT INTO t (a, b) VALUES (2, NULL)',
+				'INSERT INTO t (a, b) VALUES (3, DEFAULT)',
+				'INSERT INTO t SELECT 4 AS a',
+				['INSERT INTO t VALUES ?', [[{a: 5}, {a: 6, b: null}]]],
+				'INSERT INTO t DEFAULT VALUES'
+			);
+			assert.deepStrictEqual(rows, [
+				{a: 1, b: 7, c: null},
+				{a: 2, b: null, c: null},
+				{a: 3, b: 7, c: null},
+				{a: 4, b: 7, c: null},
+				{a: 5, b: 7, c: null},
+				{a: 6, b: null, c: null},
+				{a: null, b: 7, c: null},
+			]);
+		});
+
+		it('D) The rows of the caller stay as they are', function () {
+			const given = [{a: 1}];
+			const rows = stored('CREATE TABLE t (a INT, b INT)', ['INSERT INTO t VALUES ?', [given]]);
+			assert.deepStrictEqual(rows, [{a: 1, b: null}]);
+			assert.deepStrictEqual(given, [{a: 1}]);
+			featureFlag(flag, function (alasql) {
+				alasql('INSERT INTO ? (a, b) VALUES (2, NULL)', [given]);
+				alasql('UPDATE ? SET c = NULL WHERE a = 1', [given]);
+			});
+			assert.deepStrictEqual(given, [
+				{a: 1, c: null},
+				{a: 2, b: null},
+			]);
+		});
+
+		it('D2) INSERT SELECT stores its own copy of a value, for columns in any order', function () {
+			const day = new Date('2024-01-02');
+			const given = [
+				{a: 1, b: {x: [1]}, c: day},
+				{c: day, b: {x: [1]}, a: 1},
+				{a: 1, b: new Number(NaN), c: new String('x')},
+				{a: NaN, b: undefined, c: null, d: 4},
+			];
+			const rows = stored('CREATE TABLE t (a INT, b JSON, c JSON)', [
+				'INSERT INTO t SELECT * FROM ?',
+				[given],
+			]);
+			assert.deepStrictEqual(rows, [
+				{a: 1, b: {x: [1]}, c: day},
+				{a: 1, b: {x: [1]}, c: day},
+				{a: 1, b: null, c: 'x'},
+				{a: null, b: null, c: null, d: 4},
+			]);
+			rows.slice(0, 2).forEach(function (row, i) {
+				assert.deepStrictEqual(Object.keys(row), ['a', 'b', 'c']);
+				assert.notStrictEqual(row.b, given[i].b);
+				assert.notStrictEqual(row.c, day);
+			});
+		});
+
+		it('E) A table without declared columns keeps the keys it is given', function () {
+			const rows = stored('CREATE TABLE t', 'INSERT INTO t VALUES {a: 1}', [
+				'INSERT INTO t VALUES ?',
+				[[{b: 2}]],
+			]);
+			assert.deepStrictEqual(rows, [{a: 1}, {b: 2}]);
+		});
+
+		it('F) UPDATE and ALTER TABLE ADD COLUMN store null', function () {
+			const rows = stored(
+				'CREATE TABLE t (a INT, b INT)',
+				'INSERT INTO t VALUES (1, 2)',
+				"UPDATE t SET b = ABS('x')",
+				'ALTER TABLE t ADD COLUMN c INT',
+				'INSERT INTO t (a) VALUES (2)',
+				'UPDATE t SET a = NULL WHERE a = 2'
+			);
+			assert.deepStrictEqual(rows, [
+				{a: 1, b: null, c: null},
+				{a: null, b: null, c: null},
+			]);
+		});
+
+		it('G) NOT NULL refuses a NULL in every type', function () {
+			featureFlag(flag, function (alasql) {
+				['INT', 'FLOAT', 'INTEGER', 'STRING', 'Date'].forEach(function (type) {
+					alasql('CREATE TABLE t (a INT, b ' + type + ' NOT NULL)');
+					[
+						['INSERT INTO t VALUES (1, NULL)'],
+						['INSERT INTO t VALUES (1, ?)', [null]],
+						['INSERT INTO t (a) VALUES (1)'],
+						['INSERT INTO t VALUES ?', [[{a: 1}]]],
+						['INSERT INTO t SELECT 1 AS a'],
+					].forEach(insert =>
+						assert.throws(
+							() => alasql(...insert),
+							/Wrong NULL value in NOT NULL column b/,
+							insert[0]
+						)
+					);
+					alasql("INSERT INTO t VALUES (1, '1')");
+					assert.throws(() => alasql('UPDATE t SET b = NULL'), /Wrong NULL value in NOT NULL/);
+					alasql('DROP TABLE t');
+				});
+			});
+		});
+
+		it('H) NULL is one value for a key, an identity and a foreign key', function () {
+			featureFlag(flag, function (alasql) {
+				alasql('CREATE TABLE p (id INT PRIMARY KEY)');
+				alasql('CREATE TABLE t (i INT IDENTITY, u INT UNIQUE, f INT REFERENCES p(id))');
+				alasql('INSERT INTO p VALUES (0)');
+				alasql('INSERT INTO t (u, f) VALUES (NULL, NULL)');
+				assert.throws(() => alasql('INSERT INTO t (f) VALUES (0)'), /unique index/);
+				assert.throws(() => alasql('INSERT INTO t (u) VALUES (?)', [undefined]), /unique index/);
+				alasql('INSERT INTO t VALUES (NULL, 0, 0)');
+				assert.deepStrictEqual(alasql.tables.t.data, [
+					{i: 1, u: null, f: null},
+					{i: 2, u: 0, f: 0},
+				]);
+			});
+		});
+
+		it('I) A stored NULL is found and counted as one', function () {
+			featureFlag(flag, function (alasql) {
+				alasql('CREATE TABLE t (a INT, b INT)');
+				alasql('INSERT INTO t VALUES (1, 15), (2, NULL), (3, 25)');
+				assert.deepStrictEqual(alasql('SELECT COUNT(b) AS n, AVG(b) AS v FROM t'), [{n: 2, v: 20}]);
+				assert.deepStrictEqual(alasql('SELECT a FROM t WHERE b IS NULL'), [{a: 2}]);
+			});
+		});
+
+		it('J) REPLACE writes every column once, in the order of the table', function () {
+			let defaults = 0;
+			source.fn.default2588 = () => (defaults++, 7);
+			try {
+				[
+					['REPLACE INTO t (a) VALUES (1)'],
+					['REPLACE INTO t VALUES {a: 1}'],
+					['REPLACE INTO t VALUES ?', [[{a: 1}]]],
+					['INSERT OR REPLACE INTO t SELECT 1 AS a'],
+				].forEach(function (replace) {
+					const rows = stored(
+						'CREATE TABLE t (a INT PRIMARY KEY, b INT, c INT DEFAULT default2588())',
+						'INSERT INTO t VALUES (1, 2, 3)',
+						replace
+					);
+					assert.deepStrictEqual(rows, [{a: 1, b: null, c: 7}], replace[0]);
+					assert.deepStrictEqual(Object.keys(rows[0]), ['a', 'b', 'c'], replace[0]);
+					// INSERT works the default out as well, also where a value is given
+					assert.strictEqual(defaults, 2, replace[0]);
+					defaults = 0;
+					source('DROP TABLE t');
+				});
+			} finally {
+				delete source.fn.default2588;
+			}
+		});
+	});
 });

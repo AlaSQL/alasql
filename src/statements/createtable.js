@@ -1,3 +1,4 @@
+import {hasNoValue} from '../engine/nullvalue.js';
 import {hash} from '../utils/helpers.js';
 import {
 	startSchema,
@@ -376,7 +377,13 @@ export default function install(alasql, internal) {
 		// The rows of one table, one at a time, through the steps of writeRows.
 		// 4.x: the row triggers run in the database of CREATE TABLE (#3325), and the other indexes
 		// read the params of CREATE TABLE (#3326)
-		const home = {alasql, databaseid, params};
+		const home = {
+			alasql,
+			databaseid,
+			params,
+			// What NOT NULL refuses. 4.x lets null and NaN pass
+			isMissing: internal.nullIsNull() ? hasNoValue : value => value === undefined,
+		};
 
 		table.insert = function (r, orreplace, ignore) {
 			return insertRow.call(this, r, orreplace, ignore, home);

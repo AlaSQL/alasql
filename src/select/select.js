@@ -1,5 +1,6 @@
 import {Node} from '../expression/node.js';
 import {setOwn} from '../utils/helpers.js';
+import {rowFiller} from '../statements/tablerules.js';
 import {RunContext} from '../engine/runcontext.js';
 
 export default function install(alasql, internal) {
@@ -765,6 +766,9 @@ export default function install(alasql, internal) {
 			} else {
 				// A table of AlaSQL: each value is converted to the type of its column
 				const dbid = ref.databaseid;
+				// The filler of the table, which can be made or changed after this is compiled
+				let fillrow, filled;
+				const fills = internal.nullIsNull();
 				query.intofn = eachRow(function (r) {
 					var db = alasql.databases[dbid];
 					var table = db.tables[tableid];
@@ -776,6 +780,10 @@ export default function install(alasql, internal) {
 							key,
 							alasql.utils.typeConverter(r[key], colDef ? colDef.dbtypeid : null)
 						);
+					}
+					if (fills) {
+						if (filled !== table) fillrow = rowFiller((filled = table));
+						converted = fillrow(converted, db, undefined, alasql);
 					}
 					table.data.push(converted);
 				});
