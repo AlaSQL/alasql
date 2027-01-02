@@ -60,9 +60,7 @@ function rowsSource(rows) {
 /*
 	4.x: storage engines and the functions of alasql.from give their rows to a callback, and the
 	rest of the query runs inside it (#3371). So does a query over a SELECT, as that may read such a
-	function. runQuery calls runInside for these sources and not open. What it gives back is what
-	the function returned, which is what the statement returns (#3370). Some return the result of
-	the callback, others null, nothing or the rows.
+	function. runQuery calls runInside for these sources and not open.
 */
 function callbackSource(source, read) {
 	source.runInside = read;

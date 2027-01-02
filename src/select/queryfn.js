@@ -47,6 +47,8 @@ export default function install(alasql, internal) {
 		let insync = true;
 		let answered = false;
 		let missing = query.sources.length;
+		let result;
+		let failed = false;
 
 		// Generated code reads this.query both when this is the query and when it is a source
 		query.query = query;
@@ -73,6 +75,7 @@ export default function install(alasql, internal) {
 			try {
 				return step();
 			} catch (err) {
+				failed = true;
 				if (answered || (insync && !errorsToCallback(source))) throw err;
 				if (insync && source) return reportError(err, query);
 				return fail(err);
@@ -84,7 +87,10 @@ export default function install(alasql, internal) {
 		function arrive(source, rows) {
 			setRows(source, rows);
 			missing--;
-			if (missing <= 0) return guard(joinAndFinish, source);
+			if (missing > 0) return;
+			const res = guard(joinAndFinish, source);
+			if (!failed && res !== undefined) result = res;
+			return res;
 		}
 
 		function joinAndFinish() {
@@ -112,13 +118,12 @@ export default function install(alasql, internal) {
 			if (query.applywaits.length === 0) finishRows(query);
 		}
 
-		let result;
 		query.sources.forEach(function (source, idx) {
 			source.query = query;
 			const value = source.runInside
 				? runInside(source, idx)
 				: arrive(source, source.open(query.params, true, query, idx));
-			if (value !== undefined) result = value;
+			if (failed && value !== undefined) result = value;
 		});
 		if (query.sources.length === 0) result = guard(joinAndFinish);
 		insync = false;

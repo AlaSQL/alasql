@@ -320,14 +320,14 @@ describe(`Test ${testId} - every error of a statement reaches the caller once`, 
 		});
 	});
 
-	it('4.x: the statement returns what the function behind its last source returned', async function () {
+	it('the statement returns its result, whatever the function behind a source returned', async function () {
 		const run = from => alasql('SELECT COLUMN a FROM ' + from);
 		assert.strictEqual(run(file), undefined);
-		assert.deepStrictEqual(run(lines), []);
-		assert.strictEqual(run('VOID2652()'), undefined);
-		assert.deepStrictEqual(run('ROWS2652()'), rows);
-		assert.strictEqual(run('LATER2652()'), null);
-		assert.deepStrictEqual(await run('ASYNC2652()'), [1, 2]);
+		assert.strictEqual(run(lines), undefined);
+		assert.deepStrictEqual(run('VOID2652()'), [1, 2]);
+		assert.deepStrictEqual(run('ROWS2652()'), [1, 2]);
+		assert.strictEqual(run('LATER2652()'), undefined);
+		assert.strictEqual(run('ASYNC2652()'), undefined);
 		assert.deepStrictEqual(alasql('SELECT COLUMN t.a FROM VOID2652() v JOIN t USING a'), [1, 2]);
 		for (const from of [file, lines, 'VOID2652()', 'ROWS2652()', 'LATER2652()', 'ASYNC2652()']) {
 			assert.deepStrictEqual(await calls('SELECT COLUMN a FROM ' + from), [[[1, 2]]], from);
