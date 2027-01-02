@@ -1,4 +1,4 @@
-import {addSchemaColumn, schemaColumn} from './tablerules.js';
+import {addSchemaColumn, schemaColumn, renameReferences} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -45,6 +45,7 @@ export default function install(alasql, internal) {
 				if (renamed.schema) renamed.schema.tableid = newtableid;
 				res = 1;
 			}
+			renameReferences(alasql.databases, db, oldtableid, newtableid);
 			if (cb) cb(res);
 			return res;
 		}

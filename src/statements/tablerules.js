@@ -228,6 +228,27 @@ function buildForeignKey(entry, schema, internal) {
 	return {fn, id: entry.name, fk: true};
 }
 
+// RENAME TO: the foreign keys to the table follow it, in every database, as in SQLite (#3383).
+// db is the database of the table, compared as an object, as dbo is a second name for one
+export function renameReferences(databases, db, tableid, newtableid) {
+	for (const {tables} of Object.values(databases)) {
+		// A detached FILESTORAGE database has no tables
+		for (const table of Object.values(tables || {})) {
+			// A table that a storage engine or ROLLBACK made has no schema
+			if (!table || !table.schema) continue;
+			for (const {table: parent, columns} of table.schema.foreignKeys) {
+				if (databases[parent.databaseid] !== db || parent.tableid !== tableid) continue;
+				// The check reads this object for every row
+				parent.tableid = newtableid;
+				for (const columnid of columns) {
+					const {foreignkey} = table.xcolumns[columnid] || {};
+					if (foreignkey && foreignkey.tableid === tableid) foreignkey.tableid = newtableid;
+				}
+			}
+		}
+	}
+}
+
 // Whether the referenced table has a row with the key values in rr. The index of the key with
 // the named columns finds it at once. What a UNIQUE key misses is searched for, as SQL-92 allows
 // a foreign key to any column (#2779, #3153), and rows can be pushed past the index (#3285)
