@@ -29,7 +29,7 @@ const literal = /^(?:[+-]?\d+(?:\.\d+)?|\([+-]\(\d+(?:\.\d+)?\)\)|'(?:[^'\\]|\\.
 // One read as givenJS writes it, like (params[0]??null), and that code without the ??null. A test
 // for NULL reads undefined as one too, and testing twice made a WHERE a third slower on Bun
 const given = /^\(([\w.]+(?:\[(?:\d+|'(?:[^'\\]|\\.)*')\])+)\?\?null\)$/;
-const ungivenJS = js => js.replace(given, (_, read) => read);
+const ungivenJS = js => String(js).replace(given, (_, read) => read);
 
 export default function install(alasql, internal) {
 	internal.makeNull = () => (internal.featureFlags.nullValue === 'v4' ? undefined : null);
