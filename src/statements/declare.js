@@ -1,4 +1,6 @@
-export default function install(alasql) {
+import {hasNoValue} from '../engine/nullvalue.js';
+
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -56,7 +58,10 @@ export default function install(alasql) {
 						'params,alasql',
 						'var y;return ' + declare.expression.toJS('({})', '', null)
 					).bind(that)(params, alasql);
-					if (alasql.declares[declare.variable]) {
+					if (internal.nullIsNull() && hasNoValue(alasql.vars[declare.variable])) {
+						// NULL in every type, and not converted to 0 or a text
+						alasql.vars[declare.variable] = null;
+					} else if (alasql.declares[declare.variable]) {
 						alasql.vars[declare.variable] = alasql.stdfn.CONVERT(
 							alasql.vars[declare.variable],
 							alasql.declares[declare.variable]

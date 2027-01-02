@@ -40,6 +40,14 @@ export default function install(alasql, internal) {
 	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${hasNoValueJS('y')}?null:y)`);
 
 	/**
+	 * A value that the user gives, as code: a parameter or a variable. With the flag a missing one
+	 * is null. A NaN is left, as it is not made by AlaSQL.
+	 * @param {string} js The code that reads the value
+	 * @returns {string} Code
+	 */
+	internal.givenJS = js => (internal.nullIsNull() ? `(${js}??null)` : js);
+
+	/**
 	 * With the flag: a call that is NULL when one of its arguments is NULL, and else its result.
 	 * @param {string[]} args The code of the arguments
 	 * @param {function} callJS Gives the code of the call from the names of the arguments

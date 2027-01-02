@@ -1,4 +1,5 @@
 import {Node} from './node.js';
+import {isNull} from '../engine/nullvalue.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -20,6 +21,8 @@ export default function install(alasql, internal) {
 	};
 
 	const JSONtoString = (alasql.utils.JSONtoString = function (obj) {
+		// In 4.x a NULL in a JSON value throws below
+		if (isNull(obj) && internal.nullIsNull()) return 'NULL';
 		if (typeof obj === 'string') return `"${obj}"`;
 		if (typeof obj === 'number' || typeof obj === 'boolean') return String(obj);
 		if (typeof obj === 'bigint') return `${obj.toString()}n`;
@@ -62,6 +65,7 @@ export default function install(alasql, internal) {
 	}
 
 	function JSONtoJS(obj, context, tableid, defcols) {
+		if (isNull(obj) && internal.nullIsNull()) return 'null';
 		var s = '';
 		if (typeof obj == 'string') s = '"' + escapeJSONString(obj) + '"';
 		else if (typeof obj == 'number') s = '(' + obj + ')';
