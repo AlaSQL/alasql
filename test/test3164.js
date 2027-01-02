@@ -148,8 +148,8 @@ describe('Test 3164 - Subqueries compiled to one form with a kind and correlatio
 		);
 	});
 
-	it('41. A subquery that calls RANDOM runs per row', function () {
-		assert.strictEqual(new Set(alasql('SELECT COLUMN (SELECT RANDOM()) FROM u')).size, 4);
+	it('41. An uncorrelated subquery that calls RANDOM runs once per run', function () {
+		assert.strictEqual(new Set(alasql('SELECT COLUMN (SELECT RANDOM()) FROM u')).size, 1);
 	});
 
 	it('41a. An uncorrelated IN or NOT IN subquery that calls RANDOM or NOW runs once per run', function () {
