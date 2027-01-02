@@ -122,6 +122,10 @@ export default function install(alasql, internal) {
 		var rowsfn;
 		var selectfn;
 
+		// Gives the table that the next row goes to
+		const tableOfRow =
+			internal.rules.insertTable === 'v4' ? db => db.tables[tableid] : (db, first) => first;
+
 		// INSERT INTO table VALUES
 		if (this.values) {
 			// One tuple cannot read a preceding row. Keep the generator for multiple tuples
@@ -285,6 +289,7 @@ export default function install(alasql, internal) {
 			var returnsid = !!(table.isclass && hasinsert);
 
 			var insertfn = function (db, params, alasql, res, target) {
+				var first = target || db.tables[tableid];
 				var rows = rowsfn.call(this, db, params, alasql);
 				var a;
 				if (returnsid) {
@@ -294,14 +299,13 @@ export default function install(alasql, internal) {
 				}
 				// 4.x: without an insert every row is built before the table is found
 				if (!hasinsert) rows = Array.from(rows);
-				var into = target || alasql.databases[databaseid].tables[tableid];
+				var into = target || tableOfRow(alasql.databases[databaseid], first);
 				var written = writeRows(into, 'insert', rows, {
 					output: !!self.output,
-					// 4.x: the table is found again for each row (#3307)
 					insert:
 						hasinsert &&
 						function (r) {
-							return alasql.databases[databaseid].tables[tableid].insert(
+							return tableOfRow(alasql.databases[databaseid], first).insert(
 								r,
 								orreplace || false,
 								!!self.ignore
@@ -338,15 +342,16 @@ export default function install(alasql, internal) {
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
 				var insertfn = function (db, params, alasql, res, target) {
-					var written = writeRows(target || db.tables[tableid], 'insert', res, {
+					var first = target || db.tables[tableid];
+					var written = writeRows(first, 'insert', res, {
 						output: !!self.output,
 						countSkipped: true,
 						// If insert() function exists (issue #92)
 						insert:
 							!target &&
-							!!db.tables[tableid].insert &&
+							!!first.insert &&
 							function (r) {
-								return db.tables[tableid].insert(r, orreplace, self.ignore);
+								return tableOfRow(db, first).insert(r, orreplace, self.ignore);
 							},
 						fill: function (row) {
 							var r = cloneDeep(row);

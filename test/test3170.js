@@ -60,6 +60,7 @@ describe('Test 3170 - internal rules chosen when a statement is compiled', funct
 			nullOrder: 'v4',
 			setOperationOrder: 'v4',
 			replaceColumns: 'row',
+			insertTable: 'once',
 		});
 	});
 

@@ -491,7 +491,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			['CREATE TABLE n1 (a INT)', 1],
 			['CREATE TRIGGER n1a AFTER INSERT ON n1 CALL DDL2650()', 1],
 			['INSERT INTO n1 VALUES (1), (2), (3)', 3],
-			['SELECT * FROM n1', [{a: 2}, {a: 3}]],
+			['SELECT * FROM n1', []],
 		]);
 	});
 
