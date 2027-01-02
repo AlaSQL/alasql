@@ -362,16 +362,14 @@ export default function install(alasql, internal) {
 		} else if (this.select) {
 			this.select.modifier = 'RECORDSET';
 			selectfn = this.select.compile(databaseid);
+			var filledRows = function* (rows, db, params) {
+				for (var row of rows) yield fillrow(row, db, params, alasql, cloneDeep);
+			};
 			if (!toArray && db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {
 					var aa = selectfn(params);
-					var res = alasql.engines[db.engineid].intoTable(
-						db.databaseid,
-						tableid,
-						aa.data,
-						null,
-						cb
-					);
+					var rows = fillrow ? Array.from(filledRows(aa.data, db, params)) : aa.data;
+					var res = alasql.engines[db.engineid].intoTable(db.databaseid, tableid, rows, null, cb);
 					return res;
 				};
 				return statement;
@@ -382,9 +380,6 @@ export default function install(alasql, internal) {
 					table.defaultfns +
 					'};for(var key in defaults){if(!(key in r)){r[key]=defaults[key]}}return r';
 				var defaultfn = new Function('r,db,params,alasql', defaultfns);
-				var filledRows = function* (rows, db, params) {
-					for (var row of rows) yield fillrow(row, db, params, alasql, cloneDeep);
-				};
 				var insertfn = function (db, params, alasql, res, target) {
 					if (fillrow) res = filledRows(res, db, params);
 					var written = writeRows(target || db.tables[tableid], 'insert', res, {

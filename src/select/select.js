@@ -767,11 +767,19 @@ export default function install(alasql, internal) {
 			if (alasql.options.autocommit && ref.db.engineid) {
 				// A table of an external database, when AUTOCOMMIT is on
 				const engineid = ref.db.engineid;
+				const fills = internal.nullIsNull();
 				query.intofn = listAsLength(function (result, params, cb) {
+					let rows = result.rows;
+					if (fills) {
+						// The engine stores the rows as they are
+						const db = alasql.databases[ref.databaseid];
+						const fillrow = rowFiller(db.tables[tableid] || {});
+						rows = rows.map(row => fillrow(row, db, params, alasql));
+					}
 					return alasql.engines[engineid].intoTable(
 						ref.databaseid,
 						tableid,
-						result.rows,
+						rows,
 						result.columns,
 						cb
 					);
@@ -980,6 +988,7 @@ export default function install(alasql, internal) {
 		// A result that is no list of rows is returned as it is
 		if (
 			typeof res === 'undefined' ||
+			(res === null && query.none === null) ||
 			typeof res === 'number' ||
 			typeof res === 'string' ||
 			typeof res === 'boolean'
