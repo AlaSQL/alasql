@@ -6,7 +6,7 @@ if (typeof exports === 'object') {
 let testId = '2660'; // Use the ID of the issue being fixed by this PR
 
 /*
-	Every expected value in this file was recorded on main before the aggregates got their
+	Except for the call results updated in #3271, these values were recorded before the aggregates got their
 	init, step and result (the commit before the one that added this file). They pin what
 	4.x gives, also where that is not what SQL says.
 */
@@ -296,11 +296,11 @@ describe(`Test ${testId} - every aggregate with init, step and result`, function
 		numbers:
 			'SUM 8# | TOTAL 8# | MIN 1# | MAX 3# | FIRST 3# | LAST 2# | ARRAY [3#,1#,2#,2#] | COUNT 4# | AVG 2# | GROUP_CONCAT "3,1,2,2"',
 		nullFirst:
-			'SUM 13# | TOTAL 6# | MIN 2# | MAX 7# | FIRST 7# | LAST 2# | ARRAY [7#,4#,2#] | COUNT 3# | AVG 4.333333333333333# | GROUP_CONCAT "7,4,2"',
+			'SUM 13# | TOTAL 13# | MIN 2# | MAX 7# | FIRST 7# | LAST 2# | ARRAY [7#,4#,2#] | COUNT 3# | AVG 4.333333333333333# | GROUP_CONCAT "7,4,2"',
 		nullLast:
-			'SUM 6# | TOTAL 6# | MIN 2# | MAX 4# | FIRST 4# | LAST 7# | ARRAY [4#,2#,7#] | COUNT 3# | AVG 4.333333333333333# | GROUP_CONCAT "4,2,7"',
+			'SUM 13# | TOTAL 13# | MIN 2# | MAX 7# | FIRST 4# | LAST 7# | ARRAY [4#,2#,7#] | COUNT 3# | AVG 4.333333333333333# | GROUP_CONCAT "4,2,7"',
 		nulls:
-			'SUM 7# | TOTAL 0# | MIN 7# | MAX 7# | FIRST 7# | LAST 7# | ARRAY [7#,7#] | COUNT 2# | AVG 7# | GROUP_CONCAT "7,7"',
+			'SUM 14# | TOTAL 14# | MIN 7# | MAX 7# | FIRST 7# | LAST 7# | ARRAY [7#,7#] | COUNT 2# | AVG 7# | GROUP_CONCAT "7,7"',
 		text: 'SUM U | TOTAL 0# | MIN U | MAX U | FIRST "b" | LAST "a" | ARRAY ["b","a","a"] | COUNT 3# | AVG U | GROUP_CONCAT "b,a,a"',
 	};
 
@@ -410,7 +410,7 @@ describe(`Test ${testId} - every aggregate with init, step and result`, function
 	});
 
 	it('E) A function call as the argument', function () {
-		// SUM, MIN and MAX test the first argument of the call, TOTAL adds it (#3271)
+		// All four aggregates use the result of TEST2660, including its 7 for NULL (#3271)
 		for (const name of callSets) {
 			assert.deepStrictEqual(all(sets[name], 'TEST2660(v)'), recordedCall[name], name);
 		}

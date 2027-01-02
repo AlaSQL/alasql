@@ -16,11 +16,10 @@
 	the first row of a group, stepJS for the rows after it), which groupby.js writes into the
 	function that reads the rows: a call per row and aggregate costs too much there. The text
 	gets the name of the state (s) and what the row gives as code (x, see readsOf in
-	groupby.js). It reads its value as often as 4.x did, the function reads it once. The state
-	of the text is a value where the function has an object: AVG and DISTINCT keep the rest
-	in g.help.
+	groupby.js). The text keeps the state in a value where the function has an object.
+	AVG and DISTINCT keep the rest in g.help.
 
-	The built-ins keep every result of 4.x, also where a result is not what SQL says: SUM of
+	The built-ins keep the type rules of 4.x, also where a result is not what SQL says: SUM of
 	one text is that text, MIN and MAX leave text out, TOTAL of two texts is 0.
 */
 export default function install(alasql, internal) {
@@ -32,36 +31,22 @@ export default function install(alasql, internal) {
 	// neither a number nor an object, or NULL
 	const noAmount = v => v == null || (typeof v !== 'number' && typeof v !== 'object');
 
-	/*
-		4.x: when the argument is a function call, SUM, MIN and MAX look at the first argument
-		of that call, and not at its value, to see if the row has a value (#3271). The step
-		gets that argument as one more argument, and the text gets it as x.w. With bigints SUM
-		then reads a name that does not exist.
-		TOTAL adds the first argument of the call and never calls the function, so groupby.js
-		gives it that argument as its value.
-	*/
-	const tested = (value, call) => (call.length > 0 ? call[0] : value);
-	const testedJS = x => (x.w === undefined ? x.v : x.w);
-
 	const SUM = {
 		init: () => NONE,
-		step(state, value, ...call) {
+		step(state, value) {
 			if (state === NONE) {
 				if (value instanceof Date) return undefined;
 				return value || isNumber(value) ? value : undefined;
 			}
-			const t = tested(value, call);
-			if (state == null && t == null) return undefined;
-			if (typeof state === 'bigint' || typeof t === 'bigint') {
-				const sum = BigInt(state);
-				if (call.length > 0) throw new ReferenceError('__colexp is not defined');
-				return sum + BigInt(t);
+			if (state == null && value == null) return undefined;
+			if (typeof state === 'bigint' || typeof value === 'bigint') {
+				return BigInt(state) + BigInt(value);
 			}
-			if (noAmount(state) && noAmount(t)) return undefined;
-			if (noAmount(state) && isNumber(t)) return value;
-			if (isNumber(state) && t == null) return state;
+			if (noAmount(state) && noAmount(value)) return undefined;
+			if (noAmount(state) && isNumber(value)) return value;
+			if (isNumber(state) && value == null) return state;
 			// a date and + would make a text
-			if (state instanceof Date || t instanceof Date) return undefined;
+			if (state instanceof Date || value instanceof Date) return undefined;
 			return state + (value || 0);
 		},
 		result: state => (state === NONE ? 0 : state),
@@ -69,29 +54,27 @@ export default function install(alasql, internal) {
 		firstJS: (s, x) =>
 			`${s}=(y=${x.v},(y instanceof Date)?undefined:((y||typeof y=='number')?y:undefined));`,
 		stepJS(s, x) {
-			const t = testedJS(x);
-			const name = x.w === undefined ? '__colexp' : '__colexp1';
 			return `{
 				const __g_colas = ${s};
-				const __typeof_colexp = typeof ${t};
-				const ${name} = ${t};
-				if (__g_colas == null && ${t} == null) {
+				const __colexp = ${x.v};
+				const __typeof_colexp = typeof __colexp;
+				if (__g_colas == null && __colexp == null) {
 					${s} = undefined;
-				} else if (typeof __g_colas === 'bigint' || typeof ${name} === 'bigint') {
+				} else if (typeof __g_colas === 'bigint' || typeof __colexp === 'bigint') {
 					${s} = BigInt(__g_colas) + BigInt(__colexp);
 				} else if ((typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp !== 'object' && __typeof_colexp !== 'number') ||
-					(__g_colas == null || (typeof __g_colas !== 'number' && typeof __g_colas !== 'object')) && (${t} == null || (__typeof_colexp !== 'number' && __typeof_colexp !== 'object'))) {
+					(__g_colas == null || (typeof __g_colas !== 'number' && typeof __g_colas !== 'object')) && (__colexp == null || (__typeof_colexp !== 'number' && __typeof_colexp !== 'object'))) {
 					${s} = undefined;
 				} else if (typeof __g_colas !== 'object' && typeof __g_colas !== 'number' && __typeof_colexp == 'number') {
-					${s} = ${x.v};
-				} else if (typeof __g_colas == 'number' && ${t} == null) {
+					${s} = __colexp;
+				} else if (typeof __g_colas == 'number' && __colexp == null) {
 					${s} = __g_colas;
 				} else if (__g_colas == null && __typeof_colexp == 'number') {
-					${s} = ${x.v};
-				} else if (__g_colas instanceof Date || ${name} instanceof Date) {
+					${s} = __colexp;
+				} else if (__g_colas instanceof Date || __colexp instanceof Date) {
 					${s} = undefined;
 				} else {
-					${s} += ${x.v} || 0;
+					${s} += __colexp || 0;
 				}
 			}`;
 		},
@@ -113,8 +96,7 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? 0 : state),
 
-		firstJS: (s, x) =>
-			`${s}=(${x.v})||typeof ${x.v}=='number'?${x.v}:${x.v}=='string'&&typeof Number(${x.v})=='number'?Number(${x.v}):typeof ${x.v}==='boolean'?Number(${x.v}):0;`,
+		firstJS: (s, x) => `${s}=(y=${x.v},y||typeof y=='number'?y:0);`,
 		stepJS: (s, x) => `{
 				const __g_colas = ${s};
 				const __colexp = ${x.v};
@@ -141,19 +123,18 @@ export default function install(alasql, internal) {
 	// value of a group is taken even when it is 0 or 0n, which are falsy (#2967)
 	const extreme = (better, op) => ({
 		init: () => NONE,
-		step(state, value, ...call) {
+		step(state, value) {
 			if (state === NONE) {
 				const counts =
 					value !== null &&
 					(isNumber(value) || typeof value == 'bigint' || typeof value == 'object');
 				return counts ? value : undefined;
 			}
-			const t = tested(value, call);
 			let y, take;
-			if (state == null && t !== null) {
+			if (state == null && value !== null) {
 				y = value;
 				take = y || y === 0 || typeof y == 'bigint';
-			} else if (state !== null && t == null) {
+			} else if (state !== null && value == null) {
 				take = y = state;
 			} else {
 				y = value;
@@ -169,16 +150,13 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? undefined : state),
 
-		// 4.x: MAX of anything but a function call reads its value up to five times here
 		firstJS: (s, x) =>
-			op === '>' && x.w === undefined
-				? `${s}=(${x.v}!==null&&(typeof ${x.v}=='number'||typeof ${x.v}=='bigint')?${x.v}:${x.v}!==null&&typeof ${x.v}=='object'?typeof Number(${x.v})=='number'?${x.v}:undefined:undefined);`
-				: `${s}=(y=${x.v},y!==null&&(typeof y=='number'||typeof y=='bigint'||(typeof y=='object'&&(typeof Number(y)=='number'||y instanceof Date)))?y:undefined);`,
+			`${s}=(y=${x.v},y!==null&&(typeof y=='number'||typeof y=='bigint'||(typeof y=='object'&&(typeof Number(y)=='number'||y instanceof Date)))?y:undefined);`,
 		stepJS(s, x) {
-			const t = testedJS(x);
-			return `if ((${s} == null && ${t} !== null) ? (y = ${x.v}) || y === 0 || typeof y == 'bigint' :
-				(${s} !== null && ${t} == null) ? y = ${s} :
-				((y = ${x.v}) ${op} ${s})) {
+			return `y = ${x.v};
+			if ((${s} == null && y !== null) ? y || y === 0 || typeof y == 'bigint' :
+				(${s} !== null && y == null) ? y = ${s} :
+				(y ${op} ${s})) {
 				if (typeof y == 'number' || typeof y == 'bigint') {
 					${s} = y;
 				} else if (typeof y == 'object' && y instanceof Date) {

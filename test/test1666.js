@@ -87,7 +87,7 @@ describe('Test ' + test + ' - inner functions for SUM, MIN and MAX', function ()
 				b: 33,
 				c: 5.25,
 				d: 33.45,
-				e: 6,
+				e: 0, // CEIL currently returns 0 for a JS null, so MIN sees 0 (#3271).
 				f: 34,
 				g: 48,
 				h: 51,
