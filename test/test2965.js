@@ -86,4 +86,40 @@ describe(`Test ${testId} - join on NULL keys`, function () {
 			{j: 40, id: undefined},
 		]);
 	});
+
+	it('G) USING with several columns does not match when one of them is NULL', function () {
+		const left = [
+			{a: 1, b: null, l: 1},
+			{a: 1, l: 2},
+			{a: null, b: 2, l: 3},
+			{a: 1, b: 2, l: 4},
+		];
+		const right = [
+			{a: 1, b: null, r: 1},
+			{a: 1, r: 2},
+			{a: null, b: 2, r: 3},
+			{a: 1, b: 2, r: 4},
+		];
+		const join = kind => `SELECT x.l, y.r FROM ? x ${kind} JOIN ? y USING (a, b) ORDER BY l`;
+		assert.deepStrictEqual(alasql(join('INNER'), [left, right]), [{l: 4, r: 4}]);
+		assert.deepStrictEqual(alasql(join('LEFT'), [left, right]), [
+			{l: 1, r: undefined},
+			{l: 2, r: undefined},
+			{l: 3, r: undefined},
+			{l: 4, r: 4},
+		]);
+	});
+
+	it('H) null and undefined in the rows of a parameter are both NULL', function () {
+		const rows = [{k: null}, {}, {k: 'undefined'}, {k: 'null'}, {k: 0}];
+		const sql = 'SELECT x.k FROM ? x JOIN ? y ON x.k = y.k';
+		assert.deepStrictEqual(alasql(sql, [rows, rows]), [{k: 'undefined'}, {k: 'null'}, {k: 0}]);
+	});
+
+	it('I) A join without a key still reads the whole ON clause', function () {
+		assert.deepStrictEqual(
+			alasql('SELECT t1.id, t2.id AS j FROM t1 JOIN t2 ON t2.id - t1.id = 18'),
+			[{id: 2, j: 20}]
+		);
+	});
 });
