@@ -18,13 +18,6 @@ describe('Test 3414 - omitted columns of a replaced row', function () {
 	}
 
 	const select = 'INSERT OR REPLACE INTO t SELECT 1 AS id, 5 AS u';
-	it('4.x keeps the omitted column on a SELECT', function () {
-		assert.deepStrictEqual(replace(alasql, select), [{id: 1, u: 5, v: 9, z: 42}]);
-	});
-
-	if (typeof exports !== 'object') return;
-	const {withRules} = require('./lib/rules');
-	const rule = {replaceColumns: 'row'};
 	for (const statement of [
 		'INSERT OR REPLACE INTO t (id, u) VALUES (1, 5)',
 		'REPLACE INTO t (id, u) VALUES (1, 5)',
@@ -32,8 +25,7 @@ describe('Test 3414 - omitted columns of a replaced row', function () {
 		'REPLACE INTO t VALUES {id: 1, u: 5}',
 	]) {
 		it(statement + ' drops v and restores the default for z', function () {
-			const rows = withRules(rule, sql => replace(sql, statement));
-			assert.deepStrictEqual(rows, [{id: 1, u: 5, v: undefined, z: 42}]);
+			assert.deepStrictEqual(replace(alasql, statement), [{id: 1, u: 5, v: undefined, z: 42}]);
 		});
 	}
 
@@ -42,7 +34,7 @@ describe('Test 3414 - omitted columns of a replaced row', function () {
 			{id: 1, u: 5},
 			{id: 2, z: 0},
 		];
-		const rows = withRules(rule, sql => replace(sql, 'INSERT OR REPLACE INTO t VALUES ?', [input]));
+		const rows = replace(alasql, 'INSERT OR REPLACE INTO t VALUES ?', [input]);
 		assert.deepStrictEqual(rows, [
 			{id: 1, u: 5, v: undefined, z: 42},
 			{id: 2, u: undefined, v: undefined, z: 0},
@@ -51,5 +43,14 @@ describe('Test 3414 - omitted columns of a replaced row', function () {
 			{id: 1, u: 5},
 			{id: 2, z: 0},
 		]);
+	});
+
+	// The rules can only be set on the source, which a browser does not load
+	if (typeof exports !== 'object') return;
+	const {withRules} = require('./lib/rules');
+
+	it('The rule v4 keeps the omitted column', function () {
+		const rows = withRules({replaceColumns: 'v4'}, sql => replace(sql, select));
+		assert.deepStrictEqual(rows, [{id: 1, u: 5, v: 9, z: 42}]);
 	});
 });

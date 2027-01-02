@@ -88,9 +88,10 @@ export default function install(alasql, internal) {
 	// The statement function gets the table to write to in target when that is an array (writeToArray)
 	function compileInsert(databaseid) {
 		var self = this;
-		// In 4.x a conflict updates just the supplied columns. 'row' replaces the whole row.
+		// The insert of a table takes true to replace the whole row, and 'merge' to keep the columns
+		// of the old row that are not given, as in 4.x
 		const orreplace =
-			self.orreplace && internal.rules.replaceColumns === 'row' ? 'row' : self.orreplace;
+			self.orreplace && internal.rules.replaceColumns === 'v4' ? 'merge' : self.orreplace;
 
 		const ref = internal.bind.table(self.into, databaseid);
 		databaseid = ref.databaseid;
@@ -256,7 +257,7 @@ export default function install(alasql, internal) {
 					s += 'a={' + ss.join(',') + '};';
 				}
 				// Object rows bypass the column list and its defaults above.
-				if (orreplace === 'row' && sw && table.defaultfns) {
+				if (orreplace && orreplace !== 'merge' && sw && table.defaultfns) {
 					s += 'a={' + table.defaultfns + ',...a};';
 				}
 

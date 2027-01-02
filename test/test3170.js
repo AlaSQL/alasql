@@ -54,12 +54,12 @@ describe('Test 3170 - internal rules chosen when a statement is compiled', funct
 
 	const rule = {compare: 'test3170'};
 
-	it('C) Every rule is v4 by default', function () {
+	it('C) The defaults of the rules', function () {
 		assert.deepStrictEqual(internal.rules, {
 			compare: 'v4',
 			nullOrder: 'v4',
 			setOperationOrder: 'v4',
-			replaceColumns: 'v4',
+			replaceColumns: 'row',
 		});
 	});
 
