@@ -207,6 +207,7 @@ export default function install(alasql) {
 
 	alasql.stdfn.DATEADD = function (period, interval, d) {
 		var nd = newDate(d);
+		var day = nd.getDate();
 		var period = datePart(period);
 
 		switch (period) {
@@ -220,8 +221,12 @@ export default function install(alasql) {
 				nd.setMonth(nd.getMonth() + interval);
 				break;
 			default:
-				nd = new Date(nd.getTime() + interval * periodLength(period));
-				break;
+				return new Date(nd.getTime() + interval * periodLength(period));
+		}
+
+		// The new month is too short for this day, so use its last day (Jan 31 + 1 month = Feb 28)
+		if (nd.getDate() !== day) {
+			nd.setDate(0);
 		}
 
 		return nd;
