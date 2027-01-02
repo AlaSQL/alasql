@@ -641,6 +641,11 @@ export default function install(alasql, internal) {
 
 				const rightJS = this.right.toJS(context, tableid, defcols);
 
+				// NOT of NULL is #2597
+				if (toJsOpMapping.hasOwnProperty(this.op) && this.op !== 'NOT' && internal.nullIsNull()) {
+					return internal.strictJS([rightJS], ([y]) => toJsOpMapping[this.op] + y);
+				}
+
 				if (toJsOpMapping.hasOwnProperty(this.op)) {
 					return `(${toJsOpMapping[this.op]}(${rightJS}))`;
 				}

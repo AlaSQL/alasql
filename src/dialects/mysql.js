@@ -1,8 +1,9 @@
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	if (alasql.options.mysql) {
 		alasql.fn.TIMESTAMPDIFF = function (unit, date1, date2) {
 			return alasql.stdfn.DATEDIFF(unit, date1, date2);
 		};
+		internal.strictFns.add(alasql.fn.TIMESTAMPDIFF);
 	}
 
 	if (alasql.options.mysql || alasql.options.sqlite) {
