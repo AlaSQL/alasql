@@ -186,6 +186,8 @@ export default function install(alasql, internal) {
 			'IS NULL',
 			'IS NOT NULL',
 		]);
+		// The comparisons whose code the comparison module writes (compare.js)
+		const comparisons = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
 		class Op extends Node {
 			constructor(params) {
 				super(params);
@@ -260,6 +262,10 @@ export default function install(alasql, internal) {
 				let op = this.op;
 				let skipNullCheck = false; // Flag to skip null checking for deterministic empty set operations
 				let _this = this;
+				const compare = internal.compare[internal.featureFlags.compare];
+				const nulls = internal.nullIsNull();
+				// With the flag nullValue: the operands that make the result NULL, when not all do
+				let tested;
 				// In HAVING a correlated subquery reads the outer row by table alias, as in a scalar subquery
 				const subContext = context === 'g' ? 'g.row' : context;
 				let ref = function (expr) {
@@ -307,6 +313,8 @@ export default function install(alasql, internal) {
 				} else if (this.op === 'IS') {
 					const leftOperand = leftJS();
 					const rightOperand = rightJS();
+					// NaN is NULL too
+					if (nulls) refs = refs.map(internal.orNullJS);
 					if (
 						this.right instanceof yy.NullValue ||
 						(this.right.op === 'NOT' && this.right.right instanceof yy.NullValue)
@@ -331,10 +339,13 @@ export default function install(alasql, internal) {
 					s = `alasql.utils.glob(${leftJS()}, ${rightJS()})`;
 				} else if (this.op === 'BETWEEN' || this.op === 'NOT BETWEEN') {
 					const left = leftJS();
-					s = `(${this.op === 'NOT BETWEEN' ? '!' : ''}((${ref(this.right1)} <= ${left}) && (${left} <= ${ref(this.right2)})))`;
+					s = `(${this.op === 'NOT BETWEEN' ? '!' : ''}${compare.betweenJS(left, ref(this.right1), ref(this.right2))})`;
 				} else if (this.op === 'IN') {
 					if (this.right instanceof yy.Select) {
-						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()}))`;
+						s = compare.inJS(
+							leftJS(),
+							`this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`
+						);
 					} else if (Array.isArray(this.right)) {
 						// Empty array: nothing is IN an empty set, always false
 						if (this.right.length === 0) {
@@ -348,7 +359,11 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()})))`;
+							const set = `new Set([${this.right.map(ref).join(',')}])`;
+							const left = leftJS();
+							s = `(${compare.inJS(left, set)})`;
+							// 1 IN (1, NULL) is true. NULL in the list matches nothing
+							if (nulls) tested = [left];
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query. The key keeps the
 							// type of each value, so IN (5) and IN ('5') get their own Set (#2912)
@@ -356,14 +371,17 @@ export default function install(alasql, internal) {
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = compare.inJS(leftJS(), `alasql.sets[${JSON.stringify(key)}]`);
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) > -1)`;
 					}
 				} else if (this.op === 'NOT IN') {
 					if (this.right instanceof yy.Select) {
-						s = `(!this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()})))`;
+						s = `(!${compare.inJS(
+							leftJS(),
+							`this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`
+						)})`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: everything is NOT IN an empty set, always true
 						if (this.right.length === 0) {
@@ -377,35 +395,41 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(!(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()}))))`;
+							const set = `new Set([${this.right.map(ref).join(',')}])`;
+							s = `(!(${compare.inJS(leftJS(), set)}))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query, keyed as for IN
 							alasql.sets = alasql.sets || {};
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `!alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = '!' + compare.inJS(leftJS(), `alasql.sets[${JSON.stringify(key)}]`);
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) === -1)`;
 					}
 				}
 
+				// The function of ALL and ANY, for a value b of the list. With the flag a NULL in the
+				// list matches nothing, so ALL is not true with one and ANY reads the next value
+				const listTest = left =>
+					`(function(b){return ${nulls ? `!(${internal.hasNoValueJS('b')})&&` : ''}${compare.compareJS(this.op, `(${left})`, 'b')}})`;
+
 				if (this.allsome === 'ALL') {
 					var s;
 					if (this.right instanceof yy.Select) {
 						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`;
 
-						s += '.every(function(b){return (';
-						s += leftJS() + ')' + op + 'b})';
+						s += '.every' + listTest(leftJS());
 					} else if (Array.isArray(this.right)) {
 						s =
 							'' +
 							(this.right.length == 1
 								? ref(this.right[0])
 								: '[' + this.right.map(ref).join(',') + ']');
-						s += '.every(function(b){return (';
-						s += leftJS() + ')' + op + 'b})';
+						const left = leftJS();
+						s += '.every' + listTest(left);
+						if (nulls && this.right.length > 1) tested = [left];
 					} else {
 						throw new Error('NOT IN operator without SELECT');
 					}
@@ -415,16 +439,16 @@ export default function install(alasql, internal) {
 					var s;
 					if (this.right instanceof yy.Select) {
 						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext})`;
-						s += '.some(function(b){return (';
-						s += leftJS() + ')' + op + 'b})';
+						s += '.some' + listTest(leftJS());
 					} else if (Array.isArray(this.right)) {
 						s =
 							'' +
 							(this.right.length == 1
 								? ref(this.right[0])
 								: '[' + this.right.map(ref).join(',') + ']');
-						s += '.some(function(b){return (';
-						s += leftJS() + ')' + op + 'b})';
+						const left = leftJS();
+						s += '.some' + listTest(left);
+						if (nulls && this.right.length > 1) tested = [left];
 					} else {
 						throw new Error('SOME/ANY operator without SELECT');
 					}
@@ -446,7 +470,14 @@ export default function install(alasql, internal) {
 					op = '&&';
 				}
 
-				var expr = s || '(' + leftJS() + op + rightJS() + ')';
+				var expr = s;
+				if (!expr) {
+					const left = leftJS();
+					const right = rightJS();
+					expr = comparisons.has(this.op)
+						? `(${compare.compareJS(this.op, left, right)})`
+						: `(${left}${op}${right})`;
+				}
 
 				var declareRefs = 'y=[(' + refs.join('), (') + ')]';
 				if (
@@ -458,6 +489,17 @@ export default function install(alasql, internal) {
 					op === 'IS NOT NULL'
 				) {
 					return '(' + declareRefs + ', ' + expr + ')';
+				}
+
+				if (nulls) {
+					// The result of a comparison is true or false. Any other can be no value, as the
+					// NaN of 'a' * 1 or a key that an object does not have
+					const isTruth = toTypeBoolOps.has(this.op) || this.op === '<>' || this.allsome;
+					const test = tested
+						? tested.map(internal.hasNoValueJS).join('||')
+						: `y.some(e => ${internal.hasNoValueJS('e')})`;
+					if (!tested) declareRefs = 'y=[(' + refs.map(internal.ungivenJS).join('), (') + ')]';
+					return `(${declareRefs}, ${test} ? null : ${isTruth ? expr : internal.orNullJS(expr)})`;
 				}
 
 				return `(${declareRefs}, y.some(e => e == null || (typeof e === 'number' && isNaN(e))) ? void 0 : ${expr})`;

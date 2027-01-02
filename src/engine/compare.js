@@ -70,9 +70,34 @@ function rowSetOf(rows) {
 	return set;
 }
 
+// The JavaScript operator of a comparison, where it is not written the same
+const operatorJS = {'=': '===', '<>': '!='};
+
 export default function install(alasql, internal) {
 	internal.compare = {
 		v4: {
+			// A comparison of two values as code: =, <>, <, >, <= and >=, and the other operators
+			// that JavaScript has too. a and b are the code of the values
+			compareJS: (op, a, b) => a + (operatorJS[op] || op) + b,
+
+			// value BETWEEN low AND high
+			betweenJS: (value, low, high) => `((${low} <= ${value}) && (${value} <= ${high}))`,
+
+			// value IN a list. set is the code of a Set of the values of the list
+			inJS: (value, set) => `${set}.has(alasql.utils.getValueOf(${value}))`,
+
+			// Whether two values can be equal: an = that is tested before WHERE, which tests it again
+			maybeEqualJS: (a, b) => a + '==' + b,
+
+			// The key that the rows of a join are looked up by: the values of its columns. Without the
+			// test two rows with a NULL in the same one of several columns would share the text
+			// 'undefined`1'
+			joinKeyJS(values) {
+				const key = values.join('+"`"+');
+				if (values.length < 2) return key;
+				return `(${values.map(value => value + '==null').join('||')})?undefined:${key}`;
+			},
+
 			// The body of the ORDER BY comparator (a, b). items: [{direction, nullsOrder, nocase, valueOf}].
 			// key(side, i) is the JS text that reads key i of row a or b.
 			orderJS(items, key) {

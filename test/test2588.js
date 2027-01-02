@@ -618,4 +618,71 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			);
 		});
 	});
+
+	describe('6. Arithmetic and comparisons', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+
+		it('A) An operator with a NULL is null', function () {
+			const binary = '= <> != < > <= >= + - * / % ^ LIKE'.split(' ').map(op => '#1 ' + op + ' #2');
+			const ops = binary.concat('#1 NOT LIKE #2', '#1 BETWEEN #2 AND 5', '#1 NOT BETWEEN 1 AND #2');
+			ops.push('#1 IN (#2, #2)', '#1 NOT IN (#2, 7)');
+			ops.forEach(function (op) {
+				[null, undefined, NaN].forEach(function (none) {
+					const left = op.replace('#1', '(?)').replace(/#2/g, '1');
+					assert.strictEqual(withFlag(left, [none]), null, left);
+					if (/ IN /.test(op)) return;
+					const right = op.replace('#1', '1').replace('#2', '(?)');
+					assert.strictEqual(withFlag(right, [none]), null, right);
+				});
+				const both = op.replace('#1', '2').replace(/#2/g, '3');
+				assert.notStrictEqual(withFlag(both), null, both);
+				assert.strictEqual(withFlag(both), source('SELECT VALUE ' + both), both);
+			});
+		});
+
+		it('B) A result that is no value is null', function () {
+			assert.deepStrictEqual(value("'a' * 1"), [null, undefined]);
+			assert.deepStrictEqual(value('5 % 0'), [null, undefined]);
+			assert.deepStrictEqual(value('{a: 1}->b'), [null, undefined]);
+			assert.deepStrictEqual(value('{a: 1}->a'), [1, 1]);
+			assert.strictEqual(withFlag("('a' * 1) IS NULL"), true);
+			assert.strictEqual(withFlag('? IS NOT NULL', [NaN]), false);
+		});
+
+		it('C) ANY and ALL over a NULL are not true', function () {
+			const rows = [{b: null}, {}, {b: NaN}, {b: 9}];
+			const any = op => value('5 ' + op + ' ANY (SELECT b FROM ?)', [rows]);
+			assert.deepStrictEqual(any('>'), [false, true]);
+			assert.strictEqual(any('<')[0], true);
+			assert.strictEqual(any('<>')[0], true);
+			assert.strictEqual(any('=')[0], false);
+			const all = op => value('5 ' + op + ' ALL (SELECT b FROM ?)', [[{b: null}, {b: 1}]]);
+			assert.deepStrictEqual(all('>'), [false, true]);
+			assert.strictEqual(all('<>')[0], false);
+			assert.strictEqual(withFlag('5 > ALL (SELECT b FROM ?)', [[{b: 4}, {b: 1}]]), true);
+			assert.deepStrictEqual(value('5 > ANY (1, NULL)'), [true, undefined]);
+			assert.strictEqual(withFlag('5 > ANY (9, NULL)'), false);
+			assert.strictEqual(withFlag('5 > ALL (1, NULL)'), false);
+			assert.strictEqual(withFlag('NULL > ANY (1, 2)'), null);
+		});
+
+		it('D) A value is IN a list that also has a NULL', function () {
+			assert.deepStrictEqual(value('1 IN (?, ?)', [1, null]), [true, undefined]);
+			assert.strictEqual(withFlag('1 IN (?, ?)', [2, null]), false);
+			assert.strictEqual(withFlag('1 IN (1, NULL)'), true);
+			assert.strictEqual(withFlag('1 NOT IN (?, ?)', [2, null]), null);
+		});
+
+		it('E) WHERE keeps the same rows for null, undefined and a missing key', function () {
+			const rows = [{i: 1, a: 1}, {i: 2, a: null}, {i: 3, a: undefined}, {i: 4}, {i: 5, a: NaN}];
+			const ids = where => run('SELECT COLUMN i FROM ? WHERE ' + where, [rows]);
+			assert.deepStrictEqual(ids('a IS NULL'), [2, 3, 4, 5]);
+			assert.deepStrictEqual(ids('a IS NOT NULL'), [1]);
+			['a = 1', 'a < 5', 'a + 1 = 2', 'a BETWEEN 0 AND 5', 'a IN (1, 2)', 'a <> 7'].forEach(where =>
+				assert.deepStrictEqual(ids(where), [1], where)
+			);
+			assert.deepStrictEqual(ids('a = NULL'), []);
+			assert.deepStrictEqual(ids('a + 1 IS NULL'), [2, 3, 4, 5]);
+		});
+	});
 });
