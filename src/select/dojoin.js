@@ -114,13 +114,15 @@ export default function install(alasql, internal) {
 
 				// Reduce with ON and USING clause. These run with the query as this, as WHERE does,
 				// so a subquery in ON finds this.queriesfn (#2795)
-				var usingPassed = !source.onleftfn;
+				// Without a key the whole ON clause is in onmiddlefn
+				var usingPassed = !source.onleftfns;
 				if (!usingPassed) {
 					var left = source.onleftfn.call(query, scope, query.params, alasql);
 					var right = source.onrightfn.call(query, scope, query.params, alasql);
 					if (left instanceof String || left instanceof Number) left = left.valueOf();
 					if (right instanceof String || right instanceof Number) right = right.valueOf();
-					usingPassed = left == right;
+					// A NULL key matches nothing, also not another NULL
+					usingPassed = left != null && right != null && left == right;
 				}
 
 				if (usingPassed) {
