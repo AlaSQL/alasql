@@ -49,16 +49,6 @@ SELECT id FROM t WHERE NOT (n = 5) ORDER BY id
   sqlite: [[2], [4], [5]]
   why: Three-valued logic: alasql treats NULL as false here. SQLite's answer in 5.0 (#2597).
 
-SELECT ja.id AS a, jb.id AS b FROM ja JOIN jb ON ja.g = jb.g ORDER BY a, b
-  alasql: [[1, 1], [1, 2], [2, 3], [3, 4], [4, 4]]
-  sqlite: [[1, 1], [1, 2], [2, 3]]
-  why: Three-valued logic: NULL = NULL joins rows. 5.0 (#2597).
-
-SELECT ja.id AS a, jb.id AS b FROM ja LEFT JOIN jb ON ja.g = jb.g ORDER BY a, b
-  alasql: [[1, 1], [1, 2], [2, 3], [3, 4], [4, 4]]
-  sqlite: [[1, 1], [1, 2], [2, 3], [3, null], [4, null]]
-  why: Three-valued logic: NULL = NULL joins rows. 5.0 (#2597).
-
 SELECT MAX(s) FROM t
   alasql: [[undefined]]
   sqlite: [["c"]]
@@ -1938,53 +1928,3 @@ SELECT -1 AS c1, -1 AS c2 UNION ALL SELECT g, COUNT(*) FROM t WHERE n IN (SELECT
   alasql: [[-1, -1]]
   sqlite: [[-1, -1], [2, 1]]
   why: Not reviewed yet.
-
-SELECT t.id, q.un FROM t JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wg IS NOT NULL)) AS q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [3, -3], [4, -3], [5, 2]]
-  sqlite: [[1, 6], [2, 6], [3, -3], [4, -3]]
-  why: Not reviewed yet.
-
-SELECT -1 AS c1, -1 AS c2 UNION ALL SELECT t.id, q.un FROM t JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wg IS NOT NULL)) AS q ON q.ug = t.g
-  alasql: [[-1, -1], [1, 6], [2, 6], [3, -3], [4, -3], [5, 2]]
-  sqlite: [[-1, -1], [1, 6], [2, 6], [3, -3], [4, -3]]
-  why: Not reviewed yet.
-
-SELECT t.id, q.un FROM t JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wn IN (SELECT z.zn FROM z WHERE z.zg IS NOT NULL))) AS q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [5, 2]]
-  sqlite: [[1, 6], [2, 6]]
-  why: Not reviewed yet.
-
-SELECT -1 AS c1, -1 AS c2 UNION ALL SELECT t.id, q.un FROM t JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wn IN (SELECT z.zn FROM z WHERE z.zg IS NOT NULL))) AS q ON q.ug = t.g
-  alasql: [[-1, -1], [1, 6], [2, 6], [5, 2]]
-  sqlite: [[-1, -1], [1, 6], [2, 6]]
-  why: Not reviewed yet.
-
-SELECT t.id, q.un FROM t LEFT JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wg IS NOT NULL)) AS q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [3, -3], [4, -3], [5, 2]]
-  sqlite: [[1, 6], [2, 6], [3, -3], [4, -3], [5, null]]
-  why: Not reviewed yet.
-
-SELECT -1 AS c1, -1 AS c2 UNION ALL SELECT t.id, q.un FROM t LEFT JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wg IS NOT NULL)) AS q ON q.ug = t.g
-  alasql: [[-1, -1], [1, 6], [2, 6], [3, -3], [4, -3], [5, 2]]
-  sqlite: [[-1, -1], [1, 6], [2, 6], [3, -3], [4, -3], [5, null]]
-  why: Not reviewed yet.
-
-SELECT t.id, q.un FROM t LEFT JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wn IN (SELECT z.zn FROM z WHERE z.zg IS NOT NULL))) AS q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [3, undefined], [4, undefined], [5, 2]]
-  sqlite: [[1, 6], [2, 6], [3, null], [4, null], [5, null]]
-  why: Not reviewed yet.
-
-SELECT -1 AS c1, -1 AS c2 UNION ALL SELECT t.id, q.un FROM t LEFT JOIN (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wn IN (SELECT z.zn FROM z WHERE z.zg IS NOT NULL))) AS q ON q.ug = t.g
-  alasql: [[-1, -1], [1, 6], [2, 6], [3, undefined], [4, undefined], [5, 2]]
-  sqlite: [[-1, -1], [1, 6], [2, 6], [3, null], [4, null], [5, null]]
-  why: Not reviewed yet.
-
-WITH q AS (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wg IS NOT NULL)) SELECT t.id, q.un FROM t JOIN q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [3, -3], [4, -3], [5, 2]]
-  sqlite: [[1, 6], [2, 6], [3, -3], [4, -3]]
-  why: Three-valued logic: NULL = NULL joins rows. 5.0 (#2597).
-
-WITH q AS (SELECT u.ug, u.un FROM u WHERE u.un IN (SELECT w.wn FROM w WHERE w.wn IN (SELECT z.zn FROM z WHERE z.zg IS NOT NULL))) SELECT t.id, q.un FROM t JOIN q ON q.ug = t.g ORDER BY t.id, q.un
-  alasql: [[1, 6], [2, 6], [5, 2]]
-  sqlite: [[1, 6], [2, 6]]
-  why: Three-valued logic: NULL = NULL joins rows. 5.0 (#2597).
