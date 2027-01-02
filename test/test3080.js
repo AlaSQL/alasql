@@ -85,4 +85,16 @@ describe(`Test ${testId} - lowercase alasql.fn overrides keyword functions when 
 		alasql.options.casesensitive = false;
 		assert.deepStrictEqual(col(), before);
 	});
+
+	it('F) an ordinary function in alasql.fn keeps working when casesensitive is false', function () {
+		alasql.options.casesensitive = false;
+		alasql.fn.my_fn = function (x) {
+			return x * 2;
+		};
+		try {
+			assert.deepStrictEqual(alasql('SELECT MY_FN(21) AS v'), [{v: 42}]);
+		} finally {
+			delete alasql.fn.my_fn;
+		}
+	});
 });

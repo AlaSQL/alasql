@@ -808,12 +808,14 @@ export default function install(alasql, internal) {
 		// it only when it is small, and the one of 4.x was a few bytes under that limit for
 		// one SUM
 		plan.newGroup = [];
+		var compare = internal.compare[internal.rules.compare];
+		plan.emptyKey = compare.groupKey(undefined, []);
 		var s = '';
 		plan.sets.forEach(function (set, setIdx) {
 			var rg = set.map(function (item) {
 				return item.js;
 			});
-			var groupKey = internal.compare.v4.groupKeyJS(plan.sets.length > 1 ? setIdx : undefined, rg);
+			var groupKey = compare.groupKeyJS(plan.sets.length > 1 ? setIdx : undefined, rg);
 
 			// The keys of the group: a slot outside this set is null, and so is a 4.x name
 			// that has no value in this set (rules4x.names)
@@ -887,7 +889,7 @@ export default function install(alasql, internal) {
 	*/
 	function groupsOf(plan, partition) {
 		if (plan.items.length === 0 && partition.groups.length === 0) {
-			partition.find(internal.compare.v4.groupKey(undefined, []), () => emptyGroup(plan));
+			partition.find(plan.emptyKey, () => emptyGroup(plan));
 		}
 		return partition.groups;
 	}

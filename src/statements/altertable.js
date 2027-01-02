@@ -39,8 +39,10 @@ export default function install(alasql, internal) {
 			} else if (newtableid === oldtableid) {
 				throw new Error(`Can not rename a table "${oldtableid}" to itself`);
 			} else {
-				db.tables[newtableid] = db.tables[oldtableid];
+				var renamed = (db.tables[newtableid] = db.tables[oldtableid]);
 				delete db.tables[oldtableid];
+				// A table that a storage engine or ROLLBACK made has no schema
+				if (renamed.schema) renamed.schema.tableid = newtableid;
 				res = 1;
 			}
 			if (cb) cb(res);

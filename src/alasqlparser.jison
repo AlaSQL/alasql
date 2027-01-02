@@ -109,7 +109,7 @@ COLUMNS 										return 'COLUMN'
 "CURRENT_DATE"									return 'CURRENT_DATE'
 "CURDATE"										return 'CURRENT_DATE'
 "CURSOR"										return 'CURSOR'
-DATABASE(S)?									return 'DATABASE'
+DATABASE(S)?\b									return 'DATABASE'
 'DATEADD'                                       return 'DATEADD'
 'DATEDIFF'                                      return 'DATEDIFF'
 'TIMESTAMPDIFF'                                      return 'TIMESTAMPDIFF'
@@ -231,7 +231,7 @@ DATABASE(S)?									return 'DATABASE'
 'ROLLUP'										return 'ROLLUP'
 'ROW'											return 'ROW'
 'ROWS'											return 'ROWS'
-SCHEMA(S)?                                      return 'DATABASE'
+SCHEMA(S)?\b                                    return 'DATABASE'
 'SEARCH'                                        return 'SEARCH'
 
 'SEMI'                                        	return 'SEMI'
@@ -252,7 +252,6 @@ SETS                                        	return 'SET'
 'TEMPORARY'										return 'TEMP'
 'TEXTSTRING'									return 'TEXTSTRING'
 'THEN'											return 'THEN'
-'TIMEOUT'										return 'TIMEOUT'
 'TO'											return 'TO'
 'TOP'											return 'TOP'
 'TRAN'											return 'TRANSACTION'
@@ -364,16 +363,6 @@ Literal
 		}
 	| BRALITERAL
 		{ $$ = doubleq($1.substr(1,$1.length-2)); }
-	| KEY
-		{ $$ = $1.toLowerCase(); }
-	| OPEN
-		{ $$ = $1.toLowerCase(); }
-	| CLOSE
-		{ $$ = $1.toLowerCase(); }
-	| SEPARATOR
-		{ $$ = $1.toLowerCase(); }
-	| error NonReserved
-		{ $$ = $2.toLowerCase() }
 	;
 
 LiteralWithSpaces
@@ -1101,8 +1090,24 @@ GroupExpressionsList
 		{ $$ = $1; $1.push($3); }
 	;
 
+GroupingSetsList
+	: GroupingSet
+		{ $$ = [$1]; }
+	| GroupingSetsList COMMA GroupingSet
+		{ $$ = $1; $1.push($3); }
+	;
+
+GroupingSet
+	: GroupExpression
+		{ $$ = $1; }
+	| LPAR Expression COMMA ExprList RPAR
+		{ $$ = [$2].concat($4); }
+	| LPAR RPAR
+		{ $$ = []; }
+	;
+
 GroupExpression
-	: GROUPING SET LPAR GroupExpressionsList RPAR
+	: GROUPING SET LPAR GroupingSetsList RPAR
 		{ $$ = new yy.GroupExpression({type:'GROUPING SETS', group: $4}); }
 	| ROLLUP LPAR GroupExpressionsList RPAR
 		{ $$ = new yy.GroupExpression({type:'ROLLUP', group: $3}); }
@@ -1875,10 +1880,18 @@ Insert
 		{ $$ = new yy.Insert({into:$5, values: $7, orreplace:true}); yy.extend($$,$8); }
 	| INSERT OR REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$5, values: $6, orreplace:true}); yy.extend($$,$7); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $8, orreplace:true}); yy.extend($$,$9); }
+	| INSERT OR REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$5, columns: yy.Insert.columnsFromValues($6), values: $7, orreplace:true}); yy.extend($$,$8); }
 	| REPLACE Into TargetTable Values ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $5, orreplace:true}); yy.extend($$,$6); }
 	| REPLACE Into TargetTable ValuesListsList OutputClause
 		{ $$ = new yy.Insert({into:$3, values: $4, orreplace:true}); yy.extend($$,$5); }
+	| REPLACE Into TargetTable ValuesListsList Values ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $6, orreplace:true}); yy.extend($$,$7); }
+	| REPLACE Into TargetTable ValuesListsList ValuesListsList OutputClause
+		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), values: $5, orreplace:true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable DEFAULT Values OutputClause
 		{ $$ = new yy.Insert({into:$3, "default": true}); yy.extend($$,$6); }
 	| INSERT Into TargetTable ValuesListsList Values ValuesListsList OutputClause
@@ -1892,7 +1905,16 @@ Insert
 	| INSERT Into TargetTable ValuesListsList Select OutputClause
 		{ $$ = new yy.Insert({into:$3, columns: yy.Insert.columnsFromValues($4), select: $5}); yy.extend($$,$6); }
 	| INSERT Into TargetTable SET SetColumnsList OutputClause
-		{ $$ = new yy.Insert({into:$3, setcolumns: $5}); yy.extend($$,$6); }
+		{
+			/* SET a = 1, b = 2 is (a, b) VALUES (1, 2). setcolumns is kept for toString() */
+			$$ = new yy.Insert({
+				into: $3,
+				setcolumns: $5,
+				columns: $5.map(function (setcol) { return setcol.column; }),
+				values: [$5.map(function (setcol) { return setcol.expression; })]
+			});
+			yy.extend($$,$6);
+		}
 	;
 
 Values
@@ -3210,585 +3232,115 @@ Reindex
 	: REINDEX Name
 		{ $$ = new yy.Reindex({indexid:$2});}
 	;
-
-NonReserved
-	: A
-	|ABSENT
-	|ABSOLUTE
-	|ACCORDING
-	|ACTION
-	|ADA
-	|ADD
-	|ADMIN
-	|AFTER
-	|ALWAYS
-	|ASC
-	|ASSERTION
-	|ASSIGNMENT
-	|ATTRIBUTE
-	|ATTRIBUTES
-	|BASE64
-	|BEFORE
-	|BERNOULLI
-	|BLOCKED
-	|BOM
-	|BREADTH
-	|C
-	|CALL
-	|CASCADE
-	|CATALOG
-	|CATALOG_NAME
-	|CHAIN
-	|CHARACTERISTICS
-	|CHARACTERS
-	|CHARACTER_SET_CATALOG
-	|CHARACTER_SET_NAME
-	|CHARACTER_SET_SCHEMA
-	|CLASS_ORIGIN
-	|CLOSE
-	|COBOL
-	|COLLATION
-	|COLLATION_CATALOG
-	|COLLATION_NAME
-	|COLLATION_SCHEMA
-	|COLUMNS
-	|COLUMN_NAME
-	|COMMAND_FUNCTION
-	|COMMAND_FUNCTION_CODE
-	|COMMITTED
-	|CONDITION_NUMBER
-	|CONNECTION
-	|CONNECTION_NAME
-	|CONSTRAINTS
-	|CONSTRAINT_CATALOG
-	|CONSTRAINT_NAME
-	|CONSTRAINT_SCHEMA
-	|CONSTRUCTOR
-	|CONTENT
-	|CONTINUE
-	|CONTROL
-	|CURSOR_NAME
-	|DATA
-	|DATETIME_INTERVAL_CODE
-	|DATETIME_INTERVAL_PRECISION
-	|DB
-	|DEFAULT
-	|DEFAULTS
-	|DEFERRABLE
-	|DEFERRED
-	|DEFINED
-	|DEFINER
-	|DEGREE
-	|DELETED
-	|DEPTH
-	|DERIVED
-	|DESC
-	|DESCRIPTOR
-	|DIAGNOSTICS
-	|DISPATCH
-	|DOCUMENT
-	|DOMAIN
-	|DYNAMIC_FUNCTION
-	|DYNAMIC_FUNCTION_CODE
-	|EMPTY
-	|ENCODING
-	|ENFORCED
-	|EXCLUDE
-	|EXCLUDING
-	|EXPRESSION
-	|FILE
-	|FINAL
-	|FIRST
-	|FLAG
-	|FOLLOWING
-	|FORTRAN
-	|FOUND
-	|FS
-	|G
-	|GENERAL
-	|GENERATED
-	|GO
-	|GOTO
-	|GRANTED
-	|HEX
-	|HIERARCHY
-	|ID
-	|IGNORE
-	|IMMEDIATE
-	|IMMEDIATELY
-	|IMPLEMENTATION
-	|INCLUDING
-	|INCREMENT
-	|INDENT
-	|INITIALLY
-	|INPUT
-	|INSERTED
-	|INSTANCE
-	|INSTANTIABLE
-	|INSTEAD
-	|INTEGRITY
-	|INVOKER
-	|ISOLATION
-	|K
-	|KEY
-	|KEY_MEMBER
-	|KEY_TYPE
-	|LAST
-	|LEFT
-	|LENGTH
-	|LEVEL
-	|LIBRARY
-	|LIMIT
-	|LINK
-	|LOCATION
-	|LOCATOR
-	|M
-	|MAP
-	|MAPPING
-	|MATCHED
-	|MAXVALUE
-	|MESSAGE_LENGTH
-	|MESSAGE_OCTET_LENGTH
-	|MESSAGE_TEXT
-	|MINVALUE
-	|MORE
-	|MUMPS
-	|NAME
-	|NAMES
-	|NAMESPACE
-	|NESTING
-	|NEXT
-	|NFC
-	|NFD
-	|NFKC
-	|NFKD
-	|NIL
-	|NORMALIZED
-	|NULLABLE
-	|NULLS
-	|NUMBER
-	|OBJECT
-	|OCTETS
-	|OFF
-	|OPEN
-	|OPTION
-	|OPTIONS
-	|ORDER
-	|ORDERING
-	|ORDINALITY
-	|OTHERS
-	|OUTPUT
-	|OVERRIDING
-	|P
-	|PAD
-	|PARAMETER_MODE
-	|PARAMETER_NAME
-	|PARAMETER_ORDINAL_POSITION
-	|PARAMETER_SPECIFIC_CATALOG
-	|PARAMETER_SPECIFIC_NAME
-	|PARAMETER_SPECIFIC_SCHEMA
-	|PARTIAL
-	|PASCAL
-	|PASSING
-	|PASSTHROUGH
-	|PATH
-	|PERMISSION
-	|PLACING
-	|PLAN
-	|PLI
-	|PRECEDING
-	|PRESERVE
-	|PRIOR
-	|PRIVILEGES
-	|PUBLIC
-	|READ
-	|RECOVERY
-	|RELATIVE
-	|REPEATABLE
-	|REQUIRING
-	|RESPECT
-	|RESTART
-	|RESTORE
-	|RESTRICT
-	|RETURNED_CARDINALITY
-	|RETURNED_LENGTH
-	|RETURNED_OCTET_LENGTH
-	|RETURNED_SQLSTATE
-	|RETURNING
-	|RIGHT
-	|ROLE
-	|ROUTINE
-	|ROUTINE_CATALOG
-	|ROUTINE_NAME
-	|ROUTINE_SCHEMA
-	|ROW_COUNT
-	|SCALE
-	|SCHEMA
-	|SCHEMA_NAME
-	|SCOPE_CATALOG
-	|SCOPE_NAME
-	|SCOPE_SCHEMA
-	|SECTION
-	|SECURITY
-	|SELECTIVE
-	|SELF
-	|SEPARATOR
-	|SEQUENCE
-	|SERIALIZABLE
-	|SERVER
-	|SERVER_NAME
-	|SESSION
-	|SETS
-	|SHOW
-	|SIMPLE
-	|SIZE
-	|SOURCE
-	|SPACE
-	|SPECIFIC_NAME
-	|STANDALONE
-	|STATE
-	|STATEMENT
-	|STRIP
-	|STRUCTURE
-	|STYLE
-	|SUBCLASS_ORIGIN
-	|T
-	|TABLE_NAME
-	|TARGET
-	|TEMP
-	|TEMPORARY
-	|TIES
-	|TOKEN
-	|TOP_LEVEL_COUNT
-	|TRANSACTION
-	|TRANSACTIONS_COMMITTED
-	|TRANSACTIONS_ROLLED_BACK
-	|TRANSACTION_ACTIVE
-	|TRANSFORM
-	|TRANSFORMS
-	|TRIGGER_CATALOG
-	|TRIGGER_NAME
-	|TRIGGER_SCHEMA
-	|TYPE
-	|UNBOUNDED
-	|UNCOMMITTED
-	|UNDER
-	|UNLINK
-	|UNNAMED
-	|UNTYPED
-	|URI
-	|USAGE
-	|USER_DEFINED_TYPE_CATALOG
-	|USER_DEFINED_TYPE_CODE
-	|USER_DEFINED_TYPE_NAME
-	|USER_DEFINED_TYPE_SCHEMA
-	|VALID
-	|VALUE
-	|VALUES
-	|VERSION
-	|VIEW
-	|WHITESPACE
-	|WORK
-	|WRAPPER
-	|WRITE
-	|XMLDECLARATION
-	|XMLSCHEMA
-	|YES
-	|ZONE
-	;
 %%
 
-// from https://www.postgresql.org/docs/current/static/sql-keywords-appendix.html
-// JSON.stringify([].slice.call(document.querySelectorAll('tr')).filter(x => x.children.length == 5 && x.children[2].innerText == 'reserved').map(x => x.children[0].innerText))
+// A keyword is a name where the grammar has no other use for it, so a new keyword does not take the
+// name of a column away (#3375). When a token is an error, the parse loop asks keywordAsName. The
+// call is put into the loop by build.js, as the loop comes from jison.
 
-var nonReserved = ["A"
-	,"ABSENT"
-	,"ABSOLUTE"
-	,"ACCORDING"
-	,"ACTION"
-	,"ADA"
-	,"ADD"
-	,"ADMIN"
-	,"AFTER"
-	,"ALWAYS"
-	,"ASC"
-	,"ASSERTION"
-	,"ASSIGNMENT"
-	,"ATTRIBUTE"
-	,"ATTRIBUTES"
-	,"BASE64"
-	,"BEFORE"
-	,"BERNOULLI"
-	,"BLOCKED"
-	,"BOM"
-	,"BREADTH"
-	,"C"
-	,"CALL"
-	,"CASCADE"
-	,"CATALOG"
-	,"CATALOG_NAME"
-	,"CHAIN"
-	,"CHARACTERISTICS"
-	,"CHARACTERS"
-	,"CHARACTER_SET_CATALOG"
-	,"CHARACTER_SET_NAME"
-	,"CHARACTER_SET_SCHEMA"
-	,"CLASS_ORIGIN"
-	,"CLOSE"
-	,"COBOL"
-	,"COLLATION"
-	,"COLLATION_CATALOG"
-	,"COLLATION_NAME"
-	,"COLLATION_SCHEMA"
-	,"COLUMNS"
-	,"COLUMN_NAME"
-	,"COMMAND_FUNCTION"
-	,"COMMAND_FUNCTION_CODE"
-	,"COMMITTED"
-	,"CONDITION_NUMBER"
-	,"CONNECTION"
-	,"CONNECTION_NAME"
-	,"CONSTRAINTS"
-	,"CONSTRAINT_CATALOG"
-	,"CONSTRAINT_NAME"
-	,"CONSTRAINT_SCHEMA"
-	,"CONSTRUCTOR"
-	,"CONTENT"
-	,"CONTINUE"
-	,"CONTROL"
-	,"CURSOR_NAME"
-	,"DATA"
-	,"DATETIME_INTERVAL_CODE"
-	,"DATETIME_INTERVAL_PRECISION"
-	,"DB"
-	,"DEFAULT"
-	,"DEFAULTS"
-	,"DEFERRABLE"
-	,"DEFERRED"
-	,"DEFINED"
-	,"DEFINER"
-	,"DEGREE"
-	,"DELETED"
-	,"DEPTH"
-	,"DERIVED"
-	,"DESC"
-	,"DESCRIPTOR"
-	,"DIAGNOSTICS"
-	,"DISPATCH"
-	,"DOCUMENT"
-	,"DOMAIN"
-	,"DYNAMIC_FUNCTION"
-	,"DYNAMIC_FUNCTION_CODE"
-	,"EMPTY"
-	,"ENCODING"
-	,"ENFORCED"
-	,"EXCLUDE"
-	,"EXCLUDING"
-	,"EXPRESSION"
-	,"FILE"
-	,"FINAL"
-	,"FIRST"
-	,"FLAG"
-	,"FOLLOWING"
-	,"FORTRAN"
-	,"FOUND"
-	,"FS"
-	,"G"
-	,"GENERAL"
-	,"GENERATED"
-	,"GO"
-	,"GOTO"
-	,"GRANTED"
-	,"HEX"
-	,"HIERARCHY"
-	,"ID"
-	,"IGNORE"
-	,"IMMEDIATE"
-	,"IMMEDIATELY"
-	,"IMPLEMENTATION"
-	,"INCLUDING"
-	,"INCREMENT"
-	,"INDENT"
-	,"INITIALLY"
-	,"INPUT"
-	,"INSERTED"
-	,"INSTANCE"
-	,"INSTANTIABLE"
-	,"INSTEAD"
-	,"INTEGRITY"
-	,"INVOKER"
-	,"ISOLATION"
-	,"K"
-	,"KEY"
-	,"KEY_MEMBER"
-	,"KEY_TYPE"
-	,"LAST"
-	,"LEFT"
-	,"LENGTH"
-	,"LEVEL"
-	,"LIBRARY"
-	,"LIMIT"
-	,"LINK"
-	,"LOCATION"
-	,"LOCATOR"
-	,"M"
-	,"MAP"
-	,"MAPPING"
-	,"MATCHED"
-	,"MAXVALUE"
-	,"MESSAGE_LENGTH"
-	,"MESSAGE_OCTET_LENGTH"
-	,"MESSAGE_TEXT"
-	,"MINVALUE"
-	,"MORE"
-	,"MUMPS"
-	,"NAME"
-	,"NAMES"
-	,"NAMESPACE"
-	,"NESTING"
-	,"NEXT"
-	,"NFC"
-	,"NFD"
-	,"NFKC"
-	,"NFKD"
-	,"NIL"
-	,"NORMALIZED"
-	,"NULLABLE"
-	,"NULLS"
-	,"NUMBER"
-	,"OBJECT"
-	,"OCTETS"
-	,"OFF"
-	,"OPEN"
-	,"OPTION"
-	,"OPTIONS"
-	,"ORDER"
-	,"ORDERING"
-	,"ORDINALITY"
-	,"OTHERS"
-	,"OUTPUT"
-	,"OVERRIDING"
-	,"P"
-	,"PAD"
-	,"PARAMETER_MODE"
-	,"PARAMETER_NAME"
-	,"PARAMETER_ORDINAL_POSITION"
-	,"PARAMETER_SPECIFIC_CATALOG"
-	,"PARAMETER_SPECIFIC_NAME"
-	,"PARAMETER_SPECIFIC_SCHEMA"
-	,"PARTIAL"
-	,"PASCAL"
-	,"PASSING"
-	,"PASSTHROUGH"
-	,"PATH"
-	,"PERMISSION"
-	,"PLACING"
-	,"PLAN"
-	,"PLI"
-	,"PRECEDING"
-	,"PRESERVE"
-	,"PRIOR"
-	,"PRIVILEGES"
-	,"PUBLIC"
-	,"READ"
-	,"RECOVERY"
-	,"RELATIVE"
-	,"REPEATABLE"
-	,"REQUIRING"
-	,"RESPECT"
-	,"RESTART"
-	,"RESTORE"
-	,"RESTRICT"
-	,"RETURNED_CARDINALITY"
-	,"RETURNED_LENGTH"
-	,"RETURNED_OCTET_LENGTH"
-	,"RETURNED_SQLSTATE"
-	,"RETURNING"
-	,"RIGHT"
-	,"ROLE"
-	,"ROUTINE"
-	,"ROUTINE_CATALOG"
-	,"ROUTINE_NAME"
-	,"ROUTINE_SCHEMA"
-	,"ROW_COUNT"
-	,"SCALE"
-	,"SCHEMA"
-	,"SCHEMA_NAME"
-	,"SCOPE_CATALOG"
-	,"SCOPE_NAME"
-	,"SCOPE_SCHEMA"
-	,"SECTION"
-	,"SECURITY"
-	,"SELECTIVE"
-	,"SELF"
-	,"SEPARATOR"
-	,"SEQUENCE"
-	,"SERIALIZABLE"
-	,"SERVER"
-	,"SERVER_NAME"
-	,"SESSION"
-	,"SETS"
-	,"SHOW"
-	,"SIMPLE"
-	,"SIZE"
-	,"SOURCE"
-	,"SPACE"
-	,"SPECIFIC_NAME"
-	,"STANDALONE"
-	,"STATE"
-	,"STATEMENT"
-	,"STRIP"
-	,"STRUCTURE"
-	,"STYLE"
-	,"SUBCLASS_ORIGIN"
-	,"T"
-	,"TABLE_NAME"
-	,"TARGET"
-	,"TEMP"
-	,"TEMPORARY"
-	,"TIES"
-	,"TOKEN"
-	,"TOP_LEVEL_COUNT"
-	,"TRANSACTION"
-	,"TRANSACTIONS_COMMITTED"
-	,"TRANSACTIONS_ROLLED_BACK"
-	,"TRANSACTION_ACTIVE"
-	,"TRANSFORM"
-	,"TRANSFORMS"
-	,"TRIGGER_CATALOG"
-	,"TRIGGER_NAME"
-	,"TRIGGER_SCHEMA"
-	,"TYPE"
-	,"UNBOUNDED"
-	,"UNCOMMITTED"
-	,"UNDER"
-	,"UNLINK"
-	,"UNNAMED"
-	,"UNTYPED"
-	,"URI"
-	,"USAGE"
-	,"USER_DEFINED_TYPE_CATALOG"
-	,"USER_DEFINED_TYPE_CODE"
-	,"USER_DEFINED_TYPE_NAME"
-	,"USER_DEFINED_TYPE_SCHEMA"
-	,"VALID"
-	,"VALUE"
-	,"VALUES"
-	,"VERSION"
-	,"VIEW"
-	,"WHITESPACE"
-	,"WORK"
-	,"WRAPPER"
-	,"WRITE"
-	,"XMLDECLARATION"
-	,"XMLSCHEMA"
-	,"YES"
-	,"ZONE"
-]
+// A name can stand where the table has an action for BRALITERAL. A LITERAL can stand in more places,
+// as the type of a column, and a keyword is not a name there. CREATE TABLE t (a UNIQUE) is an error.
+var LITERAL = parser.symbols_.LITERAL;
+var BRALITERAL = parser.symbols_.BRALITERAL;
+var SHIFT = 1; // the first part of an action in the parser table that takes the token
 
-parser.parseError = function(str, hash) {
-	if (hash.expected && hash.expected.indexOf("'LITERAL'") > -1 && /[a-zA-Z_][a-zA-Z_0-9]*/.test(hash.token) && nonReserved.indexOf(hash.token) > -1) {
-		return
-	}
-	throw new SyntaxError(str)
+// The token of a 4.x name. It is in no row of the table, so each state asks keywordAsName
+var NAME4X = 'NAME4X';
+var NO_RECOVERY = 'Parsing halted while starting to recover from another error.';
+
+// The parser knows a token by its number, or by its name when the grammar does not use it
+function symbolOf(token) {
+	return parser.symbols_[token] || token;
 }
+
+function words(list) {
+	var set = {};
+	list.split(' ').forEach(function (word) {
+		set[symbolOf(word)] = true;
+	});
+	return set;
+}
+
+// Never a name without brackets, so that a mistake as FROM WHERE a = 1 is still an error. DIRECTION is
+// ASC and DESC, which are part of #2628.
+var reserved = words(
+	'ALL ALTER AND ANTI AS BETWEEN CASE CREATE CROSS DELETE DIRECTION DISTINCT DROP ELSE ' +
+	'ESCAPE EXCEPT EXISTS FALSE FROM FULL GROUP HAVING IN INNER INSERT INTERSECT INTO IS JOIN ' +
+	'NATURAL NOT NULL ON OR OUTER SELECT SEMI SET TABLE THEN TRUE UNION UPDATE USING WHEN ' +
+	'WHERE WITH'
+);
+
+// The keywords that were names before #3375. They differ from the others in two ways, and 4.x keeps
+// both. The name is in lower case, and a mistake after such a name is not always an error.
+var names4x = words(
+	'ABSOLUTE ACTION ADD AFTER BEFORE CALL CASCADE CLOSE CONTENT CONTINUE DEFAULT DELETED ' +
+	'FIRST GO IGNORE INSERTED INSTEAD KEY LAST LEFT LIMIT MATCHED NEXT NULLS NUMBER OFF OPEN ' +
+	'OPTION ORDER OUTPUT PATH PLAN PRIOR READ RELATIVE RESTORE RESTRICT RIGHT SEPARATOR SHOW ' +
+	'SOURCE TARGET TEMP TRANSACTION VALUE VALUES VIEW'
+);
+// These four opened no error recovery
+var plainNames4x = words('CLOSE KEY OPEN SEPARATOR');
+
+/*
+	Called when the grammar has no use for a token. When the token can be a name, the result is the
+	token to go on with, its action and the new value of `recovering`. It is undefined for an error.
+
+	`recovering` counts down from 3 with each token after a 4.x name. An error before it is 0 does
+	what the error recovery did, if there is a 4.x name to go on with. The parser goes back to the
+	last place for a name, and skips the tokens up to that name.
+	SELECT action, FROM action is read as SELECT action, action.
+*/
+function keywordAsName(stack, popStack, symbol, lexer, recovering) {
+	var row = parser.table[stack[stack.length - 1]];
+
+	if (plainNames4x[symbol] && row[BRALITERAL]) {
+		lexer.yytext = lexer.yytext.toLowerCase();
+		return {symbol: symbol, action: nameAction(row), recovering: recovering};
+	}
+
+	if (symbol === NAME4X) {
+		// The parser finished what is before the name, and now no name can stand here
+		if (!row[BRALITERAL]) lexer.token4x = symbolOf(lexer.lex());
+	} else if (names4x[symbol] ? row[LITERAL] || recovering : recovering && has4xNameAhead(lexer)) {
+		lexer.token4x = symbol;
+	} else if (row[BRALITERAL] && !reserved[symbol] && /^[a-z_]+$/i.test(lexer.yytext)) {
+		return {symbol: symbol, action: nameAction(row), recovering: recovering};
+	} else if (recovering) {
+		throw new Error(NO_RECOVERY);
+	} else {
+		return undefined;
+	}
+
+	while (!row[BRALITERAL]) {
+		popStack(1);
+		row = parser.table[stack[stack.length - 1]];
+	}
+	var action = nameAction(row);
+	if (action[0] === SHIFT) {
+		while (!names4x[lexer.token4x]) {
+			if (lexer.token4x === lexer.EOF) throw new Error(NO_RECOVERY);
+			lexer.token4x = symbolOf(lexer.lex());
+		}
+		lexer.yytext = lexer.yytext.toLowerCase();
+	}
+	return {symbol: NAME4X, action: action, recovering: 3};
+}
+
+function has4xNameAhead(lexer) {
+	var ahead = Object.assign(Object.create(Object.getPrototypeOf(lexer)), lexer);
+	var token;
+	do {
+		token = symbolOf(ahead.lex());
+	} while (!names4x[token] && token !== ahead.EOF);
+	return token !== ahead.EOF;
+}
+
+// Two places go on with one of LITERAL and BRALITERAL, as in AS a b and INT [a]. A keyword ends
+// what is there, so it takes the action of the other one.
+function nameAction(row) {
+	return row[BRALITERAL][0] === SHIFT ? row[LITERAL] : row[BRALITERAL];
+}
+
+parser.parseError = function (str) {
+	throw new SyntaxError(str);
+};
