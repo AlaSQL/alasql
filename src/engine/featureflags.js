@@ -1,6 +1,6 @@
 /*
-	The results that differ between 4.x and 5.0, by name. 'v4' is the 4.x behaviour. A change is
-	merged with the flag on 'v4' and changes nothing until the flag is turned on.
+	The results that differ between 4.x and 5.0, by name. 'v4' is the 4.x behaviour. A flag
+	starts there and changes nothing, and its default changes when the 5.0 behaviour is ready.
 
 	The flags are internal. They are not on alasql, not in alasql.options and not documented.
 
@@ -27,6 +27,9 @@ export default function install(alasql, internal) {
 		nullOrder: 'v4',
 		// The order of the rows of UNION, EXCEPT and INTERSECT. No code reads it yet
 		setOperationOrder: 'v4',
+		// What REPLACE does with the columns of the old row that are not given: 'row' clears them, as
+		// the new row is written in full, and 'v4' keeps them
+		replaceColumns: 'row',
 	};
 
 	// Counts the changes. It is part of the key of the statement cache (cacheKey in core.js)
