@@ -417,7 +417,7 @@ export default function install(alasql, internal) {
 			alasql.useid = databaseid;
 			let db = alasql.databases[alasql.useid];
 			alasql.tables = db.tables;
-			db.resetSqlCache();
+			db._clearSqlCache();
 			if (alasql.options.usedbo) {
 				alasql.databases.dbo = db;
 			}
@@ -579,7 +579,7 @@ export default function install(alasql, internal) {
 			if (ast) {
 				// add to AST cache, with the same size limit as the statement cache (#2886)
 				if (db.astCacheSize > alasql.MAXSQLCACHESIZE) {
-					db.resetSqlCache();
+					db._clearSqlCache();
 				}
 				db.astCacheSize++;
 				db.astCache[hh] = ast;
@@ -610,7 +610,7 @@ export default function install(alasql, internal) {
 				if (alasql.options.cache && !inUse) {
 					// Secure sqlCache size
 					if (db.sqlCacheSize > alasql.MAXSQLCACHESIZE) {
-						db.resetSqlCache();
+						db._clearSqlCache();
 					}
 					db.sqlCacheSize++;
 					db.sqlCache[hh] = statement;
