@@ -23,7 +23,7 @@
 	The built-ins keep every result of 4.x, also where a result is not what SQL says: SUM of
 	one text is that text, MIN and MAX leave text out, TOTAL of two texts is 0.
 */
-import {isNull} from '../engine/nullvalue.js';
+import {isNull, hasNoValue} from '../engine/nullvalue.js';
 
 export default function install(alasql, internal) {
 	// The state of an aggregate that has read no row, where no value can say so
@@ -67,6 +67,8 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? 0 : state),
 
+		// The step of two numbers, for skipsNull
+		numberJS: s => `${s}+=$n||0;`,
 		firstJS: (s, x) =>
 			`${s}=(y=${x.v},(y instanceof Date)?undefined:((y||typeof y=='number')?y:undefined));`,
 		stepJS(s, x) {
@@ -114,6 +116,7 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? 0 : state),
 
+		numberJS: s => `${s}+=$n||0;`,
 		firstJS: (s, x) =>
 			`${s}=(${x.v})||typeof ${x.v}=='number'?${x.v}:${x.v}=='string'&&typeof Number(${x.v})=='number'?Number(${x.v}):typeof ${x.v}==='boolean'?Number(${x.v}):0;`,
 		stepJS: (s, x) => `{
@@ -170,6 +173,7 @@ export default function install(alasql, internal) {
 		},
 		result: state => (state === NONE ? undefined : state),
 
+		numberJS: s => `if($n${op}${s})${s}=$n;`,
 		// 4.x: MAX of anything but a function call reads its value up to five times here
 		firstJS: (s, x) =>
 			op === '>' && x.w === undefined
@@ -263,6 +267,7 @@ export default function install(alasql, internal) {
 		result: state => state.avg,
 
 		parts: ['sum', 'count'],
+		numberJS: (s, c) => `${c.count}++;${c.sum}+=$n||0;${s}=${c.sum}/${c.count};`,
 		firstJS: (s, x, c) =>
 			`${s}=(function(){var t=${x.v};return (t instanceof Date)?undefined:t;})();` +
 			`${c.sum}=(function(){var t=${x.v};return (t instanceof Date)?undefined:(t||0);})();` +
@@ -380,7 +385,88 @@ export default function install(alasql, internal) {
 		};
 	}
 
-	internal.aggregates = {builtin, fromStages, distinct, NONE};
+	/*
+		With the feature flag nullValue (#2588)
+
+		An aggregate of these skips NULL itself: a group is as it would be without the rows that
+		have no value. So its first value can come in any row, and its steps of above do not see a
+		NULL. The state is undefined until there is a value. A value the aggregate has no result
+		for, as the second text of SUM, gives undefined above and is null here, so the next
+		value is not taken for the first.
+	*/
+	const EMPTY = Object.freeze({});
+
+	/**
+	 * An aggregate that skips NULL.
+	 * @param {object} agg The aggregate
+	 * @returns {object} {init, step, result, firstJS, stepJS}, and the other fields of agg
+	 */
+	function skipsNull(agg) {
+		const orNull = state => (state === undefined ? null : state);
+		// One more value that is not NULL. The state is the one of the text, where undefined says
+		// that there was no value yet
+		const next = (state, value) =>
+			orNull(agg.step(state === undefined ? agg.init() : state, value));
+		// The same for AVG, whose text keeps its state in three places
+		function nextParts(avg, sum, count, value) {
+			const state = agg.step(avg === undefined ? agg.init() : {avg, sum, count}, value);
+			state.avg = orNull(state.avg);
+			return state;
+		}
+		// fn is the code of this aggregate, for the steps after the first row of a group
+		const valueJS = (s, x, c, fn) => {
+			const one = Object.assign({}, x, {v: '$n', w: undefined, args: '$n'});
+			const first = `${agg.firstJS(s, one, c)}if(${s}===undefined)${s}=null;`;
+			let body = first;
+			if (fn && agg.numberJS) {
+				// Almost every step has two numbers. The rest is a call, as the function that runs
+				// for every row is fast only when it is small
+				const rest = agg.parts
+					? `const $s=${fn}.nextParts(${s},${c.sum},${c.count},$n);${s}=$s.avg;${c.sum}=$s.sum;${c.count}=$s.count;`
+					: `${s}=${fn}.next(${s},$n);`;
+				const number = agg.parts ? c.sum : s;
+				body = `if(typeof $n=='number'&&typeof ${number}=='number'){${agg.numberJS(s, c)}}else{${rest}}`;
+			} else if (fn) {
+				const step = `${agg.stepJS(s, one, c)}if(${s}===undefined)${s}=null;`;
+				body = `if(${s}===undefined){${first}}else{${step}}`;
+			}
+			return `{const $n=${x.raw};if($n!=null&&$n===$n){${body}}}`;
+		};
+		return Object.assign({}, agg, {
+			next,
+			nextParts,
+			step(state, value) {
+				if (hasNoValue(value)) return state === NONE ? EMPTY : state;
+				const isFirst = state === NONE || state === EMPTY;
+				return orNull(agg.step(isFirst ? agg.init() : state, value));
+			},
+			result: state => (state === EMPTY ? undefined : agg.result(state)),
+			firstJS: (s, x, c) => valueJS(s, x, c),
+			stepJS: (s, x, c, fn) => valueJS(s, x, c, fn),
+		});
+	}
+
+	// What a group without a value has, where that is not NULL
+	const noValue = {TOTAL: 0, COUNT: 0};
+
+	/**
+	 * The result of an aggregate as it is read from its group. With the flag it is null for NULL.
+	 * @param {string} name The name of the aggregate, like SUM
+	 * @param {string} js The code that reads the state of a group that is finished
+	 * @returns {string} Code
+	 */
+	function resultJS(name, js) {
+		if (!internal.nullIsNull()) return js;
+		return `(y=${js},y==null||y!==y?${name in noValue ? noValue[name] : 'null'}:y)`;
+	}
+
+	const skipping = new Map(
+		['SUM', 'TOTAL', 'MIN', 'MAX', 'AVG'].map(name => [name, skipsNull(builtin.get(name))])
+	);
+	// The built-in aggregate of a name
+	const get = name => (internal.nullIsNull() && skipping.get(name)) || builtin.get(name);
+
+	internal.aggregates = {builtin, get, fromStages, distinct, skipsNull, resultJS, NONE};
 	// for the tests of the reference functions
-	alasql.private.aggregates = internal.aggregates;
+	alasql.private.aggregates = {builtin, fromStages, distinct, NONE};
 }

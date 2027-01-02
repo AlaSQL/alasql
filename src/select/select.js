@@ -567,9 +567,12 @@ export default function install(alasql, internal) {
 							aggregateValue = colId && colId !== '*' ? values.length : rowIndices.length;
 							break;
 						case 'SUM':
-							aggregateValue = values.reduce(function (sum, v) {
-								return sum + v;
-							}, 0);
+							aggregateValue =
+								values.length > 0
+									? values.reduce(function (sum, v) {
+											return sum + v;
+										}, 0)
+									: config.sumOfNone;
 							break;
 						case 'AVG':
 							aggregateValue =

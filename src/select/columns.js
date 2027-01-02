@@ -487,6 +487,8 @@ export default function install(alasql, internal) {
 						as: col.as,
 						aggregatorid: col.aggregatorid,
 						expression: col.expression,
+						// SUM of a partition that has only NULL
+						sumOfNone: internal.nullIsNull() ? null : 0,
 						partitionColumns: col.over.partition
 							? col.over.partition.map(function (p) {
 									return p.columnid || p.toString();

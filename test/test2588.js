@@ -486,4 +486,136 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.deepStrictEqual(params, {a: null});
 		});
 	});
+
+	describe('5. Aggregates', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+		const nulls = [null, undefined, NaN];
+		const skip = 'SUM TOTAL MIN MAX AVG COUNT GROUP_CONCAT MEDIAN MODE QUART QUART2 QUART3 VAR VARP'
+			.concat(' STDEV STDEVP STDDEV STD')
+			.split(' ');
+		const rowsOf = values => values.map(v => (v === undefined ? {g: 1} : {g: 1, v}));
+
+		it('A) A group is as it would be without its rows that are NULL', function () {
+			const d1 = new Date(Date.UTC(2020, 0, 1));
+			const d2 = new Date(Date.UTC(2021, 5, 5));
+			const sets = [[3, 1, 2, 2], [0, 5], [7], [3n, 1n, 1n], ['10', '9', '9'], ['b', 'a', 'a']];
+			sets.push([d2, d1, d1], [1, 'a', 2], ['a', 1, 2], ['a', 'b', 'c']);
+			sets.forEach(function (values) {
+				skip.forEach(function (name) {
+					['', 'DISTINCT '].forEach(function (distinct) {
+						if (distinct && !/^(SUM|TOTAL|MIN|MAX|AVG|COUNT)$/.test(name)) return;
+						const sql = 'SELECT g, ' + name + '(' + distinct + 'v) AS r FROM ? GROUP BY g';
+						const result = function (list) {
+							try {
+								return run(sql, [rowsOf(list)]);
+							} catch (err) {
+								return err.constructor.name;
+							}
+						};
+						const expected = result(values);
+						nulls.forEach(function (none) {
+							for (let at = 0; at <= values.length; at++) {
+								const list = values.slice(0, at).concat(none, none, values.slice(at));
+								assert.deepStrictEqual(result(list), expected, sql + ' ' + list.map(String));
+							}
+						});
+					});
+				});
+			});
+		});
+
+		it('B) Without a value the result is null, and 0 for COUNT and TOTAL', function () {
+			skip.concat('FIRST', 'LAST').forEach(function (name) {
+				const none = /^(COUNT|TOTAL)$/.test(name) ? 0 : null;
+				nulls.forEach(function (value) {
+					[[value], [value, value]].forEach(list =>
+						['', ' GROUP BY g'].forEach(group =>
+							assert.deepStrictEqual(
+								run('SELECT ' + name + '(v) AS r FROM ?' + group, [rowsOf(list)]),
+								[{r: none}],
+								name + ' ' + list + group
+							)
+						)
+					);
+				});
+				// SUM over no rows is 0 as in 4.x (#2696)
+				const noRows = name === 'SUM' ? 0 : none;
+				assert.deepStrictEqual(
+					run('SELECT ' + name + '(v) AS r FROM ?', [[]]),
+					[{r: noRows}],
+					name
+				);
+			});
+		});
+
+		it('C) ARRAY, FIRST and LAST keep a NULL, as null', function () {
+			const rows = rowsOf([undefined, 1, null, NaN, 1]);
+			assert.deepStrictEqual(
+				run('SELECT ARRAY(v) AS a, FIRST(v) AS f, LAST(v) AS l, COUNT(*) AS n FROM ?', [rows]),
+				[{a: [null, 1, null, null, 1], f: null, l: 1, n: 5}]
+			);
+			assert.deepStrictEqual(run('SELECT ARRAY(DISTINCT v) AS a FROM ?', [rows]), [{a: [null, 1]}]);
+			assert.deepStrictEqual(run('SELECT ARRAY(v) AS a FROM ?', [[]]), [{a: null}]);
+		});
+
+		it('D) The text null is not NULL', function () {
+			const rows = rowsOf([null, 'null', 'undefined', undefined, 'NaN', NaN]);
+			assert.deepStrictEqual(run('SELECT COUNT(DISTINCT v) AS n, COUNT(v) AS m FROM ?', [rows]), [
+				{n: 3, m: 3},
+			]);
+		});
+
+		it('E) HAVING, ORDER BY and an expression read the same result', function () {
+			const rows = [{g: 1}, {g: 2, v: 2}, {g: 2}, {g: 3, v: null}, {g: 3, v: 1}];
+			const from = ' FROM ? GROUP BY g ';
+			assert.deepStrictEqual(
+				run('SELECT g, SUM(v) AS s' + from + 'HAVING SUM(v) IS NULL', [rows]),
+				[{g: 1, s: null}]
+			);
+			assert.deepStrictEqual(run('SELECT g, COALESCE(SUM(v), 0) AS s' + from, [rows]), [
+				{g: 1, s: 0},
+				{g: 2, s: 2},
+				{g: 3, s: 1},
+			]);
+			assert.deepStrictEqual(
+				run('SELECT g, AVG(v) AS a' + from + 'ORDER BY AVG(v) DESC', [rows])[0],
+				{
+					g: 2,
+					a: 2,
+				}
+			);
+		});
+
+		it('F) The value of a function call is tested, and not its argument (#3271)', function () {
+			const rows = [{n: 1}, {n: null}, {n: 2}];
+			assert.deepStrictEqual(
+				run('SELECT SUM(COALESCE(n, 7)) AS s, MAX(COALESCE(n, 7)) AS m FROM ?', [rows]),
+				[{s: 10, m: 7}]
+			);
+		});
+
+		it('G) An aggregate of the user gets null', function () {
+			featureFlag(flag, function (alasql) {
+				alasql.aggr.SEEN2588 = (v, s, stage) =>
+					stage === 1 ? [v] : stage === 2 ? s.concat([v]) : s.length > 3 ? undefined : s;
+				try {
+					const sql = 'SELECT SEEN2588(v) AS r FROM ?';
+					assert.deepStrictEqual(alasql(sql, [rowsOf([undefined, 1, NaN])]), [
+						{r: [null, 1, null]},
+					]);
+					assert.deepStrictEqual(alasql(sql, [rowsOf([1, 2, 3, 4])]), [{r: null}]);
+				} finally {
+					delete alasql.aggr.SEEN2588;
+				}
+			});
+		});
+
+		it('H) A window aggregate', function () {
+			const rows = [{g: 1, v: 1}, {g: 1}, {g: 2, v: null}];
+			assert.deepStrictEqual(
+				run('SELECT g, v, SUM(v) OVER (PARTITION BY g) AS s FROM ?', [rows]).map(row => row.s),
+				[1, 1, null]
+			);
+		});
+	});
 });

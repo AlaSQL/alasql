@@ -185,6 +185,8 @@ export default function install(alasql, internal) {
 			const cell = {j, name, agg: numberOf('agg', name)};
 			cell.fn = aggregateOf(col);
 			cell.options = optionsOf(col);
+			// The code that reads its result from a group
+			cell.js = internal.aggregates.resultJS(col.aggregatorid, aggJS(cell.agg));
 			// Its step is a call, when it has no text for it
 			cell.called = !!cell.fn && !cell.fn.stepJS;
 			// Its result is a call, which then takes the place of the state
@@ -211,6 +213,7 @@ export default function install(alasql, internal) {
 					? {name: cell.name, list: 'aggs', at: cell.agg}
 					: {name: col.nick, list: 'help', at: numberOf('help', col.nick)};
 			cell.last.js = `g.${cell.last.list}[${cell.last.at}]`;
+			cell.last.read = internal.aggregates.resultJS(col.aggregatorid, cell.last.js);
 			if (!cell.finished) return;
 			plan.finish.push({j, js: cell.last.js});
 			if (col.nick !== cell.name) plan.late.push(cell.last);
@@ -293,7 +296,7 @@ export default function install(alasql, internal) {
 			plan.aggs.forEach((col, j) => {
 				const cell = plan.cells[j];
 				if (col.aggregatorid === 'AGGR' || !listed[col.aggregatorid]) return;
-				aggs.push([cell.name, {js: aggJS(cell.agg)}]);
+				aggs.push([cell.name, {js: cell.js, at: aggJS(cell.agg)}]);
 				if (col.aggregatorid !== 'AVG') return;
 				aggs.push(['_SUM_' + cell.name, {js: helpJS(cell.parts.sum)}]);
 				aggs.push(['_COUNT_' + cell.name, {js: helpJS(cell.parts.count)}]);
@@ -301,7 +304,9 @@ export default function install(alasql, internal) {
 			plan.aggs.forEach((col, j) => {
 				const cell = plan.cells[j];
 				if (col.distinct) aggs.push(['$$_VALUES_' + cell.name, {js: helpJS(cell.values)}]);
-				if (col.aggregatorid === 'AGGR') aggs.push([cell.name, {js: aggJS(cell.agg)}]);
+				if (col.aggregatorid === 'AGGR') {
+					aggs.push([cell.name, {js: cell.js, at: aggJS(cell.agg)}]);
+				}
 			});
 
 			plan.names = new Map(keys.concat(aggs));
@@ -401,11 +406,11 @@ export default function install(alasql, internal) {
 						.filter(aggregates)
 						.map(name => put(name, nameJS(plan, name)))
 						.join('') +
-					plan.late.map(late => put(late.name, late.js)).join('')
+					plan.late.map(late => put(late.name, late.read)).join('')
 				);
 			};
 			// A query without rows has one group with every aggregate and nothing else
-			const empty = plan.cells.map(cell => put(cell.last.name, cell.last.js)).join('');
+			const empty = plan.cells.map(cell => put(cell.last.name, cell.last.read)).join('');
 
 			return (
 				'switch(g.set){' +
@@ -422,7 +427,7 @@ export default function install(alasql, internal) {
 			plan.names.forEach((cell, name) => {
 				if (cell.key) return;
 				const quoted = `'${escapeq(name)}'`;
-				s += `if(inRow($w,${quoted}))${cell.js}=$w[${quoted}];`;
+				s += `if(inRow($w,${quoted}))${cell.at || cell.js}=$w[${quoted}];`;
 			});
 			return s;
 		},
@@ -562,14 +567,15 @@ export default function install(alasql, internal) {
 
 	function aggregateJS(aggr, plan) {
 		const name = unescapeq(aggr.aggrNick);
-		return aggJS(plan.cells.find(cell => cell.name === name).agg);
+		return plan.cells.find(cell => cell.name === name).js;
 	}
 
 	/*
 		The aggregate of a call, and what it reads from a row
 	*/
 
-	const stockGroupConcat = alasql.aggr.GROUP_CONCAT;
+	const stock = Object.assign({}, alasql.aggr);
+	const stockGroupConcat = stock.GROUP_CONCAT;
 
 	// The clauses of the call, for init
 	function optionsOf(col) {
@@ -591,8 +597,8 @@ export default function install(alasql, internal) {
 	 *   undefined for AGGR, which is an expression over the aggregates of its group
 	 */
 	function aggregateOf(col) {
-		const {builtin, fromStages} = internal.aggregates;
-		if (col.aggregatorid !== 'REDUCE') return builtin.get(col.aggregatorid);
+		const {builtin, get, fromStages, skipsNull} = internal.aggregates;
+		if (col.aggregatorid !== 'REDUCE') return get(col.aggregatorid);
 
 		const funcid = col.funcid;
 		const count = argCountOf(col);
@@ -627,7 +633,9 @@ export default function install(alasql, internal) {
 		// function like STDDEV up to 85 percent per row on Node
 		agg.firstJS = (s, x) => `${s}=alasql.aggr['${funcid}'](${x.args},undefined,1${clauses});`;
 		agg.stepJS = (s, x) => `${s}=alasql.aggr.${funcid}(${x.args},${s},2${clauses});`;
-		return agg;
+		// MEDIAN and the other ones of AlaSQL skip NULL. One of the user gets it, as null
+		const skips = internal.nullIsNull() && count === 1 && alasql.aggr[funcid] === stock[funcid];
+		return skips ? skipsNull(agg) : agg;
 	}
 
 	// The key of a value for a DISTINCT aggregate. For COUNT(DISTINCT *) it is the row of all
@@ -645,26 +653,36 @@ export default function install(alasql, internal) {
 
 	/**
 	 * What an aggregate reads from a row, as code.
-	 * @returns {object} {v, w, star, args, key}: the value, the first argument of the function
+	 * @returns {object} {v, w, star, args, key, raw}: the value, the first argument of the function
 	 *   call that the value is (or undefined), is it COUNT(*), the arguments of a called step,
-	 *   and the key of the value for DISTINCT
+	 *   the key of the value for DISTINCT, and the value for a step that tests for NULL itself
 	 */
 	function readsOf(col, at) {
 		var colexp = col.expression.toJS('p', at.tableid, at.defcols);
 		var x = {v: colexp, star: col.expression.columnid === '*'};
+		// A list, a first and a last value keep a NULL, as null
+		const argJS = js => (internal.nullIsNull() ? internal.orNullJS(js) : js);
+		if (!x.star) x.v = argJS(colexp);
 		if (testsCall[col.aggregatorid] && 'funcid' in col.expression) {
 			let colexpression = col.expression.args[0];
 			x.w = colexpression.toJS('p', at.tableid, at.defcols);
 			// TOTAL adds the argument of the call
 			if (col.aggregatorid === 'TOTAL') x = {v: x.w, star: x.star};
 		}
+		x.raw = internal.ungivenJS(col.aggregatorid === 'TOTAL' ? x.v : colexp);
 		if (col.aggregatorid === 'REDUCE') {
 			x.args =
 				col.args && col.args.length > 1
-					? col.args.map(arg => arg.toJS('p', at.tableid, at.defcols)).join(',')
-					: colexp;
+					? col.args.map(arg => argJS(arg.toJS('p', at.tableid, at.defcols))).join(',')
+					: x.v;
 		}
-		if (col.distinct) x.key = distinctKeyJS(col, colexp);
+		if (col.distinct) {
+			x.key = distinctKeyJS(col, colexp);
+			// NULL is one value, and not the same as the text 'null'
+			if (internal.nullIsNull() && !x.star) {
+				x.key = `(y=${x.key},y==null||y!==y?'\\x00null':y)`;
+			}
+		}
 		return x;
 	}
 
@@ -708,15 +726,17 @@ export default function install(alasql, internal) {
 		} else if (cell.called) {
 			step = `${c.agg}=$F[${cell.j}].step(${c.agg},${x.args});`;
 		} else if (cell.fn) {
-			step = cell.fn.stepJS(c.agg, x, c);
+			step = cell.fn.stepJS(c.agg, x, c, `this.group.fns[${cell.j}]`);
 		}
 		// FIRST has no step, and then DISTINCT reads no value either
 		if (step === '' || !col.distinct) return step;
 
 		// DISTINCT (aggregates.js): the step runs for a value the group has not seen. The key
 		// of a row walks every column, so it is built once
-		var key = x.star ? 'dk' : x.key;
-		var once = x.star ? `var dk=${x.key};` : '';
+		// A key that is more than a read of a column too
+		var keyOnce = x.star || internal.nullIsNull();
+		var key = keyOnce ? 'dk' : x.key;
+		var once = keyOnce ? `var dk=${x.key};` : '';
 		return `${once}if(typeof ${key}!="undefined"&&(!${c.values}[${key}])){${step}${c.values}[${key}]=true;}`;
 	}
 
