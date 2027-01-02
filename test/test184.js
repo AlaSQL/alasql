@@ -45,4 +45,27 @@ describe('Test 184 - SELECT INDEX', function () {
 		//      console.log(res);
 		done();
 	});
+
+	it('2. SELECT INDEX keeps the last value of a repeated key', function () {
+		var data = [
+			{k: 'b', v: 1},
+			{k: 'a', v: 2},
+			{k: 'b', v: 3},
+			{k: '__proto__', v: 4},
+		];
+		var res = alasql('SELECT INDEX k, v FROM ?', [data]);
+		assert.deepStrictEqual(Object.entries(res), [
+			['b', 3],
+			['a', 2],
+			['__proto__', 4],
+		]);
+	});
+
+	it('3. SELECT INDEX over many rows', function () {
+		// Copying the result for each row took far longer than the test timeout here
+		var data = Array.from({length: 10000}, (_, i) => ({k: 'k' + i, v: i}));
+		var res = alasql('SELECT INDEX k, v FROM ?', [data]);
+		assert.strictEqual(Object.keys(res).length, 10000);
+		assert.strictEqual(res.k9999, 9999);
+	});
 });

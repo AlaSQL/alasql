@@ -926,7 +926,7 @@ export default function install(alasql, internal) {
 				const keyIndex = firstKey(res, columns);
 				const valIndex =
 					columns && columns.length > 1 ? columns[1].columnid : Object.keys(res[0])[1];
-				return res.reduce((acc, row) => ({...acc, [row[keyIndex]]: row[valIndex]}), {});
+				return Object.fromEntries(res.map(row => [row[keyIndex], row[valIndex]]));
 			},
 		],
 		['RECORDSET', ({rows: res, columns}) => new alasql.Recordset({columns: columns, data: res})],
