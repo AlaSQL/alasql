@@ -1,0 +1,98 @@
+# Keywords that cannot be a name, with the places where they cannot. The places are in names.js.
+# column         a parse error
+# column:other   it parses, and the word is read as something else than a name
+# See README.md before you change a line.
+
+aggr               column where orderby insert
+all                column table alias tablealias create where orderby insert update
+alter              column table alias tablealias create where orderby insert update
+and                column table alias tablealias create where orderby insert update
+anti               column table alias tablealias create where orderby insert update
+array              column where orderby insert
+as                 column table alias tablealias create where orderby insert update
+asc                column table alias tablealias create where orderby insert update
+avg                column where orderby insert
+between            column table alias tablealias create where orderby insert update
+case               column table alias tablealias create where orderby insert update
+cast               column where orderby insert
+column             column:other
+columns            column:other
+convert            column where orderby insert
+count              column where orderby insert
+create             column table alias tablealias create where orderby insert update
+cross              column table alias tablealias create where orderby insert update
+curdate            column:other table where:other orderby:other insert
+current_date       column:other table where:other orderby:other insert
+current_timestamp  column:other where:other orderby:other insert
+dateadd            column table where orderby insert
+datediff           column table where orderby insert
+delete             column table alias tablealias create where orderby insert update
+desc               column table alias tablealias create where orderby insert update
+distinct           column table alias tablealias create where orderby insert update
+drop               column table alias tablealias create where orderby insert update
+else               column table alias tablealias create where orderby insert update
+end                column
+escape             column table alias tablealias create where orderby insert update
+except             column table alias tablealias create where orderby insert update
+exists             column table alias tablealias create where orderby insert update
+false              column:other table alias tablealias create where:other orderby:other insert update
+first              column where orderby insert
+from               column table alias tablealias create where orderby insert update
+full               column table alias tablealias create where orderby insert update
+go                 column
+group              column table alias tablealias create where orderby insert update
+group_concat       column where orderby insert
+having             column table alias tablealias create where orderby insert update
+if                 column table where orderby insert
+in                 column table alias tablealias create where orderby insert update
+index              column:other
+inner              column table alias tablealias create where orderby insert update
+insert             column table alias tablealias create where orderby insert update
+inserted           table:other
+intersect          column table alias tablealias create where orderby insert update
+interval           column table where orderby insert
+into               column table alias tablealias create where orderby insert update
+is                 column table alias tablealias create where orderby insert update
+join               column table alias tablealias create where orderby insert update
+last               column where orderby insert
+limit              column
+matrix             column:other
+minus              column table alias tablealias create where orderby insert update
+natural            column table alias tablealias create where orderby insert update
+new                column where orderby insert
+not                column table alias tablealias create where orderby insert update
+null               column:other table alias tablealias create where:other orderby:other insert update
+offset             column
+on                 column table alias tablealias create where orderby insert update
+or                 column table alias tablealias create where orderby insert update
+order              column
+outer              column table alias tablealias create where orderby insert update
+output             column
+pivot              column
+recordset          column:other
+remove             column
+replace            column table where orderby insert
+row                column:other
+search             insert
+select             column table alias tablealias create where orderby insert update
+semi               column table alias tablealias create where orderby insert update
+set                column table alias tablealias create where orderby insert update
+sets               column table alias tablealias create where orderby insert update
+sum                column where orderby insert
+table              column table alias tablealias create where orderby insert update
+tables             column table alias tablealias create where orderby insert update
+textstring         column:other
+then               column table alias tablealias create where orderby insert update
+timestampdiff      column table where orderby insert
+top                column
+total              column where orderby insert
+true               column:other table alias tablealias create where:other orderby:other insert update
+union              column table alias tablealias create where orderby insert update
+unique             column
+unpivot            column
+update             column table alias tablealias create where orderby insert update
+using              column table alias tablealias create where orderby insert update
+value              column:other where:other orderby:other insert:other
+when               column table alias tablealias create where orderby insert update
+where              column table alias tablealias create where orderby insert update
+with               column table alias tablealias create where orderby insert update
