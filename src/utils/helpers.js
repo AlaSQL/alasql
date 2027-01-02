@@ -392,6 +392,13 @@ export default function install(alasql) {
 	utils.arrayIntersectDeep = arrayIntersectDeep;
 	utils.cloneDeep = cloneDeep;
 	utils.deepEqual = deepEqual;
+	// SQL comparisons distinguish Dates by time. Set operations keep their row semantics.
+	utils.deepEqualValue = function (x, y) {
+		if (x instanceof Date || y instanceof Date) {
+			return x instanceof Date && y instanceof Date && x.getTime() === y.getTime();
+		}
+		return deepEqual(x, y);
+	};
 
 	/**
   Escape string
@@ -494,6 +501,14 @@ export default function install(alasql) {
 			? val.valueOf()
 			: val;
 	});
+
+	// Only membership lookups need a Date key. Scalar subqueries return the Date itself.
+	utils.membershipKey = function (val) {
+		if (!(val instanceof Date)) return getValueOf(val);
+		var time = val.getTime();
+		// Set treats NaN as equal to itself, so invalid Dates need distinct keys.
+		return Number.isNaN(time) ? Symbol() : time;
+	};
 
 	/**
   Flat array by first row

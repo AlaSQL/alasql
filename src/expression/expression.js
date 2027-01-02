@@ -276,10 +276,21 @@ export default function install(alasql, internal) {
 					return ref(_this.right);
 				};
 
+				// Two Date objects are equal when they hold the same time, not only when they are the same object (#1204)
 				if (this.op === '=') {
 					op = '===';
-				} else if (this.op === '<>') {
+					if (!this.allsome) {
+						const l = leftJS();
+						const r = rightJS();
+						s = `(${l} instanceof Date ? ${r} instanceof Date && ${l}.getTime() === ${r}.getTime() : ${l} === ${r})`;
+					}
+				} else if (this.op === '<>' || this.op === '!=') {
 					op = '!=';
+					if (!this.allsome) {
+						const l = leftJS();
+						const r = rightJS();
+						s = `(${l} instanceof Date && ${r} instanceof Date ? ${l}.getTime() !== ${r}.getTime() : ${l} != ${r})`;
+					}
 				} else if (this.op === 'OR') {
 					op = '||';
 				} else if (this.op === '->') {
@@ -316,11 +327,11 @@ export default function install(alasql, internal) {
 						s = `((${leftOperand} == ${rightOperand}) || (${leftOperand} < 0 && true == ${rightOperand}))`;
 					}
 				} else if (this.op === '==') {
-					s = `alasql.utils.deepEqual(${leftJS()}, ${rightJS()})`;
+					s = `alasql.utils.deepEqualValue(${leftJS()}, ${rightJS()})`;
 				} else if (this.op === '===' || this.op === '!===') {
 					s = `(${this.op === '!===' ? '!' : ''}((${leftJS()}).valueOf() === (${rightJS()}).valueOf()))`;
 				} else if (this.op === '!==') {
-					s = `(!alasql.utils.deepEqual(${leftJS()}, ${rightJS()}))`;
+					s = `(!alasql.utils.deepEqualValue(${leftJS()}, ${rightJS()}))`;
 				} else if (this.op === '||') {
 					s = `(''+(${leftJS()} || '') + (${rightJS()} || ''))`;
 				} else if (this.op === 'LIKE' || this.op === 'NOT LIKE') {
@@ -334,7 +345,7 @@ export default function install(alasql, internal) {
 					s = `(${this.op === 'NOT BETWEEN' ? '!' : ''}((${ref(this.right1)} <= ${left}) && (${left} <= ${ref(this.right2)})))`;
 				} else if (this.op === 'IN') {
 					if (this.right instanceof yy.Select) {
-						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()}))`;
+						s = `this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.membershipKey(${leftJS()}))`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: nothing is IN an empty set, always false
 						if (this.right.length === 0) {
@@ -348,7 +359,7 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()})))`;
+							s = `(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.membershipKey)).has(alasql.utils.membershipKey(${leftJS()})))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query. The key keeps the
 							// type of each value, so IN (5) and IN ('5') get their own Set (#2912)
@@ -356,14 +367,14 @@ export default function install(alasql, internal) {
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = `alasql.sets[${JSON.stringify(key)}].has(alasql.utils.membershipKey(${leftJS()}))`;
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) > -1)`;
 					}
 				} else if (this.op === 'NOT IN') {
 					if (this.right instanceof yy.Select) {
-						s = `(!this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.getValueOf(${leftJS()})))`;
+						s = `(!this.queriesfn[${this.right.queriesidx}].get(this.ctx, ${subContext}).has(alasql.utils.membershipKey(${leftJS()})))`;
 					} else if (Array.isArray(this.right)) {
 						// Empty array: everything is NOT IN an empty set, always true
 						if (this.right.length === 0) {
@@ -377,14 +388,14 @@ export default function install(alasql, internal) {
 							this.right.some(value => value instanceof yy.ParamValue)
 						) {
 							// Leverage JS Set for faster lookups than arrays
-							s = `(!(new Set([${this.right.map(ref).join(',')}]).has(alasql.utils.getValueOf(${leftJS()}))))`;
+							s = `(!(new Set([${this.right.map(ref).join(',')}].map(alasql.utils.membershipKey)).has(alasql.utils.membershipKey(${leftJS()}))))`;
 						} else {
 							// Use a cache to avoid re-creating the Set on every identical query, keyed as for IN
 							alasql.sets = alasql.sets || {};
 							const allValues = this.right.map(value => value.value);
 							const key = JSON.stringify(allValues);
 							alasql.sets[key] = alasql.sets[key] || new Set(allValues);
-							s = `!alasql.sets[${JSON.stringify(key)}].has(alasql.utils.getValueOf(${leftJS()}))`;
+							s = `!alasql.sets[${JSON.stringify(key)}].has(alasql.utils.membershipKey(${leftJS()}))`;
 						}
 					} else {
 						s = `(${rightJS()}.indexOf(${leftJS()}) === -1)`;

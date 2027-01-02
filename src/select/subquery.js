@@ -35,7 +35,7 @@ export default function install(alasql, internal) {
 		SCALAR: rs => alasql.utils.flatArray(rs)[0],
 		// A kept result is asked once per row, so it is a Set
 		IN(rs, kept) {
-			const values = alasql.utils.flatArray(rs);
+			const values = alasql.utils.flatArray(rs).map(alasql.utils.membershipKey);
 			if (kept) return new Set(values);
 			return {has: v => values.indexOf(v) > -1};
 		},

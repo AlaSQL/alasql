@@ -7,3 +7,5 @@
 # The list is not kept in step with any published version. A line is only needed until its pull
 # request is merged. After that it hides later changes to the path. Remove it then, so that the API
 # snapshot keeps catching what was not on purpose.
+alasql.utils.deepEqualValue # Compare Date operands in generated == and !== expressions without changing row equality (#1204).
+alasql.utils.membershipKey # Share Date keys between generated IN predicates and subquery lookups (#1204).
