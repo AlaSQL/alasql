@@ -520,12 +520,12 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			[
 				() => took(),
 				[
-					['insert', {id: 3, v: 3}, false, false],
-					['insert', {id: 4, v: 4}, undefined, undefined],
+					['insert', {id: 3, v: 3}, false, false, []],
+					['insert', {id: 4, v: 4}, undefined, undefined, []],
 					['update', 0, []],
 					['update', 1, []],
 					['delete', 1, []],
-					['insert', {id: 1, v: 5}, true, false],
+					['insert', {id: 1, v: 5}, true, false, []],
 					['update', 0, []],
 				],
 			],

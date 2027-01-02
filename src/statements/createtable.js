@@ -378,8 +378,8 @@ export default function install(alasql, internal) {
 		// read the params of CREATE TABLE (#3326)
 		const home = {alasql, databaseid, params};
 
-		table.insert = function (r, orreplace, ignore) {
-			return insertRow.call(this, r, orreplace, ignore, home);
+		table.insert = function (r, orreplace, ignore, params) {
+			return insertRow.call(this, r, orreplace, ignore, params || {}, home);
 		};
 
 		table.delete = function (index) {
