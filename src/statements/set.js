@@ -1,4 +1,5 @@
 import {RunContext} from '../engine/runcontext.js';
+import {hasNoValue} from '../engine/nullvalue.js';
 
 export default function install(alasql, internal) {
 	var yy = alasql.yy;
@@ -39,7 +40,10 @@ export default function install(alasql, internal) {
 				'var y;return ' + this.expression.toJS('({})', '', null)
 			).bind(this)(params, alasql);
 
-			if (alasql.declares[this.variable]) {
+			if (internal.nullIsNull() && hasNoValue(res)) {
+				// NULL in every type, and not converted to 0 or a text
+				res = null;
+			} else if (alasql.declares[this.variable]) {
 				res = alasql.stdfn.CONVERT(res, alasql.declares[this.variable]);
 			}
 

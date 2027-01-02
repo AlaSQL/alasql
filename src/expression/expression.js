@@ -474,7 +474,7 @@ export default function install(alasql, internal) {
 			}
 
 			toJS() {
-				return "alasql.vars['" + escapeq(this.variable) + "']";
+				return internal.givenJS("alasql.vars['" + escapeq(this.variable) + "']");
 			}
 		}
 
@@ -562,7 +562,7 @@ export default function install(alasql, internal) {
 			}
 
 			toJS() {
-				return 'undefined';
+				return String(internal.makeNull());
 			}
 		}
 
@@ -585,10 +585,10 @@ export default function install(alasql, internal) {
 
 			toJS() {
 				if (typeof this.param === 'string') {
-					return "params['" + escapeq(this.param) + "']";
+					return internal.givenJS("params['" + escapeq(this.param) + "']");
 				}
 
-				return 'params[' + this.param + ']';
+				return internal.givenJS('params[' + this.param + ']');
 			}
 		}
 

@@ -409,4 +409,81 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			}
 		});
 	});
+
+	describe('4. The literal NULL, parameters and variables', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+
+		it('A) The literal NULL is null', function () {
+			assert.deepStrictEqual(value('NULL'), [null, undefined]);
+			assert.deepStrictEqual(run('SELECT NULL AS a, ARRAY[1, NULL] AS b'), [
+				{a: null, b: [1, null]},
+			]);
+			assert.deepStrictEqual(run('SELECT {a: NULL, b: {c: NULL}} AS a'), [
+				{a: {a: null, b: {c: null}}},
+			]);
+			// A JSON value of one true, false or number has code that is no text
+			['@true', '@false', '@5', '@{a: 1}', '@[1, NULL]'].forEach(json =>
+				assert.deepStrictEqual(withFlag(json), run('SELECT ' + json + ' AS v')[0].v, json)
+			);
+			assert.strictEqual(withFlag('@true'), true);
+		});
+
+		it('B) A parameter that is not there or undefined is null', function () {
+			assert.deepStrictEqual(value('?', [undefined]), [null, undefined]);
+			assert.deepStrictEqual(value('?', [null]), [null, null]);
+			assert.deepStrictEqual(value('?', []), [null, undefined]);
+			assert.deepStrictEqual(value(':a', {}), [null, undefined]);
+			assert.deepStrictEqual(value('$a', {a: undefined}), [null, undefined]);
+			[0, '', false, 'undefined'].forEach(given =>
+				assert.deepStrictEqual(value('?', [given]), [given, given])
+			);
+		});
+
+		it('C) A parameter keeps its place as a list, a source and a limit', function () {
+			const rows = [{a: 1}, {a: 2}, {a: 3}];
+			assert.deepStrictEqual(run('SELECT a FROM ? WHERE a IN (?, ?)', [rows, 1, 2]), [
+				{a: 1},
+				{a: 2},
+			]);
+			assert.deepStrictEqual(run('SELECT a FROM ? WHERE a IN @(?)', [rows, [1, 2]]), [
+				{a: 1},
+				{a: 2},
+			]);
+			assert.deepStrictEqual(run('SELECT a FROM ? LIMIT ?', [rows, 1]), [{a: 1}]);
+			assert.deepStrictEqual(run('SELECT a FROM ? WHERE ? IS NULL', [rows.slice(1, 2)]), [{a: 2}]);
+		});
+
+		it('D) A variable is null when it is not set or set to NULL, in every type', function () {
+			featureFlag(flag, function (alasql) {
+				const read = name => alasql('SELECT VALUE @' + name);
+				try {
+					assert.strictEqual(read('t2588'), null);
+					alasql('SET @t2588 = NULL');
+					assert.strictEqual(alasql.vars.t2588, null);
+					['INT', 'FLOAT', 'STRING', 'DATE', 'BOOLEAN', 'DECIMAL(5,2)'].forEach(function (type) {
+						alasql('DECLARE @t2588 ' + type + ' = NULL');
+						assert.strictEqual(alasql.vars.t2588, null, type);
+						alasql("SET @t2588 = '1'");
+						assert.notStrictEqual(alasql.vars.t2588, null, type);
+						alasql('SET @t2588 = ?', [undefined]);
+						assert.strictEqual(alasql.vars.t2588, null, type);
+					});
+					alasql('SET @t2588 = {a: 1}');
+					delete alasql.declares.t2588;
+					alasql('SET @t2588 = {a: 1}');
+					alasql('SET @t2588->a = NULL');
+					assert.deepStrictEqual(alasql.vars.t2588, {a: null});
+				} finally {
+					delete alasql.vars.t2588;
+					delete alasql.declares.t2588;
+				}
+			});
+		});
+
+		it('E) A parameter can be set', function () {
+			const params = {a: 1};
+			run('SET $a = NULL', params);
+			assert.deepStrictEqual(params, {a: null});
+		});
+	});
 });
