@@ -206,14 +206,13 @@ export default function install(alasql, internal) {
 		plan.late = [];
 		plan.aggs.forEach((col, j) => {
 			const cell = plan.cells[j];
-			cell.last =
-				col.nick === cell.name
-					? {name: cell.name, list: 'aggs', at: cell.agg}
-					: {name: col.nick, list: 'help', at: numberOf('help', col.nick)};
-			cell.last.js = `g.${cell.last.list}[${cell.last.at}]`;
+			// The finished value replaces the state the select list reads. A quote in the
+			// argument used to keep the result under the escaped text, so MEDIAN, STDEV and
+			// QUART gave back that state (#3406).
+			cell.last = {name: cell.name, list: 'aggs', at: cell.agg};
+			cell.last.js = aggJS(cell.agg);
 			if (!cell.finished) return;
 			plan.finish.push({j, js: cell.last.js});
-			if (col.nick !== cell.name) plan.late.push(cell.last);
 		});
 
 		rules4x.names(plan);
