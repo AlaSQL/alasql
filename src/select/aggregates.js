@@ -23,7 +23,7 @@
 	The built-ins keep every result of 4.x, also where a result is not what SQL says: SUM of
 	one text is that text, MIN and MAX leave text out, TOTAL of two texts is 0.
 */
-import {isNull} from '../engine/nullvalue.js';
+import {isNull, hasNoValue} from '../engine/nullvalue.js';
 
 export default function install(alasql, internal) {
 	// The state of an aggregate that has read no row, where no value can say so
@@ -380,7 +380,64 @@ export default function install(alasql, internal) {
 		};
 	}
 
-	internal.aggregates = {builtin, fromStages, distinct, NONE};
+	/*
+		With the feature flag nullValue (#2588)
+
+		An aggregate of these skips NULL itself: a group is as it would be without the rows that
+		have no value. So its first value can come in any row, and its steps of above do not see a
+		NULL. The state is undefined until there is a value. A value the aggregate has no result
+		for, as the second text of SUM, gives undefined above and is null here, so the next
+		value is not taken for the first.
+	*/
+	const EMPTY = Object.freeze({});
+
+	/**
+	 * An aggregate that skips NULL.
+	 * @param {object} agg The aggregate
+	 * @returns {object} {init, step, result, firstJS, stepJS}, and the other fields of agg
+	 */
+	function skipsNull(agg) {
+		const orNull = state => (state === undefined ? null : state);
+		const valueJS = (s, x, c, startJS) => {
+			const one = Object.assign({}, x, {v: '$n', w: undefined, args: '$n'});
+			const first = `${agg.firstJS(s, one, c)}if(${s}===undefined)${s}=null;`;
+			const next = `${agg.stepJS(s, one, c)}if(${s}===undefined)${s}=null;`;
+			const body = startJS ? first : `if(${s}===undefined){${first}}else{${next}}`;
+			return `{const $n=${x.v};if($n!=null&&$n===$n){${body}}}`;
+		};
+		return Object.assign({}, agg, {
+			step(state, value) {
+				if (hasNoValue(value)) return state === NONE ? EMPTY : state;
+				const isFirst = state === NONE || state === EMPTY;
+				return orNull(agg.step(isFirst ? agg.init() : state, value));
+			},
+			result: state => (state === EMPTY ? undefined : agg.result(state)),
+			firstJS: (s, x, c) => valueJS(s, x, c, true),
+			stepJS: (s, x, c) => valueJS(s, x, c, false),
+		});
+	}
+
+	// What a group without a value has, where that is not NULL
+	const noValue = {TOTAL: 0, COUNT: 0};
+
+	/**
+	 * The result of an aggregate as it is read from its group. With the flag it is null for NULL.
+	 * @param {string} name The name of the aggregate, like SUM
+	 * @param {string} js The code that reads the state of a group that is finished
+	 * @returns {string} Code
+	 */
+	function resultJS(name, js) {
+		if (!internal.nullIsNull()) return js;
+		return `(y=${js},y==null||y!==y?${name in noValue ? noValue[name] : 'null'}:y)`;
+	}
+
+	const skipping = new Map(
+		['SUM', 'TOTAL', 'MIN', 'MAX', 'AVG'].map(name => [name, skipsNull(builtin.get(name))])
+	);
+	// The built-in aggregate of a name
+	const get = name => (internal.nullIsNull() && skipping.get(name)) || builtin.get(name);
+
+	internal.aggregates = {builtin, get, fromStages, distinct, skipsNull, resultJS, NONE};
 	// for the tests of the reference functions
-	alasql.private.aggregates = internal.aggregates;
+	alasql.private.aggregates = {builtin, fromStages, distinct, NONE};
 }
