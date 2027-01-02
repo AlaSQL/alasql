@@ -424,7 +424,7 @@ export default function install(alasql, internal) {
 		}
 
 		execute(databaseid, params, cb) {
-			return this.compile(databaseid)(params, cb);
+			return this.compile(databaseid)(params, internal.inBatchDatabase(cb));
 			//	throw new Error('Insert statement is should be compiled')
 		}
 

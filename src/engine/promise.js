@@ -1,4 +1,4 @@
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var utils = alasql.utils;
 	//
 	// Promises for AlaSQL
@@ -8,28 +8,68 @@ export default function install(alasql) {
 		utils.global.Promise = Promise;
 	}
 
-	var promiseExec = function (sql, params, counterStep, counterTotal) {
+	// Each batch has its own clock. Resume in the selected database, even if other work
+	// ran a USE while this batch gave the event loop a turn.
+	internal.batchYield = function () {
+		const {yieldIntervalMs, yieldFn} = alasql.options;
+		if (!Number.isFinite(yieldIntervalMs) || yieldIntervalMs < 0) return;
+		let last = Date.now();
+		return function (resume) {
+			if (Date.now() - last < yieldIntervalMs) return;
+			const database = alasql.useid;
+			// A synchronous statement reports its progress as its callback returns.
+			return utils.global.Promise.resolve().then(async () => {
+				try {
+					if (yieldFn) await yieldFn();
+					else await new utils.global.Promise(internal.yieldToEventLoop);
+				} finally {
+					alasql.use(database);
+				}
+				last = Date.now();
+				return resume();
+			});
+		};
+	};
+
+	var promiseExec = function (sql, params, counterStep, counterTotal, rememberDatabase) {
 		return new utils.global.Promise(function (resolve, reject) {
-			alasql(sql, params, function (data, err) {
+			function done(data, err) {
 				if (err) {
 					reject(err);
 				} else {
+					if (rememberDatabase) rememberDatabase();
 					if (counterStep && counterTotal && alasql.options.progress !== false) {
 						alasql.options.progress(counterStep, counterTotal);
 					}
 					resolve(data);
 				}
-			});
+			}
+			if (rememberDatabase) done[internal.batchMember] = true;
+			alasql(sql, params, done);
 		});
 	};
 
 	const sequentialPromiseResolver = (promiseData, Promise) => {
 		var startingPoint = Promise.resolve([]);
+		const pause = promiseData.length > 1 && internal.batchYield();
+		let database = alasql.useid;
+		// Save USE before another batch can run its next microtask.
+		const remember =
+			pause &&
+			(() => {
+				database = alasql.useid;
+			});
 
 		promiseData.forEach(p => {
-			startingPoint = startingPoint.then(previousResult =>
-				promiseExec(p.sql, p.params, p.i, p.length).then(result => [...previousResult, result])
-			);
+			startingPoint = startingPoint.then(previousResult => {
+				if (pause) alasql.use(database);
+				const run = () =>
+					promiseExec(p.sql, p.params, p.i, p.length, remember).then(result => [
+						...previousResult,
+						result,
+					]);
+				return (p.i && pause && pause(run)) || run();
+			});
 		});
 
 		return startingPoint;

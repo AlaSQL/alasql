@@ -42,6 +42,8 @@ declare module 'alasql' {
 			orientdb: boolean;
 			excel?: xlsx.WorkBook; // now typed
 			progress: false | ((a: number, b: number) => void); // called while an async batch runs, or false for none
+			yieldIntervalMs: false | number; // milliseconds between yields in an async batch, or false to disable
+			yieldFn: null | (() => Promise<unknown>); // custom yield instead of the event loop default
 			joinstar: 'overwrite' | 'underscore' | 'json'; // how SELECT * names the columns of joined tables
 			loopbreak: number; // maximum steps of a SEARCH before it stops
 			maxCteIterations: number; // maximum iterations of a recursive CTE
