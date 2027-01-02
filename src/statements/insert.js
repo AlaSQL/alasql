@@ -78,8 +78,11 @@ export default function install(alasql, internal) {
 
 	yy.Insert.prototype.compile = function (databaseid) {
 		if (this.into instanceof yy.ParamValue) {
-			return writeToArray('INSERT', this.into.param, () =>
-				compileInsert.call(this, databaseid || 'alasql')
+			return writeToArray(
+				'INSERT',
+				this.into.param,
+				() => compileInsert.call(this, databaseid || 'alasql'),
+				internal
 			);
 		}
 		return compileInsert.call(this, databaseid);

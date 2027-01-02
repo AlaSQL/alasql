@@ -143,9 +143,13 @@ function deleteEveryRow(table, ctx) {
 	@param {number|string} paramIndex
 	@param {function} compile Gives the statement function, which gets that table as its fourth
 	argument
+	@param {object} internal The compile rules and cache key of this AlaSQL instance
 	@return {function} The compiled statement
 */
-export function writeToArray(operation, paramIndex, compile) {
+export function writeToArray(operation, paramIndex, compile, internal) {
+	// 4.x also sees changes made directly to a table from JavaScript between runs (#3366).
+	const reuse = internal.rules.arrayWrite !== 'v4';
+	let key, cached;
 	return function (params, cb) {
 		const data = params[paramIndex];
 		if (!Array.isArray(data)) {
@@ -171,9 +175,17 @@ export function writeToArray(operation, paramIndex, compile) {
 		}
 
 		try {
-			// 4.x: compiled on every run, so a table that JavaScript replaced, changed or deleted
-			// since the last run is seen (#3366)
-			const statement = compile();
+			let statement;
+			if (reuse) {
+				const current = internal.arrayWriteKey();
+				if (key !== current) {
+					cached = compile();
+					key = current;
+				}
+				statement = cached;
+			} else {
+				statement = compile();
+			}
 			return cb
 				? statement(params, finish, undefined, table)
 				: finish(statement(params, undefined, undefined, table));
