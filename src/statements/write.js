@@ -199,8 +199,7 @@ function replaceRows(data, rows) {
 	made call them. Each runs with the table as this, and gets the home of the table.
 */
 
-// One row of INSERT. Gives false when IGNORE skips the row. 4.x: alasql.inserted keeps the
-// row when a BEFORE or INSTEAD OF trigger stops it (#3314)
+// One row of INSERT. Gives false when IGNORE skips the row
 export function insertRow(r, orreplace, ignore, home) {
 	var {alasql, databaseid, params} = home;
 	var oldinserted = alasql.inserted;
@@ -223,7 +222,10 @@ export function insertRow(r, orreplace, ignore, home) {
 			}
 		}
 	}
-	if (prevent) return;
+	if (prevent) {
+		alasql.inserted = oldinserted;
+		return;
+	}
 
 	// Trigger prevent functionality
 	var escape = false;
@@ -234,7 +236,10 @@ export function insertRow(r, orreplace, ignore, home) {
 			alasql.executeTrigger(trigger, databaseid, r);
 		}
 	}
-	if (escape) return;
+	if (escape) {
+		alasql.inserted = oldinserted;
+		return;
+	}
 
 	for (var columnid in table.identities) {
 		var ident = table.identities[columnid];
