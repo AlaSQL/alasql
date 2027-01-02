@@ -1,13 +1,13 @@
 # How to Contribute to AlaSQL
 
-Thank you very much for your interest! AlaSQL has a lot of thing to be improved, and your help is very appreciated! 
+Thank you very much for your interest! AlaSQL has a lot of things to be improved, and your help is very appreciated! 
 
 For you to submit a pull request: 
 
 - Make sure you have git, Node and yarn installed (`npm install -g yarn`)
 - Fork the repo here on Github (button top right)
 - Clone your forked repo and install dependencies `git clone https://github.com/MYUSERNAME/alasql/ --depth 1 && cd alasql && yarn` 
-- Make sure you work with the develop branch `git checkout develop`
+- Make sure you work with the main branch `git checkout main`
 - Make sure you got dependencies installed `yarn`
 - Run tests to verify all is good `yarn test`
 - Implement a test that reflects the issue.
@@ -15,7 +15,7 @@ For you to submit a pull request:
 - Run `yarn test` to verify only the new test fails
 - Implement your contributions in `src/`
 - Run `yarn test` and verify all tests are OK
-- Format the souce with `yarn format`
+- Format the source with `yarn format`
 - Commit changes to git and push to your forked repo
 - Click "Create Pull-request" when looking at your forked repo on Github
 

@@ -1,6 +1,6 @@
 if (typeof exports === 'object') {
 	var assert = require('assert');
-	var alasql = require('../dist/alasql');
+	var alasql = require('..');
 }
 
 describe('Test 627 - cast float for SUM, AVG when pivot', function () {
@@ -23,7 +23,7 @@ describe('Test 627 - cast float for SUM, AVG when pivot', function () {
 			[data()]
 		);
 		//console.log(res);
-		assert.deepEqual(res, [
+		assert.deepStrictEqual(res, [
 			{
 				productLine: 'Trains',
 				Series1February: 5151,
