@@ -32,7 +32,7 @@ function rules(table) {
 
 /*
 	Every value was recorded on main before table.schema, so the tests pin what 4.x gives, also
-	where a rule is left out: H to L, N and P.
+	where a rule is left out: H to L and P.
 */
 describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABLE, INDEX and TRIGGER`, function () {
 	const calls = [];
@@ -556,21 +556,23 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('N) A CREATE TABLE that throws keeps the rules before the error (4.x)', function () {
+	it('N) A CREATE TABLE that throws leaves no table, so the next one has only its own rules', function () {
 		check([
 			['CREATE TABLE n0 (x INT)', 1],
 			[
 				'CREATE TABLE n1 (a INT PRIMARY KEY DEFAULT 1, b INT CHECK (b > 0), c INT REFERENCES n0, d INT DEFAULT 2)',
 				'ERR FOREIGN KEY allowed only to tables with PRIMARY KEYs',
 			],
+			[t => t.n1, undefined],
+			['CREATE TABLE n1 (a INT PRIMARY KEY DEFAULT 1, b INT CHECK (b > 0))', 1],
 			[
 				t => rules(t.n1),
 				{
 					pk: 'r["a"]',
 					uk: [],
 					checks: [[undefined, undefined]],
-					defaultfns: undefined,
-					onupdatefns: undefined,
+					defaultfns: '"a":1',
+					onupdatefns: '',
 					identities: {},
 				},
 			],
@@ -595,11 +597,13 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 					},
 				],
 			],
-			[t => typeof t.n1.insert, 'undefined'],
+			[t => typeof t.n1.insert, 'function'],
 			[
 				'CREATE TABLE n2 (a INT PRIMARY KEY DEFAULT 1, b INT UNIQUE, CHECK (b > 0), PRIMARY KEY (b))',
 				'ERR Primary key already exists',
 			],
+			[t => t.n2, undefined],
+			['CREATE TABLE n2 (a INT PRIMARY KEY DEFAULT 1, b INT UNIQUE, CHECK (b > 0))', 1],
 			[
 				t => rules(t.n2),
 				{
@@ -611,7 +615,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 					identities: {},
 				},
 			],
-			[t => typeof t.n2.insert, 'undefined'],
+			[t => typeof t.n2.insert, 'function'],
 			['CREATE TABLE n3 (a INT, CHECK (a > 0), FOREIGN KEY (a) REFERENCES n2)', 1],
 			[
 				t => rules(t.n3),
