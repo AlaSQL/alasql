@@ -221,7 +221,14 @@ export default function install(alasql) {
 
 	alasql.into.CSV = function (filename, opts, data, columns, cb) {
 		if (columns.length === 0 && data.length > 0) {
-			columns = Object.keys(data[0]).map(function (columnid) {
+			// Not every row has every column
+			var columnids = new Set();
+			data.forEach(function (d) {
+				Object.keys(d).forEach(function (columnid) {
+					columnids.add(columnid);
+				});
+			});
+			columns = Array.from(columnids, function (columnid) {
 				return {columnid: columnid};
 			});
 		}
@@ -260,6 +267,7 @@ export default function install(alasql) {
 				columns
 					.map(function (col) {
 						var s = d[col.columnid];
+						if (s === undefined) return '';
 						// escape the character wherever it appears in the field
 						if (opt.quote !== '') {
 							s = (s + '').replace(new RegExp('\\' + opt.quote, 'g'), opt.quote + opt.quote);
