@@ -131,7 +131,8 @@ function once(entry) {
  * are taken as they are, as in INSERT ... SELECT. The row has every declared column of the table.
  * A column without a value gets its default, or else null, and NULL is null in every column.
  * @param {object} table
- * @returns {function} (object, db, params, alasql) gives a new object
+ * @returns {function} (object, db, params, alasql, clone) gives a new object. clone is a function that
+ *   copies a value which is an object, when the row may not share it
  */
 export function rowFiller(table) {
 	const columnids = (table.columns || []).map(col => col.columnid);
@@ -139,16 +140,45 @@ export function rowFiller(table) {
 		'r,db,params,alasql',
 		'var y;return {' + (table.defaultfns || '') + '}'
 	);
-	return function (object, db, params, alasql) {
+	const stored = (value, clone) => {
+		if (clone && typeof value === 'object') value = clone(value);
+		return hasNoValue(value) ? null : value;
+	};
+	// Most often an object has the columns of the table in their order. Its row is then written as
+	// one literal, which takes half the time of a row that is filled key by key. A name that every
+	// object has is left to setOwn
+	const literal =
+		columnids.length > 0 &&
+		new Set(columnids).size === columnids.length &&
+		!columnids.some(columnid => columnid in {}) &&
+		new Function(
+			'stored',
+			'return function(object,clone){var y;return {' +
+				columnids
+					.map(columnid => {
+						const name = JSON.stringify(columnid);
+						return `${name}:(y=object[${name}],typeof y=='number'&&y===y||typeof y=='string'?y:stored(y,clone))`;
+					})
+					.join(',') +
+				'}}'
+		)(stored);
+	return function (object, db, params, alasql, clone) {
 		// VALUES ? can hold something else than an object, and it is stored as it is
 		if (object === null || typeof object !== 'object') return object;
+		const keys = Object.keys(object);
+		if (
+			literal &&
+			keys.length === columnids.length &&
+			keys.every((key, i) => key === columnids[i])
+		) {
+			// 4.x: a default is worked out for every row, also where no column needs it
+			if (table.defaultfns) defaultsOf(object, db, params, alasql);
+			return literal(object, clone);
+		}
 		const row = {};
 		for (const columnid of columnids) setOwn(row, columnid, null);
 		extend(row, defaultsOf(object, db, params, alasql));
-		for (const key of Object.keys(object)) {
-			const value = object[key];
-			setOwn(row, key, hasNoValue(value) ? null : value);
-		}
+		for (const key of keys) setOwn(row, key, stored(object[key], clone));
 		return row;
 	};
 }
