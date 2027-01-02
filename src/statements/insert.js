@@ -363,7 +363,7 @@ export default function install(alasql, internal) {
 			this.select.modifier = 'RECORDSET';
 			selectfn = this.select.compile(databaseid);
 			var filledRows = function* (rows, db, params) {
-				for (var row of rows) yield fillrow(cloneDeep(row), db, params, alasql);
+				for (var row of rows) yield fillrow(row, db, params, alasql, cloneDeep);
 			};
 			if (!toArray && db.engineid && alasql.engines[db.engineid].intoTable) {
 				var statement = function (params, cb) {

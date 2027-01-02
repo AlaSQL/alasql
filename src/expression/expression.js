@@ -498,6 +498,7 @@ export default function install(alasql, internal) {
 					const test = tested
 						? tested.map(internal.hasNoValueJS).join('||')
 						: `y.some(e => ${internal.hasNoValueJS('e')})`;
+					if (!tested) declareRefs = 'y=[(' + refs.map(internal.ungivenJS).join('), (') + ')]';
 					return `(${declareRefs}, ${test} ? null : ${isTruth ? expr : internal.orNullJS(expr)})`;
 				}
 
