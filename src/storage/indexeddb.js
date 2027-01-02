@@ -56,15 +56,15 @@ export default function install(alasql) {
 
 	//
 	// SHOW DATABASES
-	// work only in chrome
 	//
 	IDB.showDatabases = function (like, cb) {
-		if (!indexedDB.databases) {
+		const indexedDB = globalThis.indexedDB;
+		if (!indexedDB || !indexedDB.databases) {
 			cb(null, new Error('SHOW DATABASE is not supported in this browser'));
 			return;
 		}
 
-		indexedDB.databases().then(dblist => {
+		const onSuccess = dblist => {
 			const res = [];
 			const relike = like && new RegExp(like.value.replace(/\%/g, '.*'), 'g');
 
@@ -75,7 +75,8 @@ export default function install(alasql) {
 			}
 
 			cb(res);
-		});
+		};
+		indexedDB.databases().then(onSuccess, err => cb(null, err));
 	};
 
 	IDB.createDatabase = async function (ixdbid, args, ifnotexists, dbid, cb) {
