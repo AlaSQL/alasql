@@ -146,6 +146,14 @@ function buildPrimaryKey(table, entry) {
 	table.uniqs[pk.hh] = {};
 }
 
+// Null checks for multi-column UNIQUE keys, where joining with '`' turns null into text
+const nullChecks = new WeakMap();
+
+export function isNullUniqueKey(uk, r, addr, params) {
+	const check = nullChecks.get(uk);
+	return check ? check(r, params) : addr == null;
+}
+
 // Three forms, as 4.x builds them: UNIQUE on a column, UNIQUE (...) of the table and
 // CREATE UNIQUE INDEX. The order of the steps is kept, as a key whose code fails stays in table.uk
 function buildUniqueKey(table, entry, alasql, internal) {
@@ -161,16 +169,24 @@ function buildUniqueKey(table, entry, alasql, internal) {
 		uk.onrightfn = new Function('r', 'var y;return ' + uk.onrightfns);
 	} else {
 		uk.columns = entry.expressions;
-		uk.onrightfns = entry.expressions
-			.map(function (expr) {
-				return internal.indexColumnToJS(expr.expression, table);
-			})
-			.join("+'`'+");
+		const parts = entry.expressions.map(function (expr) {
+			return internal.indexColumnToJS(expr.expression, table);
+		});
+		uk.onrightfns = parts.join("+'`'+");
 		const ukfn = new Function('r,params,alasql', 'var y;return ' + uk.onrightfns);
 		// The key can call functions that compile to alasql.*, as UNIQUE (ROUND(a)) does (#2876)
 		uk.onrightfn = function (r, params) {
 			return ukfn(r, params, alasql);
 		};
+		if (parts.length > 1) {
+			const nullfn = new Function(
+				'r,params,alasql',
+				'var y;return ' + parts.map(p => '(' + p + ')==null').join('||')
+			);
+			nullChecks.set(uk, function (r, params) {
+				return nullfn(r, params, alasql);
+			});
+		}
 	}
 
 	if (entry.index) {
@@ -291,8 +307,11 @@ export function rebuildKeyIndexes(table) {
 // If the rows hold duplicate keys, the last one wins
 function rebuildKeyIndex(table, key) {
 	const index = (table.uniqs[key.hh] = {});
+	const isUnique = key !== table.pk;
 	table.data.forEach(function (row) {
-		index[key.onrightfn(row)] = row;
+		const addr = key.onrightfn(row);
+		if (isUnique && isNullUniqueKey(key, row, addr)) return;
+		index[addr] = row;
 	});
 }
 
@@ -318,7 +337,9 @@ export function keyConflict(table, r) {
 		if (typeof row !== 'undefined') return {kind: 'pk', row};
 	}
 	for (const uk of table.uk || noKeys) {
-		const row = table.uniqs[uk.hh][uk.onrightfn(r)];
+		const addr = uk.onrightfn(r);
+		if (isNullUniqueKey(uk, r, addr)) continue;
+		const row = table.uniqs[uk.hh][addr];
 		if (typeof row !== 'undefined') return {kind: 'uk', row};
 	}
 }
@@ -333,7 +354,9 @@ export function rowToReplace(table, r) {
 		if (typeof row !== 'undefined') taken = row;
 	}
 	for (const uk of table.uk || noKeys) {
-		const row = table.uniqs[uk.hh][uk.onrightfn(r)];
+		const addr = uk.onrightfn(r);
+		if (isNullUniqueKey(uk, r, addr)) continue;
+		const row = table.uniqs[uk.hh][addr];
 		if (typeof row !== 'undefined') taken = row;
 	}
 	return taken;
@@ -341,7 +364,10 @@ export function rowToReplace(table, r) {
 
 export function indexRow(table, r) {
 	if (table.pk) table.uniqs[table.pk.hh][table.pk.onrightfn(r)] = r;
-	for (const uk of table.uk || noKeys) table.uniqs[uk.hh][uk.onrightfn(r)] = r;
+	for (const uk of table.uk || noKeys) {
+		const addr = uk.onrightfn(r);
+		if (!isNullUniqueKey(uk, r, addr)) table.uniqs[uk.hh][addr] = r;
+	}
 }
 
 // DELETE: a key that does not hold r stops it, and the keys before it have let go of r
@@ -358,6 +384,7 @@ export function unindexRow(table, r) {
 	for (const uk of table.uk || noKeys) {
 		const index = table.uniqs[uk.hh];
 		const addr = uk.onrightfn(r);
+		if (isNullUniqueKey(uk, r, addr)) continue;
 		if (typeof index[addr] === 'undefined') {
 			throw new Error('Something wrong with unique index on table');
 		}
@@ -378,7 +405,10 @@ export function keysBeforeUpdate(table, r, params) {
 	let k = 0;
 	if (pk) keys[k++] = heldAddress(table, pk, keepAddress(pk, 'before', pk.onrightfn(r, params)));
 	for (const uk of table.uk || noKeys) {
-		keys[k++] = heldAddress(table, uk, keepAddress(uk, 'before', uk.onrightfn(r)));
+		const addr = uk.onrightfn(r);
+		const isNull = isNullUniqueKey(uk, r, addr);
+		keepAddress(uk, 'before', addr, isNull);
+		keys[k++] = isNull ? addr : heldAddress(table, uk, addr);
 	}
 	return keys;
 }
@@ -404,8 +434,17 @@ export function keysAfterUpdate(table, r, keys) {
 		}
 	}
 	for (const uk of table.uk || noKeys) {
-		const addr = (keys[k++] = keepAddress(uk, 'after', uk.onrightfn(r)));
-		if (typeof table.uniqs[uk.hh][addr] !== 'undefined' && addr !== lastAddress(uk, 'before')) {
+		const addr = uk.onrightfn(r);
+		const isNull = isNullUniqueKey(uk, r, addr);
+		const last = lastAddresses.get(uk);
+		const wasNull = last && last.beforeNull;
+		const before = last && last.before;
+		keys[k++] = keepAddress(uk, 'after', addr, isNull);
+		if (
+			!isNull &&
+			typeof table.uniqs[uk.hh][addr] !== 'undefined' &&
+			(wasNull || addr !== before)
+		) {
 			return false;
 		}
 	}
@@ -419,8 +458,9 @@ export function reindexRow(table, r) {
 		table.uniqs[pk.hh][lastAddress(pk, 'after')] = r;
 	}
 	for (const uk of table.uk || noKeys) {
-		table.uniqs[uk.hh][lastAddress(uk, 'before')] = undefined;
-		table.uniqs[uk.hh][lastAddress(uk, 'after')] = r;
+		const last = lastAddresses.get(uk);
+		if (last && !last.beforeNull) table.uniqs[uk.hh][last.before] = undefined;
+		if (last && !last.afterNull) table.uniqs[uk.hh][last.after] = r;
 	}
 }
 
@@ -430,10 +470,15 @@ export function reindexRow(table, r) {
 // outer one then uses. Without this rule, keysAfterUpdate and reindexRow read keys (#3287)
 const lastAddresses = new WeakMap();
 
-function keepAddress(key, when, addr) {
+function keepAddress(key, when, addr, isNull) {
 	let last = lastAddresses.get(key);
-	if (!last) lastAddresses.set(key, (last = {before: undefined, after: undefined}));
+	if (!last)
+		lastAddresses.set(
+			key,
+			(last = {before: undefined, after: undefined, beforeNull: false, afterNull: false})
+		);
 	last[when] = addr;
+	last[when + 'Null'] = !!isNull;
 	return addr;
 }
 
