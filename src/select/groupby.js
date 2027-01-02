@@ -653,9 +653,9 @@ export default function install(alasql, internal) {
 
 	/**
 	 * What an aggregate reads from a row, as code.
-	 * @returns {object} {v, w, star, args, key}: the value, the first argument of the function
+	 * @returns {object} {v, w, star, args, key, raw}: the value, the first argument of the function
 	 *   call that the value is (or undefined), is it COUNT(*), the arguments of a called step,
-	 *   and the key of the value for DISTINCT
+	 *   the key of the value for DISTINCT, and the value for a step that tests for NULL itself
 	 */
 	function readsOf(col, at) {
 		var colexp = col.expression.toJS('p', at.tableid, at.defcols);
@@ -669,6 +669,7 @@ export default function install(alasql, internal) {
 			// TOTAL adds the argument of the call
 			if (col.aggregatorid === 'TOTAL') x = {v: x.w, star: x.star};
 		}
+		x.raw = internal.ungivenJS(col.aggregatorid === 'TOTAL' ? x.v : colexp);
 		if (col.aggregatorid === 'REDUCE') {
 			x.args =
 				col.args && col.args.length > 1
@@ -725,7 +726,7 @@ export default function install(alasql, internal) {
 		} else if (cell.called) {
 			step = `${c.agg}=$F[${cell.j}].step(${c.agg},${x.args});`;
 		} else if (cell.fn) {
-			step = cell.fn.stepJS(c.agg, x, c);
+			step = cell.fn.stepJS(c.agg, x, c, `this.group.fns[${cell.j}]`);
 		}
 		// FIRST has no step, and then DISTINCT reads no value either
 		if (step === '' || !col.distinct) return step;
