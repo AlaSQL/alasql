@@ -479,7 +479,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('L) DROP INDEX keeps a UNIQUE index, and a duplicate leaves the key half filled (4.x)', function () {
+	it('L) DROP INDEX keeps a UNIQUE index (4.x), and a failed UNIQUE INDEX leaves the table as it was', function () {
 		check([
 			['CREATE TABLE l1 (a INT, b INT)', 1],
 			['INSERT INTO l1 VALUES (1, 1), (2, 1), (3, 1)', 3],
@@ -489,47 +489,43 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 				t => rules(t.l1),
 				{
 					pk: undefined,
-					uk: ["r['a']", "r['b']"],
+					uk: ["r['a']"],
 					checks: [],
 					defaultfns: '',
 					onupdatefns: '',
 					identities: {},
 				},
 			],
+			// li2 failed, so b is not constrained
+			['INSERT INTO l1 VALUES (4, 1)', 1],
 			[
 				'INSERT INTO l1 VALUES (1, 5)',
 				'ERR Cannot insert record, because it already exists in unique index',
 			],
-			[
-				'INSERT INTO l1 VALUES (5, 1)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
-			[
-				'INSERT INTO l1 VALUES (4, 1)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
 			['DROP INDEX li1', 1],
+			[
+				t => rules(t.l1),
+				{
+					pk: undefined,
+					uk: ["r['a']"],
+					checks: [],
+					defaultfns: '',
+					onupdatefns: '',
+					identities: {},
+				},
+			],
+			// DROP INDEX keeps the key (4.x, #3294)
 			[
 				'INSERT INTO l1 VALUES (1, 6)',
 				'ERR Cannot insert record, because it already exists in unique index',
 			],
 			[
-				t => rules(t.l1),
-				{
-					pk: undefined,
-					uk: ["r['a']", "r['b']"],
-					checks: [],
-					defaultfns: '',
-					onupdatefns: '',
-					identities: {},
-				},
-			],
-			[
-				'SELECT * FROM l1 ORDER BY a',
+				'SELECT * FROM l1 ORDER BY a, b',
 				[
 					{a: 1, b: 1},
 					{a: 2, b: 1},
 					{a: 3, b: 1},
+					{a: 4, b: 1},
 				],
 			],
 		]);
