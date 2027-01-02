@@ -245,7 +245,7 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 		]);
 	});
 
-	it('F) DELETE runs AFTER DELETE once every row is gone, and takes a row a trigger kept', function () {
+	it('F) DELETE runs AFTER DELETE once every row is gone, and keeps a row a trigger kept', function () {
 		check([
 			['CREATE TABLE f1 (id INT PRIMARY KEY, v INT)', 1],
 			['INSERT INTO f1 VALUES (1, 1), (2, 2), (3, 3), (4, 4)', 4],
@@ -260,10 +260,23 @@ describe(`Test ${testId} - the rows of INSERT, UPDATE and DELETE`, function () {
 			],
 			[() => took(), [['before'], ['before'], ['after'], ['after']]],
 			['CREATE TRIGGER f1n BEFORE DELETE ON f1 NO2650', 1],
-			['DELETE FROM f1 WHERE id = 3 OUTPUT id, inserted.v', [{id: 3, v: 3}]],
-			[() => took(), [['before'], ['no', {id: 3, v: 3}], ['after']]],
-			['SELECT * FROM f1', [{id: 4, v: 4}]],
-			['DELETE FROM f1 OUTPUT *', [{id: 4, v: 4}]],
+			// The trigger keeps the row, so it is not output and has no AFTER DELETE (#3310)
+			['DELETE FROM f1 WHERE id = 3 OUTPUT id, inserted.v', []],
+			[() => took(), [['before'], ['no', {id: 3, v: 3}]]],
+			[
+				'SELECT * FROM f1',
+				[
+					{id: 3, v: 3},
+					{id: 4, v: 4},
+				],
+			],
+			[
+				'DELETE FROM f1 OUTPUT *',
+				[
+					{id: 3, v: 3},
+					{id: 4, v: 4},
+				],
+			],
 			[() => took(), []],
 			['SELECT * FROM f1', []],
 		]);
