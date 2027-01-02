@@ -54,6 +54,8 @@ export default function install(alasql, internal) {
 		var names = false;
 		var keys = resolved.map(function (to) {
 			if (to.output !== undefined) return "r['" + escapeq(to.output) + "']";
+			// The statement is cached, so the name is read from the parameters of each run
+			if (to.param !== undefined) return "r[params['" + escapeq(to.param) + "']]";
 			if (to.star !== undefined) {
 				if (outs.keys) {
 					return to.star < outs.keys.length
@@ -125,15 +127,14 @@ export default function install(alasql, internal) {
 			var resolved = [];
 			var items = [];
 			this.order.forEach(function (ord) {
-				resolved.push(internal.bind.order(ord, outs, place, params));
+				resolved.push(internal.bind.order(ord, outs, place));
 
 				// Date conversion - get columnid based on expression type
-				var valueOf = false;
+				// The column of a parameter is not known yet, and it can hold dates
+				var valueOf = ord.expression instanceof yy.ParamValue;
 				var columnid;
 				if (ord.expression instanceof yy.Column) {
 					columnid = ord.expression.columnid;
-				} else if (ord.expression instanceof yy.ParamValue) {
-					columnid = params[ord.expression.param];
 				} else if (ord.expression instanceof yy.StringValue) {
 					columnid = ord.expression.value;
 				}
