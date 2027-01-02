@@ -288,6 +288,10 @@ export default function install(alasql, internal) {
 				this.compileJoins(query);
 			}
 
+			query.sources.forEach(source => {
+				source.unmatched = internal.unmatchedRow(source);
+			});
+
 			// todo?: 3. Compile SELECT clause
 			// For ROWNUM()
 			query.rownums = [];
@@ -712,6 +716,7 @@ export default function install(alasql, internal) {
 			onrightfns: s.onrightfns,
 			onrightfn: s.onrightfn,
 			fromidx: s.fromidx,
+			unmatched: s.unmatched,
 		};
 	}
 	function missing(from, copy) {
