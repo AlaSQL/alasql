@@ -18,6 +18,9 @@ export function isNull(value) {
 // The test as code. name is a variable, as it is read twice
 const isNullJS = name => `${name}==null||${name}!==${name}`;
 
+// Code that is a number or a text, as a literal gives it, is never NULL and needs no test
+const literal = /^(?:[+-]?\d+(?:\.\d+)?|\([+-]\(\d+(?:\.\d+)?\)\)|'(?:[^'\\]|\\.)*')$/;
+
 export default function install(alasql, internal) {
 	internal.makeNull = () => (internal.featureFlags.nullValue === 'v4' ? undefined : null);
 
@@ -29,7 +32,7 @@ export default function install(alasql, internal) {
 	 * @param {string} js The code of the expression
 	 * @returns {string} Code. It uses y, which every generated function declares
 	 */
-	internal.orNullJS = js => `(y=${js},${isNullJS('y')}?null:y)`;
+	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${isNullJS('y')}?null:y)`);
 
 	/**
 	 * With the flag: a call that is NULL when one of its arguments is NULL, and else its result.
@@ -38,8 +41,13 @@ export default function install(alasql, internal) {
 	 * @returns {string} Code. Each argument is worked out once, before the call
 	 */
 	internal.strictJS = function (args, callJS) {
-		if (args.length === 1) {
-			return `(y=${args[0]},${isNullJS('y')}?null:${internal.orNullJS(callJS(['y']))})`;
+		const [first, ...others] = args;
+		if (others.every(js => literal.test(js))) {
+			if (literal.test(first)) return internal.orNullJS(callJS(args));
+			// Without a function call. Only for the first argument, as the code of a call can
+			// write to y once it has read that
+			const call = callJS(['y', ...others]);
+			return `(y=${first},${isNullJS('y')}?null:${internal.orNullJS(call)})`;
 		}
 		const names = args.map((arg, i) => 'a' + i);
 		const test = names.map(isNullJS).join('||');

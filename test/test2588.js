@@ -187,6 +187,7 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 				assert.strictEqual(withFlag(op + '?', [undefined]), null, op);
 			});
 			assert.deepStrictEqual(value('-?', [3]), [-3, -3]);
+			assert.deepStrictEqual(value("- -3 + +'4' - ABS(-(-5))"), [2, 2]);
 			assert.strictEqual(withFlag("-'a'"), null);
 		});
 	});

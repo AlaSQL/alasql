@@ -643,7 +643,7 @@ export default function install(alasql, internal) {
 
 				// NOT of NULL is #2597
 				if (toJsOpMapping.hasOwnProperty(this.op) && this.op !== 'NOT' && internal.nullIsNull()) {
-					return internal.strictJS([rightJS], ([y]) => toJsOpMapping[this.op] + y);
+					return internal.strictJS([rightJS], ([y]) => `(${toJsOpMapping[this.op]}(${y}))`);
 				}
 
 				if (toJsOpMapping.hasOwnProperty(this.op)) {
