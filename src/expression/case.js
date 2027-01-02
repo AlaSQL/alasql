@@ -1,6 +1,6 @@
 import {Node} from './node.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -29,13 +29,17 @@ export default function install(alasql) {
 	yy.CaseValue.prototype.toJS = function (context, tableid, defcols) {
 		// Not named r, the row variable of UPDATE, DELETE and CHECK
 		let s = `((() => {
-        let y, caseResult;`;
+        let y, caseResult${internal.nullIsNull() ? ' = null' : ''};`;
 
 		if (this.expression) {
 			// If there's an expression, evaluate it and store in `v`, then compare in `when` clauses
 			s += `let v = ${this.expression.toJS(context, tableid, defcols)};`;
 			this.whens.forEach((w, index) => {
-				const condition = `v === ${w.when.toJS(context, tableid, defcols)}`;
+				const when = w.when.toJS(context, tableid, defcols);
+				// CASE NULL WHEN NULL is no match, as NULL = NULL is not true
+				const condition = internal.nullIsNull()
+					? `(y = ${when}, !(${internal.hasNoValueJS('y')}) && v === y)`
+					: `v === ${when}`;
 				const assignment = `caseResult = ${w.then.toJS(context, tableid, defcols)}`;
 				s += `${index === 0 ? 'if' : ' else if'} (${condition}) { ${assignment}; }`;
 			});

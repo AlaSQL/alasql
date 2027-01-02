@@ -685,4 +685,60 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.deepStrictEqual(ids('a + 1 IS NULL'), [2, 3, 4, 5]);
 		});
 	});
+
+	describe('7. CASE, the modifiers and a subquery with no result', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+
+		it('A) CASE without a match is null, and NULL is no match', function () {
+			assert.deepStrictEqual(value('CASE WHEN 1 = 2 THEN 5 END'), [null, undefined]);
+			assert.deepStrictEqual(value('CASE 1 WHEN 2 THEN 5 END'), [null, undefined]);
+			assert.strictEqual(withFlag('CASE WHEN NULL THEN 1 ELSE 2 END'), 2);
+			assert.strictEqual(withFlag('CASE WHEN 1 = 1 THEN NULL ELSE 2 END'), null);
+			assert.strictEqual(withFlag('CASE 1 WHEN 1 THEN 5 ELSE 2 END'), 5);
+			assert.strictEqual(withFlag('CASE 1 WHEN NULL THEN 5 WHEN 1 THEN 6 END'), 6);
+			assert.deepStrictEqual(value('CASE NULL WHEN NULL THEN 1 ELSE 2 END'), [2, 1]);
+			assert.strictEqual(withFlag('CASE ? WHEN ? THEN 1 ELSE 2 END', [null, undefined]), 2);
+			assert.strictEqual(withFlag('COALESCE(CASE WHEN 1 = 2 THEN 5 END, 7)'), 7);
+		});
+
+		it('B) The modifiers give null without a row', function () {
+			['VALUE', 'ROW', 'MATRIX', 'INDEX', 'TEXTSTRING'].forEach(function (modifier) {
+				const sql = 'SELECT ' + modifier + ' a, b FROM ?';
+				assert.strictEqual(run(sql, [[]]), null, modifier);
+				assert.strictEqual(source(sql, [[]]), undefined, modifier);
+			});
+			assert.deepStrictEqual(run('SELECT COLUMN a FROM ?', [[]]), []);
+			assert.deepStrictEqual(run('SELECT a FROM ?', [[]]), []);
+		});
+
+		it('C) The modifiers give null for a column that a row does not have', function () {
+			const rows = [{a: 1}, {b: 2}];
+			assert.strictEqual(run('SELECT VALUE b FROM ?', [rows]), null);
+			assert.deepStrictEqual(run('SELECT ROW a, b FROM ?', [rows]), [1, null]);
+			assert.deepStrictEqual(run('SELECT COLUMN a FROM ?', [rows]), [1, null]);
+			assert.deepStrictEqual(run('SELECT MATRIX a, b FROM ?', [rows]), [
+				[1, null],
+				[null, 2],
+			]);
+			assert.deepStrictEqual(run('SELECT INDEX a, b FROM ?', [rows.slice(0, 1)]), {1: null});
+			assert.deepStrictEqual(rows, [{a: 1}, {b: 2}]);
+		});
+
+		it('D) A scalar subquery without a row is null', function () {
+			const rows = [{a: 1}, {a: 2}];
+			assert.deepStrictEqual(run('SELECT (SELECT a FROM ? WHERE a > 5) AS r', [rows]), [{r: null}]);
+			assert.deepStrictEqual(
+				run('SELECT a, (SELECT b.a FROM ? b WHERE b.a = a.a + 1) AS r FROM ? a', [rows, rows]),
+				[
+					{a: 1, r: 2},
+					{a: 2, r: null},
+				]
+			);
+			assert.deepStrictEqual(
+				run('SELECT a FROM ? WHERE (SELECT b FROM ?) IS NULL', [rows, []]),
+				rows
+			);
+			assert.strictEqual(run('SELECT VALUE COALESCE((SELECT a FROM ?), 3)', [[]]), 3);
+		});
+	});
 });
