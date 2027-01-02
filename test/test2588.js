@@ -684,4 +684,88 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.strictEqual(run('SELECT VALUE COALESCE((SELECT a FROM ?), 3)', [[]]), 3);
 		});
 	});
+
+	describe('8. One NULL in GROUP BY, DISTINCT and the set operations', function () {
+		const run = (sql, params) => featureFlag(flag, alasql => alasql(sql, params));
+		const rows = [
+			{i: 1, a: null},
+			{i: 2, a: undefined},
+			{i: 3},
+			{i: 4, a: NaN},
+			{i: 5, a: 'null'},
+			{i: 6, a: 'undefined'},
+			{i: 7, a: ''},
+		];
+
+		it('A) GROUP BY has one group for NULL, and its key is null', function () {
+			assert.deepStrictEqual(run('SELECT a, COUNT(*) AS n FROM ? GROUP BY a', [rows]), [
+				{a: null, n: 4},
+				{a: 'null', n: 1},
+				{a: 'undefined', n: 1},
+				{a: '', n: 1},
+			]);
+			assert.deepStrictEqual(
+				run('SELECT 1 AS b, a, COUNT(*) AS n FROM ? GROUP BY 1, a', [rows]).map(row => row.n),
+				[4, 1, 1, 1]
+			);
+			assert.deepStrictEqual(
+				run('SELECT a + 1 AS b, COUNT(*) AS n FROM ? GROUP BY a + 1', [[{}]]),
+				[{b: null, n: 1}]
+			);
+			assert.deepStrictEqual(
+				run('SELECT a, COUNT(*) AS n FROM ? GROUP BY ROLLUP(a)', [rows.slice(0, 3)]),
+				[
+					{a: null, n: 3},
+					{a: null, n: 3},
+				]
+			);
+		});
+
+		it('B) DISTINCT has one NULL', function () {
+			const distinct = run('SELECT DISTINCT a FROM ?', [rows]);
+			assert.strictEqual(distinct.length, 4);
+			assert.strictEqual(distinct.filter(row => row.a == null || row.a !== row.a).length, 1);
+			assert.strictEqual(run('SELECT DISTINCT a FROM ? ORDER BY a', [rows]).length, 4);
+			assert.deepStrictEqual(
+				run('SELECT COLUMN DISTINCT a FROM ?', [[{a: null}, {a: 'x'}, {}, {a: 'null'}]]),
+				[null, 'x', 'null']
+			);
+			assert.strictEqual(run('SELECT DISTINCT ON (a) i FROM ?', [rows]).length, 4);
+		});
+
+		it('C) DISTINCT * reads a column that the first row does not have', function () {
+			const list = [{a: 1}, {a: 1, b: 2}, {a: 1, b: null}];
+			assert.strictEqual(run('SELECT DISTINCT * FROM ?', [list]).length, 2);
+			assert.strictEqual(source('SELECT DISTINCT * FROM ?', [list]).length, 1);
+		});
+
+		it('D) UNION, EXCEPT and INTERSECT read every NULL alike', function () {
+			const date = new Date(Date.UTC(2024, 0, 1));
+			[1, date, {b: 1}].forEach(function (b) {
+				const nulls = [{b, a: null}, {b, a: undefined}, {b}, {b, a: NaN}];
+				nulls.forEach(function (left) {
+					nulls.forEach(function (right) {
+						const count = op =>
+							run('SELECT * FROM ? ' + op + ' SELECT * FROM ?', [[left], [right]]).length;
+						assert.strictEqual(count('UNION'), 1);
+						assert.strictEqual(count('EXCEPT'), 0);
+						assert.strictEqual(count('INTERSECT'), 1);
+						assert.strictEqual(count('UNION ALL'), 2);
+					});
+				});
+				const count = op =>
+					run('SELECT b, a FROM ? ' + op + ' SELECT b, a FROM ?', [[{b}], [{b, a: 'null'}]]).length;
+				assert.strictEqual(count('UNION'), 2);
+				assert.strictEqual(count('EXCEPT'), 1);
+			});
+		});
+
+		it('E) The rows of the caller stay as they are', function () {
+			const left = [{a: 1, b: undefined}];
+			const right = [{a: 1}];
+			run('SELECT * FROM ? UNION SELECT * FROM ?', [left, right]);
+			assert.deepStrictEqual(left, [{a: 1, b: undefined}]);
+			assert.deepStrictEqual(right, [{a: 1}]);
+		});
+	});
 });

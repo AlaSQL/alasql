@@ -679,7 +679,7 @@ export default function install(alasql, internal) {
 			x.key = distinctKeyJS(col, colexp);
 			// NULL is one value, and not the same as the text 'null'
 			if (internal.nullIsNull() && !x.star) {
-				x.key = `(y=${x.key},y==null||y!==y?'\\x00null':y)`;
+				x.key = internal.nullKeyJS(x.key);
 			}
 		}
 		return x;
@@ -758,6 +758,12 @@ export default function install(alasql, internal) {
 		plan.made.forEach(function (item) {
 			query.groupColumns[item.name] = item.name;
 			item.js = item.node.toJS('p', query.sources[0].alias, query.columnScope);
+			item.keyJS = item.js;
+			if (internal.nullIsNull()) {
+				// NULL is one group, and its key is null
+				item.keyJS = internal.nullKeyJS(item.js);
+				item.js = internal.orNullJS(item.js);
+			}
 		});
 
 		/*
@@ -832,7 +838,7 @@ export default function install(alasql, internal) {
 		var s = '';
 		plan.sets.forEach(function (set, setIdx) {
 			var rg = set.map(function (item) {
-				return item.js;
+				return item.keyJS;
 			});
 			var groupKey = compare.groupKeyJS(plan.sets.length > 1 ? setIdx : undefined, rg);
 

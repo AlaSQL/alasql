@@ -340,7 +340,8 @@ export default function install(alasql, internal) {
 			}
 
 			// 7. Compile DISTINCT, LIMIT and OFFSET
-			const compare = internal.compare[internal.featureFlags.compare];
+			let compare = internal.compare[internal.featureFlags.compare];
+			if (internal.nullIsNull()) compare = compare.oneNull;
 			query.distinct = this.distinct;
 			if (this.distinct) query.distinctkeyfn = compare.distinctKey;
 			query.distinctOn = !!this.distinctOn;
@@ -931,7 +932,7 @@ export default function install(alasql, internal) {
 				for (var i = 0, ilen = res.length; i < ilen; i++) {
 					ar.push(valueOr(none, res[i][key]));
 				}
-				return distinct ? alasql.utils.distinctArray(ar) : ar;
+				return distinct ? alasql.utils.distinctArray(ar, none === null) : ar;
 			},
 		],
 		[

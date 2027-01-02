@@ -494,6 +494,10 @@ export default function install(alasql, internal) {
 		// TODO: Problem with DISTINCT on objects
 		var keys = Object.keys(query.data[0] || []);
 		var data = query.data;
+		if (query.none === null && query.dirtyColumns) {
+			// A column that the first row does not have is NULL there
+			keys = Array.from(new Set(data.flatMap(row => Object.keys(row))));
+		}
 		if (query.orderkeys) {
 			// a group is the number of its first row
 			var orderkeys = query.orderkeys;

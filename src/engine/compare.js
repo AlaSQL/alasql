@@ -1,4 +1,5 @@
-import {deepEqual} from '../utils/helpers.js';
+import {deepEqual, setOwn} from '../utils/helpers.js';
+import {hasNoValue, NULL_KEY} from './nullvalue.js';
 
 /*
 	When two values are equal and which comes first, for ORDER BY, DISTINCT, GROUP BY and the set
@@ -46,28 +47,90 @@ function rowKey(row) {
 
 // The rows that a set operation compares a row with. Rows with a key are found in a Set.
 // The rows without one are walked, and a row without a key walks them all.
-function rowSet() {
+// read(row) gives what a row is compared as.
+function rowSet(read) {
 	const rows = [];
+	const compared = [];
 	const keys = new Set();
 	const keyless = [];
+
+	function add(row, same, key) {
+		rows.push(row);
+		compared.push(same);
+		if (key === undefined) keyless.push(same);
+		else keys.add(key);
+	}
+	function has(same, key) {
+		if (key === undefined) return compared.some(other => deepEqual(same, other));
+		return keys.has(key) || keyless.some(other => deepEqual(same, other));
+	}
 	return {
 		rows,
-		add(row, key) {
-			rows.push(row);
-			if (key === undefined) keyless.push(row);
-			else keys.add(key);
+		add(row) {
+			const same = read(row);
+			add(row, same, rowKey(same));
 		},
-		has(row, key) {
-			if (key === undefined) return rows.some(other => deepEqual(row, other));
-			return keys.has(key) || keyless.some(other => deepEqual(row, other));
+		has(row) {
+			const same = read(row);
+			return has(same, rowKey(same));
+		},
+		addNew(row) {
+			const same = read(row);
+			const key = rowKey(same);
+			if (!has(same, key)) add(row, same, key);
 		},
 	};
 }
 
-function rowSetOf(rows) {
-	const set = rowSet();
-	for (let i = 0; i < rows.length; i++) set.add(rows[i], rowKey(rows[i]));
-	return set;
+/*
+	UNION, EXCEPT and INTERSECT. read(row) gives what a row is compared as.
+*/
+function setOperations(read) {
+	function rowSetOf(rows) {
+		const set = rowSet(read);
+		rows.forEach(row => set.add(row));
+		return set;
+	}
+	return {
+		// All rows of the right side, then the left rows that match no row kept so far
+		union(left, right) {
+			const kept = rowSetOf(right);
+			left.forEach(row => kept.addNew(row));
+			return kept.rows;
+		},
+
+		// The left rows, duplicates included, that match no row of the right side
+		except(left, right) {
+			const other = rowSetOf(right);
+			return left.filter(row => !other.has(row));
+		},
+
+		// The left rows, duplicates included, that match some row of the right side
+		intersect(left, right) {
+			const other = rowSetOf(right);
+			return left.filter(row => other.has(row));
+		},
+	};
+}
+
+// The DISTINCT key of a row: its values under keys, an object as JSON, joined with a backtick
+const distinctKeyOf = read => (row, keys) =>
+	keys
+		.map(function (k) {
+			var val = read(row[k]);
+			return typeof val === 'object' ? JSON.stringify(val) : val;
+		})
+		.join('`');
+
+// A row without its columns that are NULL, as a column that is NULL and one that is not there
+// are the same. A row that has none is given back as it is
+function withoutNull(row) {
+	if (row === null || typeof row !== 'object') return row;
+	const names = Object.keys(row);
+	if (!names.some(name => hasNoValue(row[name]))) return row;
+	const copy = Object.create(Object.getPrototypeOf(row));
+	names.forEach(name => hasNoValue(row[name]) || setOwn(copy, name, row[name]));
+	return copy;
 }
 
 // The JavaScript operator of a comparison, where it is not written the same
@@ -125,15 +188,7 @@ export default function install(alasql, internal) {
 				return s + 'return 0;' + sk + 'return -1';
 			},
 
-			// The DISTINCT key of a row: its values under keys, an object as JSON, joined with a backtick
-			distinctKey(row, keys) {
-				return keys
-					.map(function (k) {
-						var val = row[k];
-						return typeof val === 'object' ? JSON.stringify(val) : val;
-					})
-					.join('`');
-			},
+			distinctKey: distinctKeyOf(value => value),
 
 			/*
 				The key of a group: the rows of a grouping set with the same key are one group.
@@ -157,26 +212,13 @@ export default function install(alasql, internal) {
 			sameRow: deepEqual,
 			rowKey,
 
-			// All rows of the right side, then the left rows that match no row kept so far
-			union(left, right) {
-				const kept = rowSetOf(right);
-				for (let i = 0; i < left.length; i++) {
-					const key = rowKey(left[i]);
-					if (!kept.has(left[i], key)) kept.add(left[i], key);
-				}
-				return kept.rows;
-			},
+			...setOperations(row => row),
 
-			// The left rows, duplicates included, that match no row of the right side
-			except(left, right) {
-				const other = rowSetOf(right);
-				return left.filter(row => !other.has(row, rowKey(row)));
-			},
-
-			// The left rows, duplicates included, that match some row of the right side
-			intersect(left, right) {
-				const other = rowSetOf(right);
-				return left.filter(row => other.has(row, rowKey(row)));
+			// With the feature flag nullValue, DISTINCT and the set operations read null, undefined,
+			// NaN and a key that is not there as one NULL. It is not the text 'null'
+			oneNull: {
+				distinctKey: distinctKeyOf(value => (hasNoValue(value) ? NULL_KEY : value)),
+				...setOperations(withoutNull),
 			},
 		},
 	};

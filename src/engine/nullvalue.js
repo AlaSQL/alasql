@@ -20,6 +20,10 @@ export function hasNoValue(value) {
 	return isNull(value) || value !== value;
 }
 
+// NULL in a key that is text, and the same as code
+export const NULL_KEY = '\x00null';
+const NULL_KEY_JS = "'\\x00null'";
+
 // hasNoValue as code. name is a variable, as it is read twice
 const hasNoValueJS = name => `${name}==null||${name}!==${name}`;
 
@@ -41,6 +45,14 @@ export default function install(alasql, internal) {
 	 * @returns {string} Code. It uses y, which every generated function declares
 	 */
 	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${hasNoValueJS('y')}?null:y)`);
+
+	/**
+	 * With the flag: a value as a part of a key, where NULL is one value, and not the same as the
+	 * text 'null'.
+	 * @param {string} js The code of the value
+	 * @returns {string} Code
+	 */
+	internal.nullKeyJS = js => `(y=${js},${hasNoValueJS('y')}?${NULL_KEY_JS}:y)`;
 
 	/**
 	 * A value that the user gives, as code: a parameter or a variable. With the flag a missing one
