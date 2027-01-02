@@ -24,6 +24,18 @@ export default function install(alasql, internal) {
 	};
 
 	alasql.prepareFromData = function (data, array) {
+		// A Set, a Map, a generator or another iterable that is not array-like gives its items
+		// as rows (#2584). A Map gives [key, value] rows, like a plain object. Typed arrays,
+		// arguments and other array-likes keep their [index, value] rows.
+		if (
+			data &&
+			typeof data === 'object' &&
+			!Array.isArray(data) &&
+			typeof data[Symbol.iterator] === 'function' &&
+			typeof data.length !== 'number'
+		) {
+			data = Array.from(data);
+		}
 		let res = data;
 		if (typeof data === 'string') {
 			res = data.split(/\r?\n/);
