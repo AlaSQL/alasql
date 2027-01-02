@@ -127,7 +127,7 @@ describe('Test 327 FOREIGN KEYS', function () {
 		assert.throws(function () {
 			alasql(
 				"INSERT INTO dbo.BOM(partid, assemblyid, unit, qty) VALUES \
-          ( 1, NULL, 'EA',   1.00)"
+          ( 6,    1, 'EA',   1.00)"
 			);
 		}, Error);
 		done();

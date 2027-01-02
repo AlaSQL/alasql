@@ -1,5 +1,5 @@
 import {hash} from '../utils/helpers.js';
-import {addUniqueIndex} from './tablerules.js';
+import {addUniqueIndex, isNullUniqueKey} from './tablerules.js';
 
 export default function install(alasql, internal) {
 	var schemaChanged = internal.schemaChanged;
@@ -79,6 +79,7 @@ export default function install(alasql, internal) {
 			if (table.data.length > 0) {
 				for (var i = 0, ilen = table.data.length; i < ilen; i++) {
 					var addr = uniqueConstraint.onrightfn(table.data[i], params);
+					if (isNullUniqueKey(uniqueConstraint, table.data[i], addr, params)) continue;
 					if (typeof table.uniqs[uniqueConstraint.hh][addr] !== 'undefined') {
 						throw new Error('Cannot create unique index with duplicate values');
 					}
