@@ -87,10 +87,13 @@ export function concatBody(files) {
 export const PARSER_UTILS = {doubleq: 's'};
 
 // Where the parse loop of jison looks up what to do with the next token. The grammar cannot add to
-// the loop, so a keyword that is an error becomes a name here. keywordAsName is at the end of
-// src/alasqlparser.jison.
+// the loop. The helpers at the end of src/alasqlparser.jison use the current state to distinguish
+// adjacent strings from an alias and to read a keyword as a name.
 const LOOKUP = 'action = table[state] && table[state][symbol];';
-const KEYWORD_AS_NAME = `
+const PARSER_LOOKUP = `
+            if (symbol === STRING && action && action[0] === SHIFT && table[state][parser.symbols_.Expression]) {
+                joinStringParts(stack, action[1], lexer);
+            }
             if (!action) {
                 var name = keywordAsName(stack, popStack, symbol, lexer, recovering);
                 if (name) {
@@ -113,7 +116,7 @@ export function parserModule() {
 		Object.entries(PARSER_UTILS)
 			.map(([u, p]) => `function ${u}(${p}) {\n\treturn alasql.utils.${u}(${p});\n}\n`)
 			.join('') +
-		parser.replace(LOOKUP, () => LOOKUP + KEYWORD_AS_NAME) +
+		parser.replace(LOOKUP, () => LOOKUP + PARSER_LOOKUP) +
 		'\nreturn alasqlparser;\n}\n'
 	);
 }
