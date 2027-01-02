@@ -12,7 +12,7 @@ if (typeof exports === 'object') {
 
 var test = 418;
 
-describe.skip('Test ' + test + ' Load data from a URL', function () {
+describe('Test ' + test + ' Load data from a URL', function () {
 	var server, baseUrl;
 
 	before(function (done) {

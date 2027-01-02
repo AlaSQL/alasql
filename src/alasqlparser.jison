@@ -1,10 +1,10 @@
 /*
-/
-/ alasqlparser.jison
-/ SQL Parser for AlaSQL
-/ (c) 2014-2015, Andrey Gershun
-/
-/
+//
+// alasqlparser.jison
+// SQL Parser for AlaSQL
+// (c) 2014-2015, Andrey Gershun
+//
+//
 */
 
 %lex
@@ -30,7 +30,7 @@ X(['](\\.|[^']|\\\')*?['])+             return 'NSTRING'
 (["](\\.|[^"]|\\\")*?["])+              return 'DQSTRING'
 
 
-"--"(.*?)($|\r?\n)							return /* its a COMMENT */
+"--"(.*?)($|\r\n|\r|\n)							return /* its a COMMENT */
 
 \s+                                             /* skip whitespace */
 '||'											return 'BARBAR'
@@ -51,7 +51,6 @@ TEXT\s+OF\s+SELECT                           	yytext = 'TEXT';return 'SELECT'
 'ABSOLUTE'                                 		return 'ABSOLUTE'
 'ACTION'                                      	return 'ACTION'
 'ADD'                                      		return 'ADD'
-'ADDDATE'                                       return 'DATE_ADD'
 'AFTER'                                      	return 'AFTER'
 'AGGR'                                     		return 'AGGR'
 'AGGREGATE'                                     return 'AGGREGATE'
@@ -106,22 +105,15 @@ COLUMNS 										return 'COLUMN'
 'CREATE'										return 'CREATE'
 "CROSS"											return 'CROSS'
 'CUBE'											return 'CUBE'
+CURRENT_TIMESTAMP\s*"("\s*")"					return 'CURRENT_TIMESTAMP'
 "CURRENT_TIMESTAMP"								return 'CURRENT_TIMESTAMP'
-"GETDATE"										return 'CURRENT_TIMESTAMP'
-"NOW"											return 'CURRENT_TIMESTAMP'
 "CURRENT_DATE"									return 'CURRENT_DATE'
 "CURDATE"										return 'CURRENT_DATE'
 "CURSOR"										return 'CURSOR'
-DATABASE(S)?\b								return 'DATABASE'
-'DAY'\s*/'('											return 'DAY'
-'DAYOFMONTH'\s*/'('									return 'DAY'
-'DAYOFYEAR'\s*/'('										return 'DAYOFYEAR'
-'DATEADD'\s*/'('                                       return 'DATEADD'
-'DATEDIFF'\s*/'('                                      return 'DATEDIFF'
-'DAYOFWEEK'\s*/'('										return 'DAYOFWEEK'
-'DATE_ADD'\s*/'('                                      return 'DATE_ADD'
-'DATE_SUB'\s*/'('                                      return 'DATE_SUB'
-'TIMESTAMPDIFF'\s*/'('                                 return 'TIMESTAMPDIFF'
+DATABASE(S)?\b									return 'DATABASE'
+'DATEADD'                                       return 'DATEADD'
+'DATEDIFF'                                      return 'DATEDIFF'
+'TIMESTAMPDIFF'                                      return 'TIMESTAMPDIFF'
 'DECLARE'                                       return 'DECLARE'
 'DEFAULT'                                       return 'DEFAULT'
 'DELETE'                                        return 'DELETE'
@@ -157,7 +149,6 @@ DATABASE(S)?\b								return 'DATABASE'
 'GROUP_CONCAT'                                  return 'GROUP_CONCAT'
 'GROUPING'                                     	return 'GROUPING'
 'HAVING'                                        return 'HAVING'
-'HOUR'\s*/'('									return 'HOUR'
 /*'HELP'											return 'HELP'*/
 'IF'											return 'IF'
 'IDENTITY'										return 'IDENTITY'
@@ -189,11 +180,7 @@ DATABASE(S)?\b								return 'DATABASE'
 'MIN'\s*/'('									return 'MIN'
 "MERGE"											return 'MERGE'
 "MINUS"											return 'EXCEPT'
-"MINUTE"\s*/'('										return 'MINUTE'
-'MILLISECOND'\s*/'('									return 'MILLISECOND'
-'MICROSECOND'\s*/'('									return 'MICROSECOND'
 "MODIFY"										return 'MODIFY'
-'MONTH'\s*/'('											return 'MONTH'
 'NATURAL'										return 'NATURAL'
 'NEXT'											return 'NEXT'
 'NEW'											return 'NEW'
@@ -223,7 +210,6 @@ DATABASE(S)?\b								return 'DATABASE'
 'PRINT'                                        	return 'PRINT'
 'PRIOR'                                        	return 'PRIOR'
 'QUERY'                                        	return 'QUERY'
-'QUARTER'										return 'QUARTER'
 'READ'		                                    return 'READ'
 'RECORDSET'                                     return 'RECORDSET'
 'REDUCE'                                        return 'REDUCE'
@@ -248,7 +234,6 @@ DATABASE(S)?\b								return 'DATABASE'
 'ROWS'											return 'ROWS'
 SCHEMA(S)?\b                                    return 'DATABASE'
 'SEARCH'                                        return 'SEARCH'
-'SECOND'\s*/'('										return 'SECOND'
 
 'SEMI'                                        	return 'SEMI'
 'SEPARATOR'                                     return 'SEPARATOR'
@@ -259,7 +244,6 @@ SETS                                        	return 'SET'
 'SOURCE'										return 'SOURCE'
 'STRATEGY'										return 'STRATEGY'
 'STORE'                                        	return 'STORE'
-'SUBDATE'\s*/'('                                       return 'DATE_SUB'
 'SUM'											return 'SUM'
 'TOTAL'											return 'TOTAL'
 'TABLE'											return 'TABLE'
@@ -291,10 +275,7 @@ SETS                                        	return 'SET'
 'WHERE'                                         return 'WHERE'
 'WHILE'                                         return 'WHILE'
 'WITH'                                          return 'WITH'
-'WEEK'\s*/'('									return 'WEEK'
-'WEEKDAY'\s*/'('								return 'WEEKDAY'
 'WORK'                                          return 'TRANSACTION'  /* Is this keyword required? */
-'YEAR'\s*/'('									return 'YEAR'
 
 /* A number with an exponent (1e5, 2E-3) before LITERAL, which would take 1e5 as a name */
 \d+(\.\d*)?[eE][+-]?\d+(?![a-zA-Z_0-9])				return 'NUMBER'
@@ -635,21 +616,6 @@ RemoveColumn
 ArrowDot
 	: ARROW
 	| DOT
-	;
-
-IntervalLiteral
-	: MICROSECOND
-	| MILLISECOND
-	| SECOND
-	| MINUTE
-	| HOUR
-	| DAY
-	| WEEKDAY
-	| DAYOFYEAR
-	| WEEK
-	| MONTH
-	| QUARTER
-	| YEAR
 	;
 
 SearchSelector
@@ -1503,24 +1469,25 @@ FuncValue
 		{ $$ = new yy.FuncValue({ funcid: 'REPLACE', args:$3 }) }
 	| CURRENT_DATE LPAR RPAR
 		{ $$ = new yy.FuncValue({ funcid: $1 }) }
-	| CURRENT_TIMESTAMP LPAR RPAR
-		{ $$ = new yy.FuncValue({ funcid: $1 }) }
-	| DATE_ADD LPAR Expression COMMA Expression RPAR
-	    /* e.g. DATE_ADD(NOW(), 24 * 3600 * 1000) */
-		{ $$ = new yy.FuncValue({ funcid: 'DATE_ADD', args:[$3, $5] }) }
-	| DATE_SUB LPAR Expression COMMA Expression RPAR
-	    /* e.g. DATE_SUB(NOW(), 24 * 3600 * 1000) */
-		{ $$ = new yy.FuncValue({ funcid: 'DATE_SUB', args:[$3, $5]}) }
-	| (YEAR|MONTH|DAY|DAYOFMONTH|DAYOFWEEK|WEEKDAY|HOUR|MINUTE|SECOND) LPAR Expression RPAR
-		{ $$ = new yy.FuncValue({ funcid: $1, args: [$3] }) }
 	| DATEADD LPAR DatePart COMMA Expression COMMA Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEADD' : 'dateadd', args:[$3,$5,$7]}) }
 	| DATEDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'DATEDIFF' : 'datediff', args:[$3,$5,$7]}) }
 	| TIMESTAMPDIFF LPAR DatePart COMMA Expression COMMA Expression RPAR
 		{ $$ = new yy.FuncValue({ funcid: alasql.options.casesensitive ? 'TIMESTAMPDIFF' : 'timestampdiff', args:[$3,$5,$7]}) }
-	| INTERVAL Expression Literal
-		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:($3).toLowerCase()})]}); }
+	| INTERVAL Expression IntervalUnit
+		{ $$ = new yy.FuncValue({ funcid: 'INTERVAL', args:[$2,new yy.StringValue({value:$3})]}); }
+	;
+
+/* Not keywords, as they are common names of tables and columns, like CREATE TABLE month (year INT) (#1979) */
+IntervalUnit
+	: Literal
+		{
+			$$ = $1.toLowerCase();
+			if (!/^(microsecond|millisecond|second|minute|hour|day|weekday|week|month|quarter|year)$/.test($$)) {
+				throw new SyntaxError('Unknown interval unit: ' + $1);
+			}
+		}
 	;
 
 ExprList
