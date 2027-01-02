@@ -45,7 +45,18 @@ export default function install(alasql) {
 		// Step 1
 		self.databaseid = databaseid;
 		alasql.databases[databaseid] = self;
-		self.dbversion = 0;
+		// Writing dbversion by hand is a known way to force a recompile, so a write also increases
+		// alasql.schemaVersion, which alasql.compile() statements and views check (#2626)
+		let dbversion = 0;
+		Object.defineProperty(self, 'dbversion', {
+			enumerable: true,
+			configurable: true,
+			get: () => dbversion,
+			set: value => {
+				dbversion = value;
+				alasql.schemaVersion++;
+			},
+		});
 
 		//Steps 2-5
 		self.tables = {};
@@ -57,15 +68,22 @@ export default function install(alasql) {
 		self.objects = {};
 		self.counter = 0;
 
-		self.resetSqlCache();
+		self._clearSqlCache();
 		return self;
 	});
 
 	/**
-    Reset SQL statements cache
+    Force all SQL to be compiled again: cached statements, statements from alasql.compile()
+    and views (#2626)
  */
 
 	Database.prototype.resetSqlCache = function () {
+		this._clearSqlCache();
+		this.dbversion++;
+	};
+
+	// Empty the caches of this database only, for USE and for the cache size limit
+	Database.prototype._clearSqlCache = function () {
 		this.sqlCache = {}; // Cache for compiled SQL statements
 		this.sqlCacheSize = 0;
 		this.astCache = {}; // Cache for AST objects

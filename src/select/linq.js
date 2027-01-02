@@ -33,7 +33,7 @@ export default function install(alasql) {
 
 		// Secure sqlCache size
 		if (db.sqlCacheSize > alasql.MAXSQLCACHESIZE) {
-			db.resetSqlCache();
+			db._clearSqlCache();
 		}
 		db.sqlCacheSize++;
 		db.sqlCache[hh] = statement;

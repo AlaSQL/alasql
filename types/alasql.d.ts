@@ -293,6 +293,7 @@ declare module 'alasql' {
 			sqlCache: {[key: string]: unknown};
 			sqlCacheSize: number;
 			astCache: {[key: string]: unknown};
+			/** Compile cached statements, alasql.compile() statements and views again on next use */
 			resetSqlCache(): void;
 			exec<T = unknown>(sql: string, params?: any, cb?: AlaSQLCallback<T>): T;
 			autoval(tablename: string, colname: string, getNext: boolean): unknown;
