@@ -1,4 +1,6 @@
-export default function install(alasql) {
+import {removeUniqueIndex} from './tablerules.js';
+
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -15,13 +17,24 @@ export default function install(alasql) {
 		return 'DROP INDEX ' + (this.ifexists ? 'IF EXISTS ' : '') + this.indexid;
 	};
 
-	// 4.x: DROP INDEX removes nothing. A UNIQUE index stays in table.uk and in table.schema, and
-	// its name stays in db.indices (v5.0.0, #3294)
 	yy.DropIndex.prototype.compile = function (db) {
 		var indexid = this.indexid;
 		var ifexists = this.ifexists;
 		return function () {
-			if (ifexists && !alasql.databases[db].indices[indexid]) return 0;
+			var database = alasql.databases[db];
+			var tableid = database.indices[indexid];
+			if (!tableid) return ifexists ? 0 : 1;
+
+			var table = database.tables[tableid];
+			if (table && table.uniqdefs[indexid]) {
+				removeUniqueIndex(table, indexid);
+			} else if (table && table.inddefs[indexid]) {
+				var hh = table.inddefs[indexid].hh;
+				delete table.inddefs[indexid];
+				if (!Object.values(table.inddefs).some(def => def.hh === hh)) delete table.indices[hh];
+			}
+			delete database.indices[indexid];
+			internal.schemaChanged(database);
 			return 1;
 		};
 	};

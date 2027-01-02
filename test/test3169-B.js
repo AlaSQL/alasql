@@ -270,16 +270,13 @@ describe(`Test ${testId} - table.schema holds the definition of a table as data`
 		]);
 	});
 
-	it('D) CREATE UNIQUE INDEX adds a unique key, and DROP INDEX keeps it as 4.x does', function () {
+	it('D) CREATE UNIQUE INDEX adds a unique key, and DROP INDEX removes it', function () {
 		check([
 			['CREATE TABLE d1 (a INT, b INT)', 1],
 			['CREATE UNIQUE INDEX di1 ON d1 (a, b)', 1],
 			['CREATE INDEX di2 ON d1 (b)', 1],
 			['DROP INDEX di1', 1],
-			[
-				t => schemaOf(t.d1).uniques,
-				[{columns: ['a', 'b'], expressions: ['a', 'b'], name: 'di1', index: true}],
-			],
+			[t => schemaOf(t.d1).uniques, []],
 		]);
 	});
 

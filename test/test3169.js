@@ -479,7 +479,7 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 		]);
 	});
 
-	it('L) DROP INDEX keeps a UNIQUE index, and a duplicate leaves the key half filled (4.x)', function () {
+	it('L) DROP INDEX removes a UNIQUE index, and a duplicate leaves the key half filled (4.x)', function () {
 		check([
 			['CREATE TABLE l1 (a INT, b INT)', 1],
 			['INSERT INTO l1 VALUES (1, 1), (2, 1), (3, 1)', 3],
@@ -510,24 +510,27 @@ describe(`Test ${testId} - the rules of a table, from CREATE TABLE to ALTER TABL
 			],
 			['DROP INDEX li1', 1],
 			[
-				'INSERT INTO l1 VALUES (1, 6)',
-				'ERR Cannot insert record, because it already exists in unique index',
-			],
-			[
 				t => rules(t.l1),
 				{
 					pk: undefined,
-					uk: ["r['a']", "r['b']"],
+					uk: ["r['b']"],
 					checks: [],
 					defaultfns: '',
 					onupdatefns: '',
 					identities: {},
 				},
 			],
+			// li1 is gone; li2's half-filled key remains (4.x, #3295)
+			['INSERT INTO l1 VALUES (1, 6)', 1],
 			[
-				'SELECT * FROM l1 ORDER BY a',
+				'INSERT INTO l1 VALUES (5, 1)',
+				'ERR Cannot insert record, because it already exists in unique index',
+			],
+			[
+				'SELECT * FROM l1 ORDER BY a, b',
 				[
 					{a: 1, b: 1},
+					{a: 1, b: 6},
 					{a: 2, b: 1},
 					{a: 3, b: 1},
 				],
