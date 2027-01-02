@@ -1,7 +1,7 @@
 import {newDate} from '../functions/date.js';
 import {Node} from './node.js';
 
-export default function install(alasql) {
+export default function install(alasql, internal) {
 	var yy = alasql.yy;
 	/*
 //
@@ -28,12 +28,16 @@ export default function install(alasql) {
 		return s;
 	};
 	yy.Convert.prototype.toJS = function (context, tableid, defcols) {
-		return `alasql.stdfn.CONVERT(${this.expression.toJS(context, tableid, defcols)}, {
+		const convertJS = value => `alasql.stdfn.CONVERT(${value}, {
         dbtypeid: "${this.dbtypeid}",
         dbsize: ${this.dbsize},
         dbprecision: ${this.dbprecision},
         style: ${this.style}
     })`;
+		const value = this.expression.toJS(context, tableid, defcols);
+		// CAST of NULL is NULL for every type, and not 0, false or 'undefined' (#2588)
+		if (internal.nullIsNull()) return internal.strictJS([value], ([y]) => convertJS(y));
+		return convertJS(value);
 	};
 
 	function structuredDate(unFormattedDate) {

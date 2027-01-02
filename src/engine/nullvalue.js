@@ -7,11 +7,51 @@
 	What AlaSQL makes for NULL is undefined in 4.x, and null with the feature flag nullValue.
 	internal.makeNull gives that value. It reads the flag, so it is called while a statement is
 	compiled and not while rows run. As code the value is String(internal.makeNull()).
+
+	A number without a value, NaN, is NULL for a user too. The code below reads it as one, so NaN
+	never leaves a function as a value.
 */
 export function isNull(value) {
 	return value === null || value === undefined;
 }
 
+// The test as code. name is a variable, as it is read twice
+const isNullJS = name => `${name}==null||${name}!==${name}`;
+
+// Code that is a number or a text, as a literal gives it, is never NULL and needs no test
+const literal = /^(?:[+-]?\d+(?:\.\d+)?|\([+-]\(\d+(?:\.\d+)?\)\)|'(?:[^'\\]|\\.)*')$/;
+
 export default function install(alasql, internal) {
 	internal.makeNull = () => (internal.featureFlags.nullValue === 'v4' ? undefined : null);
+
+	// Whether NULL is null, for the code that is not the same in 4.x
+	internal.nullIsNull = () => internal.makeNull() === null;
+
+	/**
+	 * With the flag: the value of an expression, with null for undefined and NaN.
+	 * @param {string} js The code of the expression
+	 * @returns {string} Code. It uses y, which every generated function declares
+	 */
+	internal.orNullJS = js => (literal.test(js) ? js : `(y=${js},${isNullJS('y')}?null:y)`);
+
+	/**
+	 * With the flag: a call that is NULL when one of its arguments is NULL, and else its result.
+	 * @param {string[]} args The code of the arguments
+	 * @param {function} callJS Gives the code of the call from the names of the arguments
+	 * @returns {string} Code. Each argument is worked out once, before the call
+	 */
+	internal.strictJS = function (args, callJS) {
+		const [first, ...others] = args;
+		if (others.every(js => literal.test(js))) {
+			if (literal.test(first)) return internal.orNullJS(callJS(args));
+			// Without a function call. Only for the first argument, as the code of a call can
+			// write to y once it has read that
+			const call = callJS(['y', ...others]);
+			return `(y=${first},${isNullJS('y')}?null:${internal.orNullJS(call)})`;
+		}
+		const names = args.map((arg, i) => 'a' + i);
+		const test = names.map(isNullJS).join('||');
+		// y is a parameter here, as a y shared with the function around it would be slower there
+		return `((${names},y)=>${test}?null:${internal.orNullJS(callJS(names))})(${args.join(',')})`;
+	};
 }

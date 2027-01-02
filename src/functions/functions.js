@@ -72,6 +72,7 @@ export default function install(alasql, internal) {
 	};
 
 	yy.FuncValue.prototype.toJS = function (context, tableid, defcols) {
+		if (internal.nullIsNull()) return callJS(this, context, tableid, defcols);
 		var s = '';
 		var funcid = this.funcid;
 		// The grammar gives these a lowercase id when casesensitive is false. Without a function of
@@ -134,6 +135,78 @@ export default function install(alasql, internal) {
 		}
 		return s;
 	};
+	// The functions that are NULL when one of their arguments is NULL, as in SQLite. MAX, MIN and
+	// their other names are here as functions of several values, not as aggregates
+	const strict = new Set(
+		(
+			'ABS ASCII CEIL CEILING CHAR DATE DATEADD DATEDIFF DATE_ADD DATE_SUB ADDDATE SUBDATE DAY ' +
+			'DAYOFMONTH DAYOFWEEK WEEKDAY EXP FLOOR GREATEST HOUR INSTR INTERVAL LCASE LEAST LEN ' +
+			'LENGTH LOWER LTRIM MAX MID MIN MINUTE MONTH OBJECT_ID POWER RANDOM REGEXP_LIKE REPLACE ' +
+			'ROUND RTRIM SECOND SQRT SUBSTR SUBSTRING TRIM UCASE UPPER YEAR'
+		).split(' ')
+	);
+
+	/*
+		With the feature flag nullValue (#2588): a built-in function of NULL is NULL, unless it is
+		there to handle NULL, as COALESCE is. The result of every function is null where it is
+		undefined or NaN, also for a function of the user.
+	*/
+	function callJS(call, context, tableid, defcols) {
+		const args = call.args || [];
+		const {kind, name} = functionOf(call.funcid);
+		const argsJS = () => args.map(arg => arg.toJS(context, tableid, defcols));
+
+		if (kind === 'stdlib') {
+			const compile = values => alasql.stdlib[name].apply(call, values);
+			// The place of a column inside a built-in function (bind.read, #2917)
+			const scope = args.length > 0 && internal.bind.current();
+			const placeBefore = scope && internal.bind.place('function');
+			let values;
+			try {
+				values = argsJS();
+			} finally {
+				if (scope) internal.bind.place(placeBefore);
+			}
+			if (args.length === 0) return compile([]);
+			return strict.has(name)
+				? internal.strictJS(values, compile)
+				: internal.orNullJS(compile(values));
+		}
+
+		const run = values =>
+			`${call.newid ? 'new ' : ''}alasql.${kind}[${JSON.stringify(name)}](${values.join(',')})`;
+		const values = argsJS();
+		if (args.length > 0 && isStrict(kind, name)) return internal.strictJS(values, run);
+		// CONCAT_WS leaves out a NULL value, and only its separator makes it NULL
+		if (kind === 'stdfn' && name === 'CONCAT_WS' && args.length > 0) {
+			const [separator, ...others] = values;
+			return internal.strictJS([separator], ([y]) => run([y, ...others]));
+		}
+		return internal.orNullJS(run(values));
+	}
+
+	// Where the function of a call is found: one of the user first, then the built-in ones
+	function functionOf(funcid) {
+		const upper = funcid.toUpperCase();
+		// See toJS for these names (#3080)
+		if (
+			/^(dateadd|datediff|timestampdiff)$/.test(funcid) &&
+			!alasql.fn[funcid] &&
+			alasql.fn[upper]
+		) {
+			return {kind: 'fn', name: upper};
+		}
+		if (!alasql.fn[funcid] && alasql.stdlib[upper]) return {kind: 'stdlib', name: upper};
+		if (!alasql.fn[funcid] && alasql.stdfn[upper]) return {kind: 'stdfn', name: upper};
+		return {kind: 'fn', name: funcid};
+	}
+
+	// Number, String, Boolean, Date and TIMESTAMPDIFF are built in, but live in alasql.fn, where
+	// the user can set another function of the same name
+	internal.strictFns = new WeakSet([Number, String, Boolean, Date]);
+	const isStrict = (kind, name) =>
+		kind === 'fn' ? internal.strictFns.has(alasql.fn[name]) : strict.has(name);
+
 	/*
 //
 // SQL FUNCTIONS COMPILERS
