@@ -421,6 +421,11 @@ describe('Test 2588 - null for NULL, behind the feature flag nullValue', functio
 			assert.deepStrictEqual(run('SELECT {a: NULL, b: {c: NULL}} AS a'), [
 				{a: {a: null, b: {c: null}}},
 			]);
+			// A JSON value of one true, false or number has code that is no text
+			['@true', '@false', '@5', '@{a: 1}', '@[1, NULL]'].forEach(json =>
+				assert.deepStrictEqual(withFlag(json), run('SELECT ' + json + ' AS v')[0].v, json)
+			);
+			assert.strictEqual(withFlag('@true'), true);
 		});
 
 		it('B) A parameter that is not there or undefined is null', function () {
